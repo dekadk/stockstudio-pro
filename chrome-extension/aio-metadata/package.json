@@ -1,0 +1,16 @@
+{
+  "name": "stockstudio-pro-aio-metadata",
+  "version": "1.0.0",
+  "description": "StockStudio Pro AIO Metadata — All-in-one AI metadata generator and auto-fill assistant for microstock contributors.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test tests"
+  },
+  "devDependencies": {
+    "archiver": "^8.0.0",
+    "esbuild": "^0.25.0",
+    "fs-extra": "^11.3.0",
+    "javascript-obfuscator": "^4.1.1"
+  }
+}

@@ -1442,6 +1442,311 @@ impl AdminApiClient {
         serde_json::from_str::<AdminStudioToolDeleteResponse>(&body)
             .map_err(|e| format!("PARSE_ERROR: {e}"))
     }
+
+    pub async fn list_market_catalog(
+        &self,
+        base_url: &str,
+        api_key: &str,
+    ) -> Result<AdminMarketCatalogResponse, String> {
+        let url = Url::parse(&format!(
+            "{}/v1/admin/market/catalog",
+            base_url.trim_end_matches('/')
+        ))
+        .map_err(|e| format!("INVALID_URL: {e}"))?;
+        let resp = self
+            .http
+            .get(url)
+            .header(ACCEPT, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
+            .send()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        if !status.is_success() {
+            return Err(format_api_error_from_body(status.as_u16(), &body));
+        }
+        serde_json::from_str::<AdminMarketCatalogResponse>(&body)
+            .map_err(|e| format!("PARSE_ERROR: {e}"))
+    }
+
+    pub async fn create_market_agency(
+        &self,
+        base_url: &str,
+        api_key: &str,
+        payload: &CreateMarketAgencyPayload,
+    ) -> Result<AdminMarketAgencyMutationResponse, String> {
+        let url = Url::parse(&format!(
+            "{}/v1/admin/market/agencies",
+            base_url.trim_end_matches('/')
+        ))
+        .map_err(|e| format!("INVALID_URL: {e}"))?;
+        let resp = self
+            .http
+            .post(url)
+            .header(ACCEPT, "application/json")
+            .header(CONTENT_TYPE, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
+            .json(payload)
+            .send()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        if !status.is_success() {
+            return Err(format_api_error_from_body(status.as_u16(), &body));
+        }
+        serde_json::from_str::<AdminMarketAgencyMutationResponse>(&body)
+            .map_err(|e| format!("PARSE_ERROR: {e}"))
+    }
+
+    pub async fn update_market_agency(
+        &self,
+        base_url: &str,
+        api_key: &str,
+        agency_id: &str,
+        payload: &UpdateMarketAgencyPayload,
+    ) -> Result<AdminMarketAgencyMutationResponse, String> {
+        validate_market_slug_id(agency_id, "agency_id")?;
+        let url = Url::parse(&format!(
+            "{}/v1/admin/market/agencies/{}",
+            base_url.trim_end_matches('/'),
+            agency_id.trim()
+        ))
+        .map_err(|e| format!("INVALID_URL: {e}"))?;
+        let resp = self
+            .http
+            .patch(url)
+            .header(ACCEPT, "application/json")
+            .header(CONTENT_TYPE, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
+            .json(payload)
+            .send()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        if !status.is_success() {
+            return Err(format_api_error_from_body(status.as_u16(), &body));
+        }
+        serde_json::from_str::<AdminMarketAgencyMutationResponse>(&body)
+            .map_err(|e| format!("PARSE_ERROR: {e}"))
+    }
+
+    pub async fn delete_market_agency(
+        &self,
+        base_url: &str,
+        api_key: &str,
+        agency_id: &str,
+    ) -> Result<AdminMarketDeleteResponse, String> {
+        validate_market_slug_id(agency_id, "agency_id")?;
+        let url = Url::parse(&format!(
+            "{}/v1/admin/market/agencies/{}",
+            base_url.trim_end_matches('/'),
+            agency_id.trim()
+        ))
+        .map_err(|e| format!("INVALID_URL: {e}"))?;
+        let resp = self
+            .http
+            .delete(url)
+            .header(ACCEPT, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
+            .send()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        if !status.is_success() {
+            return Err(format_api_error_from_body(status.as_u16(), &body));
+        }
+        serde_json::from_str::<AdminMarketDeleteResponse>(&body)
+            .map_err(|e| format!("PARSE_ERROR: {e}"))
+    }
+
+    pub async fn create_market_category(
+        &self,
+        base_url: &str,
+        api_key: &str,
+        payload: &CreateMarketCategoryPayload,
+    ) -> Result<AdminMarketCategoryMutationResponse, String> {
+        let url = Url::parse(&format!(
+            "{}/v1/admin/market/categories",
+            base_url.trim_end_matches('/')
+        ))
+        .map_err(|e| format!("INVALID_URL: {e}"))?;
+        let resp = self
+            .http
+            .post(url)
+            .header(ACCEPT, "application/json")
+            .header(CONTENT_TYPE, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
+            .json(payload)
+            .send()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        if !status.is_success() {
+            return Err(format_api_error_from_body(status.as_u16(), &body));
+        }
+        serde_json::from_str::<AdminMarketCategoryMutationResponse>(&body)
+            .map_err(|e| format!("PARSE_ERROR: {e}"))
+    }
+
+    pub async fn update_market_category(
+        &self,
+        base_url: &str,
+        api_key: &str,
+        category_id: &str,
+        payload: &UpdateMarketCategoryPayload,
+    ) -> Result<AdminMarketCategoryMutationResponse, String> {
+        validate_market_slug_id(category_id, "category_id")?;
+        let url = Url::parse(&format!(
+            "{}/v1/admin/market/categories/{}",
+            base_url.trim_end_matches('/'),
+            category_id.trim()
+        ))
+        .map_err(|e| format!("INVALID_URL: {e}"))?;
+        let resp = self
+            .http
+            .patch(url)
+            .header(ACCEPT, "application/json")
+            .header(CONTENT_TYPE, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
+            .json(payload)
+            .send()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        if !status.is_success() {
+            return Err(format_api_error_from_body(status.as_u16(), &body));
+        }
+        serde_json::from_str::<AdminMarketCategoryMutationResponse>(&body)
+            .map_err(|e| format!("PARSE_ERROR: {e}"))
+    }
+
+    pub async fn delete_market_category(
+        &self,
+        base_url: &str,
+        api_key: &str,
+        category_id: &str,
+    ) -> Result<AdminMarketDeleteResponse, String> {
+        validate_market_slug_id(category_id, "category_id")?;
+        let url = Url::parse(&format!(
+            "{}/v1/admin/market/categories/{}",
+            base_url.trim_end_matches('/'),
+            category_id.trim()
+        ))
+        .map_err(|e| format!("INVALID_URL: {e}"))?;
+        let resp = self
+            .http
+            .delete(url)
+            .header(ACCEPT, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
+            .send()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        if !status.is_success() {
+            return Err(format_api_error_from_body(status.as_u16(), &body));
+        }
+        serde_json::from_str::<AdminMarketDeleteResponse>(&body)
+            .map_err(|e| format!("PARSE_ERROR: {e}"))
+    }
+
+    pub async fn publish_market_dataset(
+        &self,
+        base_url: &str,
+        api_key: &str,
+        category_id: &str,
+        payload: &PublishMarketDatasetPayload,
+    ) -> Result<AdminMarketPublishResponse, String> {
+        validate_market_slug_id(category_id, "category_id")?;
+        let url = Url::parse(&format!(
+            "{}/v1/admin/market/categories/{}/publish",
+            base_url.trim_end_matches('/'),
+            category_id.trim()
+        ))
+        .map_err(|e| format!("INVALID_URL: {e}"))?;
+        let resp = self
+            .http
+            .post(url)
+            .timeout(Duration::from_secs(60))
+            .header(ACCEPT, "application/json")
+            .header(CONTENT_TYPE, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
+            .json(payload)
+            .send()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        if !status.is_success() {
+            return Err(format_api_error_from_body(status.as_u16(), &body));
+        }
+        serde_json::from_str::<AdminMarketPublishResponse>(&body)
+            .map_err(|e| format!("PARSE_ERROR: {e}"))
+    }
+
+    pub async fn get_market_category_dataset(
+        &self,
+        base_url: &str,
+        api_key: &str,
+        category_id: &str,
+    ) -> Result<AdminMarketDatasetFetchResponse, String> {
+        validate_market_slug_id(category_id, "category_id")?;
+        let url = Url::parse(&format!(
+            "{}/v1/admin/market/categories/{}/dataset",
+            base_url.trim_end_matches('/'),
+            category_id.trim()
+        ))
+        .map_err(|e| format!("INVALID_URL: {e}"))?;
+        let resp = self
+            .http
+            .get(url)
+            .timeout(Duration::from_secs(45))
+            .header(ACCEPT, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
+            .send()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        if !status.is_success() {
+            return Err(format_api_error_from_body(status.as_u16(), &body));
+        }
+        serde_json::from_str::<AdminMarketDatasetFetchResponse>(&body)
+            .map_err(|e| format!("PARSE_ERROR: {e}"))
+    }
 }
 
 fn format_api_error_from_body(status: u16, body: &str) -> String {
@@ -1540,6 +1845,187 @@ pub struct UpdateStudioToolPayload {
     pub enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sort_order: Option<i64>,
+}
+
+pub fn validate_market_slug_id(value: &str, field_name: &str) -> Result<(), String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 96
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err(format!("INVALID_REQUEST: Invalid '{field_name}' format."));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketAgencyItemDto {
+    pub id: String,
+    pub name: String,
+    pub slug: String,
+    pub logo_data_url: Option<String>,
+    pub enabled: bool,
+    pub sort_order: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketCategoryItemDto {
+    pub id: String,
+    pub agency_id: String,
+    pub name: String,
+    pub slug: String,
+    pub enabled: bool,
+    pub sort_order: i64,
+    pub active_batch_id: Option<String>,
+    pub keyword_count: i64,
+    pub hidden_gem_count: i64,
+    pub high_traffic_count: i64,
+    pub topic_count: i64,
+    pub ai_enriched_count: i64,
+    pub sha256_hex: Option<String>,
+    pub published_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketBatchAuditItemDto {
+    pub id: String,
+    pub agency_id: String,
+    pub category_id: String,
+    pub source_file_count: i64,
+    pub raw_row_count: i64,
+    pub blocked_adult_count: i64,
+    pub invalid_row_count: i64,
+    pub deduplicated_count: i64,
+    pub final_keyword_count: i64,
+    pub chunk_count: i64,
+    pub compressed_bytes: i64,
+    pub sha256_hex: String,
+    pub ai_model_used: Option<String>,
+    pub published_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdminMarketCatalogResponse {
+    pub ok: bool,
+    pub agencies: Vec<MarketAgencyItemDto>,
+    pub categories: Vec<MarketCategoryItemDto>,
+    #[serde(default)]
+    pub recent_batches: Vec<MarketBatchAuditItemDto>,
+    pub server_time: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdminMarketAgencyMutationResponse {
+    pub ok: bool,
+    pub agency: Option<MarketAgencyItemDto>,
+    pub server_time: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdminMarketCategoryMutationResponse {
+    pub ok: bool,
+    pub category: Option<MarketCategoryItemDto>,
+    pub server_time: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdminMarketDeleteResponse {
+    pub ok: bool,
+    pub deleted_id: String,
+    pub server_time: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdminMarketPublishResponse {
+    pub ok: bool,
+    pub category: Option<MarketCategoryItemDto>,
+    pub batch: Option<MarketBatchAuditItemDto>,
+    pub server_time: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdminMarketDatasetFetchResponse {
+    pub ok: bool,
+    #[serde(default)]
+    pub has_dataset: bool,
+    pub category_id: String,
+    pub batch_id: Option<String>,
+    pub sha256_hex: Option<String>,
+    pub gzip_base64: Option<String>,
+    pub server_time: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateMarketAgencyPayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo_data_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateMarketAgencyPayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo_data_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateMarketCategoryPayload {
+    pub agency_id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slug: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateMarketCategoryPayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort_order: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PublishMarketDatasetPayload {
+    pub batch_id: String,
+    pub sha256_hex: String,
+    pub compressed_bytes: usize,
+    pub source_file_count: usize,
+    pub raw_row_count: usize,
+    pub blocked_adult_count: usize,
+    pub invalid_row_count: usize,
+    pub deduplicated_count: usize,
+    pub final_keyword_count: usize,
+    pub hidden_gem_count: usize,
+    pub high_traffic_count: usize,
+    pub topic_count: usize,
+    pub ai_enriched_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_model_used: Option<String>,
+    pub chunks: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

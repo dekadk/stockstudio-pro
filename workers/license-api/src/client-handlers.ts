@@ -28,11 +28,18 @@ import {
   checkRateLimit,
   formatLicenseSummary,
   isSubscriptionExpired,
+  isTrialPlanCode,
   parseJsonBody,
   prepareLicenseEventStatement,
   validateClientHeaders,
   validateDeviceInput,
 } from "./utils";
+import {
+  findTrialConsumptionForDevice,
+  hashTrialEmail,
+  TRIAL_ALREADY_USED_MESSAGE,
+  TRIAL_DURATION_MS,
+} from "./trial-handlers";
 
 /**
  * Extracts a Bearer token from the Authorization header.
@@ -212,7 +219,7 @@ export async function handleActivateLicense(
   const device = validateDeviceInput(body.device, true);
   const keyHash = await hashLicenseKey(env.LICENSE_KEY_PEPPER, keyInfo.normalizedKey);
 
-  const license = await env.DB.prepare(
+  let license = await env.DB.prepare(
     "SELECT * FROM licenses WHERE key_hash = ?1"
   )
     .bind(keyHash)
@@ -224,6 +231,56 @@ export async function handleActivateLicense(
       status: 401,
       message: "Invalid license key.",
     });
+  }
+
+  const isTrialLicense = isTrialPlanCode(license.plan_code);
+  if (isTrialLicense) {
+    const existingTrial = await findTrialConsumptionForDevice(
+      env.DB,
+      device.deviceFingerprint,
+      device.hardwareFingerprint
+    );
+    if (existingTrial && existingTrial.license_id !== license.id) {
+      throw new ApiError({
+        code: "TRIAL_ALREADY_USED",
+        status: 403,
+        message: TRIAL_ALREADY_USED_MESSAGE,
+        retryable: false,
+        details: {
+          claimed_at: existingTrial.activated_at,
+          expired_at: existingTrial.expires_at,
+        },
+      });
+    }
+
+    // First-ever activation of an admin-issued trial key: anchor full 7x24h window from activation moment
+    if (
+      !existingTrial &&
+      license.status === "pending_activation" &&
+      !license.activated_at &&
+      license.license_type === "subscription"
+    ) {
+      const anchoredExpiresIso = new Date(ctx.now.getTime() + TRIAL_DURATION_MS)
+        .toISOString()
+        .replace(/\.\d{3}Z$/, "Z");
+      await env.DB.prepare(
+        `UPDATE licenses
+         SET current_period_start = ?2,
+             current_period_end = ?3,
+             expires_at = ?3,
+             updated_at = ?2
+         WHERE id = ?1 AND status = 'pending_activation' AND activated_at IS NULL`
+      )
+        .bind(license.id, ctx.nowIso, anchoredExpiresIso)
+        .run();
+      license = {
+        ...license,
+        current_period_start: ctx.nowIso,
+        current_period_end: anchoredExpiresIso,
+        expires_at: anchoredExpiresIso,
+        updated_at: ctx.nowIso,
+      };
+    }
   }
 
   await enforceLicenseActiveOrThrow(env.DB, license, ctx, null, device.deviceId);
@@ -466,7 +523,7 @@ export async function handleActivateLicense(
   );
 
   try {
-    await env.DB.batch([
+    const activationBatch: D1PreparedStatement[] = [
       env.DB.prepare(
         `INSERT INTO activations (
            id, license_id, device_id, device_fingerprint,
@@ -518,7 +575,41 @@ export async function handleActivateLicense(
           device_limit: updatedLicense.device_limit,
         },
       }),
-    ]);
+    ];
+
+    if (isTrialLicense) {
+      const trialLedgerId = generatePrefixedId("trl", ctx.now.getTime());
+      const emailHash = updatedLicense.customer_email
+        ? await hashTrialEmail(updatedLicense.customer_email)
+        : null;
+      activationBatch.push(
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO trial_consumptions (
+             id, device_fingerprint, hardware_fingerprint, email_hash, ip_hash,
+             license_id, device_id, device_name, platform,
+             claimed_via, activated_at, expires_at, created_at
+           ) VALUES (
+             ?1, ?2, ?3, ?4, ?5,
+             ?6, ?7, ?8, ?9,
+             'license_key', ?10, ?11, ?10
+           )`
+        ).bind(
+          trialLedgerId,
+          device.deviceFingerprint,
+          device.hardwareFingerprint,
+          emailHash,
+          ctx.ipHash,
+          updatedLicense.id,
+          device.deviceId,
+          device.deviceName,
+          device.platform,
+          ctx.nowIso,
+          updatedLicense.expires_at ?? ctx.nowIso
+        )
+      );
+    }
+
+    await env.DB.batch(activationBatch);
   } catch (err) {
     // Compensating rollback if unique constraint was triggered concurrently
     await env.DB.prepare(

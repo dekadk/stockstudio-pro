@@ -1,0 +1,1722 @@
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { invoke } from "@tauri-apps/api/core"
+import type { StudioToolDefinition } from "../config/tools"
+
+export interface MarketAgencyRemote {
+  id: string
+  name: string
+  slug: string
+  logo_data_url: string | null
+  enabled: boolean
+  sort_order: number
+}
+
+export interface MarketCategoryRemote {
+  id: string
+  agency_id: string
+  name: string
+  slug: string
+  enabled: boolean
+  sort_order: number
+  active_batch_id: string | null
+  keyword_count: number
+  hidden_gem_count: number
+  high_traffic_count: number
+  topic_count: number
+  ai_enriched_count: number
+  published_at: string | null
+}
+
+export interface MarketCatalogCache {
+  agencies: MarketAgencyRemote[]
+  categories: MarketCategoryRemote[]
+  synced_at: string
+  is_offline_cache: boolean
+}
+
+interface MarketDatasetOverview {
+  total_keywords: number
+  hidden_gem_count: number
+  high_traffic_count: number
+  measured_traffic_count: number
+  trademark_risk_count: number
+  seasonal_count: number
+  evergreen_count: number
+  topic_count: number
+  cumulative_batches?: number
+  data_lag_months?: number
+  multi_batch_verified_count?: number
+  build_now_count?: number
+  market_summary: string
+  recommended_focus: string
+  caution_area: string
+}
+
+interface MarketTopicCluster {
+  id: string
+  name: string
+  keyword_count: number
+  hidden_gem_count: number
+  avg_opportunity_score: number
+  avg_traffic: number | null
+  seasonality: string
+  top_keywords: string[]
+  creative_direction: string
+  recommended_tool_id?: string | null
+  recommended_tool_name?: string | null
+  action_label?: string
+}
+
+interface MarketKeywordItem {
+  id: string
+  keyword: string
+  source_type: string
+  provider_classification: string | null
+  traffic_raw: string | null
+  traffic_value: number | null
+  share_hint_raw: string | null
+  demand_raw: string | null
+  demand_value: number | null
+  supply_raw: string | null
+  supply_value: number | null
+  source_count: number
+  opportunity_score: number
+  confidence_score: number
+  competition_hint: string
+  topic_id: string
+  topic_name: string
+  intent_type: string
+  seasonality: string
+  trademark_risk: boolean
+  why_it_matters: string
+  creative_angles: string[]
+  buyer_use_case: string
+  recommended_asset_type: string
+  related_keywords: string[]
+  risk_note: string | null
+  ai_enriched: boolean
+  batch_appearances?: number
+  trend_direction?: string
+  action_verdict?: string
+  action_label?: string
+  recommended_tool_id?: string | null
+  recommended_tool_name?: string | null
+  recommended_tool_reason?: string
+}
+
+interface MarketCategoryDashboard {
+  batch_id: string
+  agency_id: string
+  agency_name: string
+  category_id: string
+  category_name: string
+  published_at: string
+  ai_model_used: string | null
+  is_offline_cached: boolean
+  overview: MarketDatasetOverview
+  topics: MarketTopicCluster[]
+  top_opportunities: MarketKeywordItem[]
+  top_hidden_gems: MarketKeywordItem[]
+  available_classifications: string[]
+}
+
+interface MarketKeywordQueryResponse {
+  items: MarketKeywordItem[]
+  total_filtered: number
+  page: number
+  page_size: number
+  total_pages: number
+}
+
+interface MarketBookmarkItem {
+  key: string
+  keyword_id: string
+  keyword: string
+  agency_id: string
+  agency_name: string
+  category_id: string
+  category_name: string
+  provider_classification: string | null
+  traffic_raw: string | null
+  opportunity_score: number
+  topic_name: string
+  saved_at: string
+}
+
+type SubTabId = "overview" | "keywords" | "analysis"
+type QuickPresetId =
+  | "all"
+  | "build_now"
+  | "hidden_gem"
+  | "multi_wave"
+  | "tool_background"
+  | "tool_mascot"
+  | "tool_pattern"
+  | "saved"
+
+export interface MarketInsightPanelProps {
+  selectedAgencyId: string | null
+  onSelectAgency: (agencyId: string | null) => void
+  onCatalogLoaded?: (catalog: MarketCatalogCache | null, loading: boolean) => void
+  studioTools: readonly StudioToolDefinition[]
+  onLaunchAssetCreatorTool: (tool: StudioToolDefinition, keywordHint?: string) => void
+  onOpenMasteringTool: (target: "upscaler" | "remove-bg" | "auto-trace" | "converter") => void
+  refreshSignal?: number
+}
+
+function getVerdictPresentation(kw: MarketKeywordItem): {
+  className: string
+  icon: string
+  text: string
+} {
+  if (kw.trademark_risk || kw.action_verdict === "skip_ip_risk") {
+    return { className: "mi-verdict-badge is-skip", icon: "⚠", text: "Skip — IP Risk" }
+  }
+  switch (kw.action_verdict) {
+    case "upcoming_peak":
+      return {
+        className: "mi-verdict-badge is-peak",
+        icon: "📅",
+        text: "Upcoming Peak",
+      }
+    case "build_now":
+      return {
+        className: "mi-verdict-badge is-build",
+        icon: "🔥",
+        text: "Build Now",
+      }
+    case "off_season_hold":
+      return {
+        className: "mi-verdict-badge is-hold",
+        icon: "⏳",
+        text: kw.action_label || "Hold (Off-Season)",
+      }
+    default:
+      return {
+        className: "mi-verdict-badge is-safe",
+        icon: "✓",
+        text: "Evergreen Safe",
+      }
+  }
+}
+
+export default function MarketInsightPanel({
+  selectedAgencyId,
+  onSelectAgency,
+  onCatalogLoaded,
+  studioTools,
+  onLaunchAssetCreatorTool,
+  onOpenMasteringTool,
+  refreshSignal = 0,
+}: MarketInsightPanelProps) {
+  const [catalog, setCatalog] = useState<MarketCatalogCache | null>(null)
+  const [catalogLoading, setCatalogLoading] = useState(true)
+  const [catalogError, setCatalogError] = useState<string | null>(null)
+
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>("")
+  const [subTab, setSubTab] = useState<SubTabId>("overview")
+
+  const [dashboard, setDashboard] = useState<MarketCategoryDashboard | null>(null)
+  const [dashboardLoading, setDashboardLoading] = useState(false)
+  const [dashboardError, setDashboardError] = useState<string | null>(null)
+
+  // Effortless Quick Preset + Search Filters
+  const [quickPreset, setQuickPreset] = useState<QuickPresetId>("all")
+  const [search, setSearch] = useState("")
+  const [topicFilter, setTopicFilter] = useState("all")
+  const [sortBy, setSortBy] = useState("opportunity_desc")
+  const [hideTrademarkRisk, setHideTrademarkRisk] = useState(true)
+  const [page, setPage] = useState(1)
+  const [kwResponse, setKwResponse] = useState<MarketKeywordQueryResponse | null>(null)
+  const [kwLoading, setKwLoading] = useState(false)
+
+  const [selectedKeyword, setSelectedKeyword] = useState<MarketKeywordItem | null>(null)
+  const [bookmarks, setBookmarks] = useState<MarketBookmarkItem[]>([])
+  const [copyToast, setCopyToast] = useState<string | null>(null)
+
+  const triggerToast = useCallback((msg: string) => {
+    setCopyToast(msg)
+  }, [])
+
+  useEffect(() => {
+    if (!copyToast) return
+    const timer = window.setTimeout(() => setCopyToast(null), 1900)
+    return () => window.clearTimeout(timer)
+  }, [copyToast])
+
+  const copyText = useCallback(
+    async (text: string, label: string) => {
+      try {
+        await navigator.clipboard.writeText(text)
+        triggerToast(label)
+      } catch {
+        triggerToast("Unable to access clipboard")
+      }
+    },
+    [triggerToast]
+  )
+
+  const resolveStudioTool = useCallback(
+    (toolId?: string | null): StudioToolDefinition | null => {
+      if (!toolId) return null
+      const norm = toolId.trim().toLowerCase()
+      return (
+        studioTools.find((t) => t.id.toLowerCase() === norm) ??
+        studioTools.find((t) => t.name.toLowerCase().includes(norm)) ??
+        null
+      )
+    },
+    [studioTools]
+  )
+
+  const handleOneClickBuildInTool = useCallback(
+    async (toolId: string | null | undefined, keyword: string, e?: React.MouseEvent) => {
+      if (e) e.stopPropagation()
+      const matched = resolveStudioTool(toolId)
+      try {
+        await navigator.clipboard.writeText(keyword)
+      } catch {}
+      if (matched) {
+        onLaunchAssetCreatorTool(matched, keyword)
+      } else {
+        onOpenMasteringTool("converter")
+      }
+    },
+    [resolveStudioTool, onLaunchAssetCreatorTool, onOpenMasteringTool]
+  )
+
+  const loadBookmarks = useCallback(async () => {
+    try {
+      const items = await invoke<MarketBookmarkItem[]>("list_market_bookmarks")
+      setBookmarks(Array.isArray(items) ? items : [])
+    } catch {}
+  }, [])
+
+  const syncCatalog = useCallback(async () => {
+    setCatalogLoading(true)
+    setCatalogError(null)
+    onCatalogLoaded?.(catalog, true)
+    try {
+      const res = await invoke<MarketCatalogCache>("fetch_market_insight_catalog")
+      setCatalog(res)
+      onCatalogLoaded?.(res, false)
+      // If selectedAgencyId no longer exists in catalog, fall back to Agency Grid
+      if (selectedAgencyId && !res.agencies.some((a) => a.id === selectedAgencyId)) {
+        onSelectAgency(null)
+      }
+    } catch (err) {
+      setCatalogError(
+        typeof err === "string" ? err : "Unable to load Market Insight catalog."
+      )
+      onCatalogLoaded?.(null, false)
+    } finally {
+      setCatalogLoading(false)
+    }
+  }, [selectedAgencyId, onSelectAgency, onCatalogLoaded])
+
+  useEffect(() => {
+    void syncCatalog()
+    void loadBookmarks()
+  }, [refreshSignal])
+
+  const agencyCategories = useMemo(
+    () =>
+      selectedAgencyId
+        ? (catalog?.categories ?? []).filter((c) => c.agency_id === selectedAgencyId)
+        : [],
+    [catalog, selectedAgencyId]
+  )
+
+  useEffect(() => {
+    if (!selectedAgencyId) {
+      setSelectedCategoryId("")
+      setDashboard(null)
+      setSelectedKeyword(null)
+      return
+    }
+    setSelectedCategoryId((prev) => {
+      if (prev && agencyCategories.some((c) => c.id === prev)) return prev
+      return agencyCategories[0]?.id ?? ""
+    })
+  }, [selectedAgencyId, agencyCategories])
+
+  const loadCategoryDashboard = useCallback(
+    async (catId: string, forceRefresh = false) => {
+      if (!catId) {
+        setDashboard(null)
+        return
+      }
+      setDashboardLoading(true)
+      setDashboardError(null)
+      try {
+        const res = await invoke<MarketCategoryDashboard>(
+          "load_market_category_dashboard",
+          { categoryId: catId, forceRefresh }
+        )
+        setDashboard(res)
+        setSelectedKeyword(null)
+        setQuickPreset("all")
+        setTopicFilter("all")
+        setPage(1)
+      } catch (err) {
+        setDashboardError(
+          typeof err === "string" ? err : "Unable to load category dataset."
+        )
+      } finally {
+        setDashboardLoading(false)
+      }
+    },
+    []
+  )
+
+  useEffect(() => {
+    if (selectedCategoryId) {
+      void loadCategoryDashboard(selectedCategoryId, false)
+    }
+  }, [selectedCategoryId, loadCategoryDashboard])
+
+  const runKeywordQuery = useCallback(async () => {
+    if (!selectedCategoryId) return
+    setKwLoading(true)
+    try {
+      const actionFilter = quickPreset === "build_now" ? "build_now" : "all"
+      const classFilter = quickPreset === "hidden_gem" ? "Hidden Gem" : "all"
+      const multiBatchOnly = quickPreset === "multi_wave"
+      const bookmarkedOnly = quickPreset === "saved"
+      const recommendedToolId =
+        quickPreset === "tool_background"
+          ? "background"
+          : quickPreset === "tool_mascot"
+          ? "mascot"
+          : quickPreset === "tool_pattern"
+          ? "pattern"
+          : "all"
+
+      const res = await invoke<MarketKeywordQueryResponse>("query_market_keywords", {
+        query: {
+          category_id: selectedCategoryId,
+          search,
+          topic_id: topicFilter,
+          classification: classFilter,
+          action_filter: actionFilter,
+          recommended_tool_id: recommendedToolId,
+          multi_batch_only: multiBatchOnly,
+          bookmarked_only: bookmarkedOnly,
+          hide_trademark_risk: hideTrademarkRisk,
+          sort_by: sortBy,
+          page,
+          page_size: 50,
+        },
+      })
+      setKwResponse(res)
+    } catch {
+      setKwResponse(null)
+    } finally {
+      setKwLoading(false)
+    }
+  }, [
+    selectedCategoryId,
+    quickPreset,
+    search,
+    topicFilter,
+    hideTrademarkRisk,
+    sortBy,
+    page,
+  ])
+
+  useEffect(() => {
+    if (selectedCategoryId && (subTab === "keywords" || selectedKeyword)) {
+      void runKeywordQuery()
+    }
+  }, [selectedCategoryId, subTab, runKeywordQuery, selectedKeyword])
+
+  const bookmarkKeySet = useMemo(
+    () => new Set(bookmarks.map((b) => b.key)),
+    [bookmarks]
+  )
+
+  const categoryBookmarksCount = useMemo(
+    () => bookmarks.filter((b) => b.category_id === selectedCategoryId).length,
+    [bookmarks, selectedCategoryId]
+  )
+
+  const handleToggleBookmark = async (
+    kw: MarketKeywordItem,
+    e?: React.MouseEvent
+  ) => {
+    if (e) e.stopPropagation()
+    if (!selectedCategoryId) return
+    try {
+      const updated = await invoke<MarketBookmarkItem[]>("toggle_market_bookmark", {
+        input: {
+          category_id: selectedCategoryId,
+          keyword_id: kw.id,
+        },
+      })
+      setBookmarks(updated)
+      const nowSaved = updated.some(
+        (b) => b.key === `${selectedCategoryId}::${kw.id}`
+      )
+      triggerToast(nowSaved ? `Saved "${kw.keyword}"` : `Removed "${kw.keyword}"`)
+    } catch {}
+  }
+
+  const jumpToPreset = (preset: QuickPresetId, topicId = "all") => {
+    setQuickPreset(preset)
+    setTopicFilter(topicId)
+    setPage(1)
+    setSubTab("keywords")
+  }
+
+  if (catalogLoading && !catalog) {
+    return (
+      <div className="mi-empty-state">
+        <h3>Syncing Market Insight...</h3>
+        <p>Loading microstock agencies and validated keyword libraries.</p>
+      </div>
+    )
+  }
+
+  if (catalogError && (!catalog || catalog.agencies.length === 0)) {
+    return (
+      <div className="mi-empty-state">
+        <h3>Market Insight Unavailable</h3>
+        <p>{catalogError}</p>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => void syncCatalog()}
+        >
+          Retry Sync
+        </button>
+      </div>
+    )
+  }
+
+  if (!catalog || catalog.agencies.length === 0) {
+    return (
+      <div className="mi-empty-state">
+        <h3>No Published Agencies Yet</h3>
+        <p>
+          Once microstock agency datasets are published from License Manager, their
+          container cards will appear right here.
+        </p>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => void syncCatalog()}
+        >
+          Check for Updates
+        </button>
+      </div>
+    )
+  }
+
+  // ===========================================================================
+  // STAGE 1: INITIAL AGENCY CONTAINER BOX GRID (Matches Mastering & Accounts)
+  // ===========================================================================
+  if (!selectedAgencyId) {
+    return (
+      <div className="grid">
+        {catalog.agencies.map((ag) => {
+          const cats = catalog.categories.filter((c) => c.agency_id === ag.id)
+          const totalKw = cats.reduce((acc, c) => acc + c.keyword_count, 0)
+          const totalGems = cats.reduce((acc, c) => acc + c.hidden_gem_count, 0)
+          const catNames = cats.map((c) => c.name).join(" · ")
+
+          return (
+            <article className="card uniform-feature-card" key={ag.id}>
+              <div className="card-top is-end">
+                <span className="badge badge-accent">
+                  {totalKw.toLocaleString()} KEYWORDS
+                </span>
+              </div>
+
+              <div className="avatar large mi-card-emblem">
+                {ag.logo_data_url ? (
+                  <img src={ag.logo_data_url} alt={ag.name} />
+                ) : (
+                  <span className="mi-card-monogram">
+                    {ag.name.slice(0, 2).toUpperCase()}
+                  </span>
+                )}
+              </div>
+
+              <h2>{ag.name}</h2>
+
+              <p className="feature-card-desc">
+                {catNames || "Ready"}
+                {totalGems > 0
+                  ? ` — ${totalGems.toLocaleString()} Hidden Gems ready`
+                  : " — Validated search signals ready"}
+              </p>
+
+              <button
+                type="button"
+                className="primary wide"
+                onClick={() => {
+                  setSubTab("overview")
+                  onSelectAgency(ag.id)
+                }}
+              >
+                Open {ag.name} <span>→</span>
+              </button>
+            </article>
+          )
+        })}
+      </div>
+    )
+  }
+
+  // ===========================================================================
+  // STAGE 2: INSIDE SELECTED AGENCY WORKSPACE
+  // ===========================================================================
+  const buildNowCount =
+    dashboard?.overview.build_now_count ??
+    dashboard?.overview.hidden_gem_count ??
+    0
+  const cumulativeWaves = dashboard?.overview.cumulative_batches ?? 1
+  const multiWaveCount = dashboard?.overview.multi_batch_verified_count ?? 0
+
+  return (
+    <div className="mi-wrap">
+      {copyToast && (
+        <div className="mi-copy-toast" role="status">
+          ✓ {copyToast}
+        </div>
+      )}
+
+      {/* Category Pills + Saved & Sync Controls */}
+      <section className="mi-agency-toolbar" aria-label="Category selector">
+        <div className="mi-pill-group" role="tablist" aria-label="Categories">
+          <span className="mi-group-label">Category</span>
+          {agencyCategories.map((cat) => {
+            const active = cat.id === selectedCategoryId
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`mi-cat-pill ${active ? "is-active" : ""}`}
+                onClick={() => setSelectedCategoryId(cat.id)}
+              >
+                <span>{cat.name}</span>
+                <span className="mi-cat-count">
+                  ({cat.keyword_count.toLocaleString()})
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="mi-meta-right">
+          <button
+            type="button"
+            className={`mi-mini-btn ${
+              quickPreset === "saved" && subTab === "keywords" ? "is-starred" : ""
+            }`}
+            onClick={() =>
+              jumpToPreset(
+                quickPreset === "saved" && subTab === "keywords" ? "all" : "saved"
+              )
+            }
+          >
+            <span>★ Saved ({categoryBookmarksCount})</span>
+          </button>
+
+          <button
+            type="button"
+            className="mi-mini-btn"
+            disabled={catalogLoading || dashboardLoading}
+            onClick={async () => {
+              await syncCatalog()
+              if (selectedCategoryId) {
+                await loadCategoryDashboard(selectedCategoryId, true)
+              }
+              triggerToast("Synced latest Market Insight data")
+            }}
+          >
+            <span>{dashboardLoading ? "Syncing…" : "↻ Sync"}</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Sub-Tabs Navigation */}
+      <div className="mi-subtabs-bar">
+        <div className="mi-subtabs" role="tablist" aria-label="Market Insight views">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "overview"}
+            className={`mi-subtab ${subTab === "overview" ? "is-active" : ""}`}
+            onClick={() => setSubTab("overview")}
+          >
+            Overview
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "keywords"}
+            className={`mi-subtab ${subTab === "keywords" ? "is-active" : ""}`}
+            onClick={() => setSubTab("keywords")}
+          >
+            Action Keywords
+            {dashboard ? ` (${dashboard.overview.total_keywords.toLocaleString()})` : ""}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === "analysis"}
+            className={`mi-subtab ${subTab === "analysis" ? "is-active" : ""}`}
+            onClick={() => setSubTab("analysis")}
+          >
+            Topic Playbook
+            {dashboard ? ` (${dashboard.overview.topic_count})` : ""}
+          </button>
+        </div>
+
+        {dashboard && (
+          <div className="mi-updated-note">
+            {(catalog.is_offline_cache || dashboard.is_offline_cached) && (
+              <span className="mi-offline-pill">OFFLINE CACHE</span>
+            )}
+            <span>
+              Accumulated Wave #{cumulativeWaves} · Updated{" "}
+              {dashboard.published_at.slice(0, 10)}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {dashboardError && (
+        <div className="mi-empty-state">
+          <h3>Unable to Open Dataset</h3>
+          <p>{dashboardError}</p>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => void loadCategoryDashboard(selectedCategoryId, true)}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {dashboardLoading && !dashboard && (
+        <div className="mi-empty-state">
+          <h3>Loading {selectedCategoryId}...</h3>
+          <p>Preparing ready-to-create ideas and Asset Creator recommendations.</p>
+        </div>
+      )}
+
+      {/* ===================================================================
+          SUB-TAB 1: EFFORTLESS ACTION OVERVIEW
+          =================================================================== */}
+      {dashboard && subTab === "overview" && (
+        <>
+          <div className="mi-kpi-grid">
+            <button
+              type="button"
+              className="mi-kpi-card"
+              onClick={() => jumpToPreset("build_now")}
+              title="Click to view all Build Now ideas"
+            >
+              <div className="mi-kpi-label">🔥 Ready to Build Now</div>
+              <div className="mi-kpi-value is-green">
+                {buildNowCount.toLocaleString()}
+              </div>
+              <div className="mi-kpi-sub">
+                Safe right now · Click to start creating →
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="mi-kpi-card"
+              onClick={() => jumpToPreset("hidden_gem")}
+              title="Click to filter low-competition Hidden Gems"
+            >
+              <div className="mi-kpi-label">💎 Hidden Gems</div>
+              <div className="mi-kpi-value is-accent">
+                {dashboard.overview.hidden_gem_count.toLocaleString()}
+              </div>
+              <div className="mi-kpi-sub">
+                Low competition niches · Fast to rank →
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="mi-kpi-card"
+              onClick={() =>
+                jumpToPreset(multiWaveCount > 0 ? "multi_wave" : "all")
+              }
+              title="Validated across accumulated dataset uploads"
+            >
+              <div className="mi-kpi-label">✓ Sample Pool</div>
+              <div className="mi-kpi-value">
+                {dashboard.overview.total_keywords.toLocaleString()}
+              </div>
+              <div className="mi-kpi-sub">
+                {multiWaveCount > 0
+                  ? `${multiWaveCount.toLocaleString()} proven across ${cumulativeWaves} waves`
+                  : `Wave #${cumulativeWaves} baseline · Grows every upload`}
+              </div>
+            </button>
+
+            <div className="mi-kpi-card">
+              <div className="mi-kpi-label">🛡️ Smart Guardrails</div>
+              <div className="mi-kpi-value">
+                {dashboard.overview.evergreen_count.toLocaleString()}
+              </div>
+              <div className="mi-kpi-sub">
+                Evergreen · {dashboard.overview.data_lag_months ?? 3}-mo lag &amp; IP
+                auto-checked
+              </div>
+            </div>
+          </div>
+
+          {/* Plain-Language Creator Strategy */}
+          <section className="mi-summary-card">
+            <div className="mi-summary-head">
+              <h3>
+                What to Create on {dashboard.agency_name} ({dashboard.category_name})
+              </h3>
+              <span className="mi-signal-badge is-neutral">
+                {dashboard.ai_model_used
+                  ? `AI Strategist (${dashboard.ai_model_used})`
+                  : "Smart Timing & Tool Engine"}
+              </span>
+            </div>
+
+            <p className="mi-summary-text">{dashboard.overview.market_summary}</p>
+
+            <div className="mi-summary-callouts">
+              <div className="mi-callout is-focus">
+                <div className="mi-callout-title">
+                  ✓ Best Execution Strategy Right Now
+                </div>
+                <p>{dashboard.overview.recommended_focus}</p>
+              </div>
+              <div className="mi-callout is-caution">
+                <div className="mi-callout-title">
+                  ⏳ {dashboard.overview.data_lag_months ?? 3}-Month Lag &amp; IP
+                  Protection
+                </div>
+                <p>{dashboard.overview.caution_area}</p>
+              </div>
+            </div>
+          </section>
+
+          {/* Ready-to-Execute Picks with 1-Click Tool Launch */}
+          <div className="mi-dual-grid">
+            <section className="mi-panel-card">
+              <div className="mi-panel-header">
+                <h3>🔥 Top Ready-to-Build Ideas</h3>
+                <button
+                  type="button"
+                  className="mi-text-link"
+                  onClick={() => jumpToPreset("build_now")}
+                >
+                  See All Build Now →
+                </button>
+              </div>
+
+              <div className="mi-compact-list">
+                {dashboard.top_opportunities.map((kw) => {
+                  const isStarred = bookmarkKeySet.has(
+                    `${dashboard.category_id}::${kw.id}`
+                  )
+                  const verdict = getVerdictPresentation(kw)
+                  const tool = resolveStudioTool(kw.recommended_tool_id)
+                  return (
+                    <div
+                      key={kw.id}
+                      className="mi-compact-row"
+                      onClick={() => {
+                        setSelectedKeyword(kw)
+                        setSubTab("keywords")
+                      }}
+                    >
+                      <div className="mi-compact-left">
+                        <button
+                          type="button"
+                          className={`mi-icon-action ${isStarred ? "is-starred" : ""}`}
+                          onClick={(e) => void handleToggleBookmark(kw, e)}
+                          title={isStarred ? "Saved" : "Save idea"}
+                        >
+                          {isStarred ? "★" : "☆"}
+                        </button>
+                        <span className="mi-kw-text">{kw.keyword}</span>
+                        {(kw.batch_appearances ?? 1) >= 2 && (
+                          <span className="mi-wave-pill">
+                            {kw.batch_appearances}x
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mi-compact-right">
+                        <span className={verdict.className}>
+                          {verdict.icon} {verdict.text}
+                        </span>
+                        {tool ? (
+                          <button
+                            type="button"
+                            className="mi-tool-launch-pill"
+                            title={`Copy "${kw.keyword}" and open ${tool.name}`}
+                            onClick={(e) =>
+                              void handleOneClickBuildInTool(
+                                tool.id,
+                                kw.keyword,
+                                e
+                              )
+                            }
+                          >
+                            {tool.name} ↗
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="mi-icon-action"
+                            title="Copy keyword"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void copyText(kw.keyword, `Copied "${kw.keyword}"`)
+                            }}
+                          >
+                            ⧉
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+
+            <section className="mi-panel-card">
+              <div className="mi-panel-header">
+                <h3>💎 Low-Competition Hidden Gems</h3>
+                {dashboard.overview.hidden_gem_count > 0 && (
+                  <button
+                    type="button"
+                    className="mi-text-link"
+                    onClick={() => jumpToPreset("hidden_gem")}
+                  >
+                    Filter Hidden Gems →
+                  </button>
+                )}
+              </div>
+
+              {dashboard.top_hidden_gems.length === 0 ? (
+                <p style={{ fontSize: 12.5, margin: "8px 0" }}>
+                  No explicit Hidden Gem tags in this batch—use the &ldquo;🔥 Top
+                  Ready-to-Build Ideas&rdquo; list on the left to pick high-upside
+                  niches!
+                </p>
+              ) : (
+                <div className="mi-compact-list">
+                  {dashboard.top_hidden_gems.map((kw) => {
+                    const isStarred = bookmarkKeySet.has(
+                      `${dashboard.category_id}::${kw.id}`
+                    )
+                    const tool = resolveStudioTool(kw.recommended_tool_id)
+                    return (
+                      <div
+                        key={kw.id}
+                        className="mi-compact-row"
+                        onClick={() => {
+                          setSelectedKeyword(kw)
+                          setSubTab("keywords")
+                        }}
+                      >
+                        <div className="mi-compact-left">
+                          <button
+                            type="button"
+                            className={`mi-icon-action ${isStarred ? "is-starred" : ""}`}
+                            onClick={(e) => void handleToggleBookmark(kw, e)}
+                          >
+                            {isStarred ? "★" : "☆"}
+                          </button>
+                          <span className="mi-kw-text">{kw.keyword}</span>
+                        </div>
+
+                        <div className="mi-compact-right">
+                          {tool ? (
+                            <button
+                              type="button"
+                              className="mi-tool-launch-pill"
+                              title={`Copy "${kw.keyword}" and open ${tool.name}`}
+                              onClick={(e) =>
+                                void handleOneClickBuildInTool(
+                                  tool.id,
+                                  kw.keyword,
+                                  e
+                                )
+                              }
+                            >
+                              Open in {tool.name} ↗
+                            </button>
+                          ) : (
+                            <span className="mi-signal-badge is-gem">
+                              Hidden Gem
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            className="mi-icon-action"
+                            title="Copy keyword"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void copyText(kw.keyword, `Copied "${kw.keyword}"`)
+                            }}
+                          >
+                            ⧉
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        </>
+      )}
+
+      {/* ===================================================================
+          SUB-TAB 2: ACTION KEYWORDS (ZERO-INTERPRETATION TABLE + DRAWER)
+          =================================================================== */}
+      {dashboard && subTab === "keywords" && (
+        <>
+          {/* 1-Click Quick Preset Pills */}
+          <div className="mi-quick-presets" role="group" aria-label="Quick filters">
+            {(
+              [
+                { id: "all", label: "All Ideas" },
+                { id: "build_now", label: "🔥 Build Now" },
+                { id: "hidden_gem", label: "💎 Hidden Gems" },
+                ...(multiWaveCount > 0
+                  ? [{ id: "multi_wave" as QuickPresetId, label: "✓ Multi-Wave (2x+)" }]
+                  : []),
+                { id: "tool_background", label: "🖼 For Background" },
+                { id: "tool_mascot", label: "🦊 For Mascot" },
+                { id: "tool_pattern", label: "❖ For Pattern" },
+                { id: "saved", label: `★ Saved (${categoryBookmarksCount})` },
+              ] as Array<{ id: QuickPresetId; label: string }>
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className={`mi-preset-pill ${
+                  quickPreset === preset.id ? "is-active" : ""
+                }`}
+                onClick={() => {
+                  setQuickPreset(preset.id)
+                  setPage(1)
+                }}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Search & Topic Bar */}
+          <div className="mi-filter-bar">
+            <div className="mi-search-box">
+              <span aria-hidden="true">⌕</span>
+              <input
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value)
+                  setPage(1)
+                }}
+                placeholder={`Search ${dashboard.category_name} ideas...`}
+              />
+              {search && (
+                <button
+                  type="button"
+                  className="mi-icon-action"
+                  onClick={() => {
+                    setSearch("")
+                    setPage(1)
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+
+            <select
+              className="mi-select"
+              value={topicFilter}
+              onChange={(e) => {
+                setTopicFilter(e.target.value)
+                setPage(1)
+              }}
+              aria-label="Filter by Topic Cluster"
+            >
+              <option value="all">All Topic Themes</option>
+              {dashboard.topics.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.keyword_count})
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="mi-select"
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value)
+                setPage(1)
+              }}
+              aria-label="Sort order"
+            >
+              <option value="opportunity_desc">Best Opportunity First</option>
+              <option value="traffic_desc">Highest Search Traffic</option>
+              <option value="confidence_desc">Most Validated</option>
+              <option value="keyword_asc">Alphabetical (A–Z)</option>
+            </select>
+
+            <label
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                fontSize: 11.5,
+                cursor: "pointer",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={hideTrademarkRisk}
+                onChange={(e) => {
+                  setHideTrademarkRisk(e.target.checked)
+                  setPage(1)
+                }}
+              />
+              Hide IP Risks
+            </label>
+          </div>
+
+          <div
+            className={`mi-keywords-layout ${
+              selectedKeyword ? "has-drawer" : ""
+            }`}
+          >
+            <div className="mi-table-card">
+              <div className="mi-table-scroll">
+                <table className="mi-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 38 }}>★</th>
+                      <th>Keyword Idea</th>
+                      <th>Recommendation</th>
+                      <th>Recommended Tool</th>
+                      <th>Theme</th>
+                      <th>Signal</th>
+                      <th style={{ width: 44 }}>Copy</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {kwLoading && !kwResponse ? (
+                      <tr>
+                        <td colSpan={7} style={{ textAlign: "center", padding: 28 }}>
+                          Loading ideas...
+                        </td>
+                      </tr>
+                    ) : !kwResponse || kwResponse.items.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} style={{ textAlign: "center", padding: 28 }}>
+                          No keywords match this filter. Try switching back to &ldquo;All
+                          Ideas&rdquo;.
+                        </td>
+                      </tr>
+                    ) : (
+                      kwResponse.items.map((kw) => {
+                        const isStarred = bookmarkKeySet.has(
+                          `${dashboard.category_id}::${kw.id}`
+                        )
+                        const isSelected = selectedKeyword?.id === kw.id
+                        const verdict = getVerdictPresentation(kw)
+                        const tool = resolveStudioTool(kw.recommended_tool_id)
+
+                        return (
+                          <tr
+                            key={kw.id}
+                            className={isSelected ? "is-selected" : ""}
+                            onClick={() => setSelectedKeyword(kw)}
+                          >
+                            <td>
+                              <button
+                                type="button"
+                                className={`mi-icon-action ${
+                                  isStarred ? "is-starred" : ""
+                                }`}
+                                onClick={(e) => void handleToggleBookmark(kw, e)}
+                                title={isStarred ? "Remove star" : "Save keyword"}
+                              >
+                                {isStarred ? "★" : "☆"}
+                              </button>
+                            </td>
+
+                            <td>
+                              <div
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 7,
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    color: "var(--ss-text-primary)",
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  {kw.keyword}
+                                </span>
+                                {(kw.batch_appearances ?? 1) >= 2 && (
+                                  <span
+                                    className="mi-wave-pill"
+                                    title={`Verified across ${kw.batch_appearances} dataset uploads`}
+                                  >
+                                    ✓ {kw.batch_appearances}x
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            <td>
+                              <span className={verdict.className}>
+                                {verdict.icon} {verdict.text}
+                              </span>
+                            </td>
+
+                            <td>
+                              {tool ? (
+                                <button
+                                  type="button"
+                                  className="mi-tool-launch-pill"
+                                  title={`Copy "${kw.keyword}" & open ${tool.name} in Asset Creator`}
+                                  onClick={(e) =>
+                                    void handleOneClickBuildInTool(
+                                      tool.id,
+                                      kw.keyword,
+                                      e
+                                    )
+                                  }
+                                >
+                                  {tool.name} ↗
+                                </button>
+                              ) : kw.trademark_risk ? (
+                                <span style={{ fontSize: 11, color: "var(--ss-text-muted)" }}>
+                                  —
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="mi-tool-muted-pill"
+                                  title="Open Mastering Vector Optimizer"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    onOpenMasteringTool("converter")
+                                  }}
+                                >
+                                  Mastering ↗
+                                </button>
+                              )}
+                            </td>
+
+                            <td style={{ fontSize: 12 }}>
+                              {kw.topic_name.split(",")[0]}
+                            </td>
+
+                            <td>
+                              {kw.provider_classification === "Hidden Gem" ? (
+                                <span className="mi-signal-badge is-gem">
+                                  Hidden Gem
+                                </span>
+                              ) : kw.traffic_value !== null ? (
+                                <span className="mi-signal-badge is-neutral">
+                                  {kw.traffic_value.toLocaleString()} searches
+                                </span>
+                              ) : (
+                                <span className="mi-signal-badge is-neutral">
+                                  Verified
+                                </span>
+                              )}
+                            </td>
+
+                            <td>
+                              <button
+                                type="button"
+                                className="mi-icon-action"
+                                title="1-Click Copy Keyword"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  void copyText(
+                                    kw.keyword,
+                                    `Copied "${kw.keyword}"`
+                                  )
+                                }}
+                              >
+                                ⧉
+                              </button>
+                            </td>
+                          </tr>
+                        )
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {kwResponse && kwResponse.total_filtered > 0 && (
+                <div className="mi-pagination">
+                  <span>
+                    Showing{" "}
+                    {((kwResponse.page - 1) * kwResponse.page_size + 1).toLocaleString()}
+                    –
+                    {Math.min(
+                      kwResponse.page * kwResponse.page_size,
+                      kwResponse.total_filtered
+                    ).toLocaleString()}{" "}
+                    of {kwResponse.total_filtered.toLocaleString()} ideas
+                  </span>
+
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <button
+                      type="button"
+                      className="mi-mini-btn"
+                      disabled={kwResponse.page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      ‹ Prev
+                    </button>
+                    <span>
+                      Page {kwResponse.page} / {kwResponse.total_pages}
+                    </span>
+                    <button
+                      type="button"
+                      className="mi-mini-btn"
+                      disabled={kwResponse.page >= kwResponse.total_pages}
+                      onClick={() =>
+                        setPage((p) => Math.min(kwResponse.total_pages, p + 1))
+                      }
+                    >
+                      Next ›
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Slide-Over Action Brief Drawer */}
+            {selectedKeyword && (
+              <aside
+                className="mi-detail-card"
+                aria-label="Actionable keyword brief"
+              >
+                {(() => {
+                  const verdict = getVerdictPresentation(selectedKeyword)
+                  const tool = resolveStudioTool(selectedKeyword.recommended_tool_id)
+                  const isSaved = bookmarkKeySet.has(
+                    `${dashboard.category_id}::${selectedKeyword.id}`
+                  )
+                  return (
+                    <>
+                      <div className="mi-detail-top">
+                        <div>
+                          <div
+                            style={{
+                              display: "flex",
+                              flexWrap: "wrap",
+                              gap: 6,
+                              marginBottom: 7,
+                            }}
+                          >
+                            <span className={verdict.className}>
+                              {verdict.icon} {verdict.text}
+                            </span>
+                            {(selectedKeyword.batch_appearances ?? 1) >= 2 && (
+                              <span className="mi-wave-pill">
+                                ✓ Verified {selectedKeyword.batch_appearances}x Waves
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="mi-detail-title">
+                            {selectedKeyword.keyword}
+                          </h3>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="mi-icon-action"
+                          onClick={() => setSelectedKeyword(null)}
+                          title="Close brief"
+                        >
+                          ✕
+                        </button>
+                      </div>
+
+                      {/* Recommended Asset Creator Tool Box */}
+                      {!selectedKeyword.trademark_risk && (
+                        <div className="mi-tool-cta-box">
+                          <div
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              textTransform: "uppercase",
+                              letterSpacing: "0.08em",
+                              color: "var(--ss-orange)",
+                            }}
+                          >
+                            {tool
+                              ? `Recommended Tool: ${tool.name} (Asset Creator)`
+                              : "Recommended Workflow: Custom + Mastering"}
+                          </div>
+                          {selectedKeyword.recommended_tool_reason && (
+                            <p>{selectedKeyword.recommended_tool_reason}</p>
+                          )}
+                          {tool ? (
+                            <button
+                              type="button"
+                              className="primary"
+                              style={{ height: 36, fontSize: 12.5 }}
+                              onClick={() =>
+                                void handleOneClickBuildInTool(
+                                  tool.id,
+                                  selectedKeyword.keyword
+                                )
+                              }
+                            >
+                              Copy &amp; Open in {tool.name} →
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="secondary"
+                              style={{ height: 34, fontSize: 12 }}
+                              onClick={() => onOpenMasteringTool("converter")}
+                            >
+                              Open Mastering Vector Optimizer →
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="mi-detail-actions">
+                        <button
+                          type="button"
+                          className="mi-mini-btn"
+                          onClick={() =>
+                            void copyText(
+                              selectedKeyword.keyword,
+                              `Copied "${selectedKeyword.keyword}"`
+                            )
+                          }
+                        >
+                          ⧉ Copy Keyword
+                        </button>
+
+                        {selectedKeyword.related_keywords.length > 0 && (
+                          <button
+                            type="button"
+                            className="mi-mini-btn"
+                            onClick={() => {
+                              const clusterText = [
+                                selectedKeyword.keyword,
+                                ...selectedKeyword.related_keywords,
+                              ].join(", ")
+                              void copyText(
+                                clusterText,
+                                `Copied ${
+                                  selectedKeyword.related_keywords.length + 1
+                                } cluster keywords`
+                              )
+                            }}
+                          >
+                            ⧉ Copy Cluster (
+                            {selectedKeyword.related_keywords.length + 1})
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          className={`mi-mini-btn ${isSaved ? "is-starred" : ""}`}
+                          onClick={() => void handleToggleBookmark(selectedKeyword)}
+                        >
+                          {isSaved ? "★ Saved" : "☆ Save"}
+                        </button>
+                      </div>
+
+                      {selectedKeyword.risk_note && (
+                        <div className="mi-risk-box">
+                          <strong>Timing / Safety Note:</strong>{" "}
+                          {selectedKeyword.risk_note}
+                        </div>
+                      )}
+
+                      <div className="mi-detail-section">
+                        <h4>Why It Works</h4>
+                        <p>{selectedKeyword.why_it_matters}</p>
+                      </div>
+
+                      <div className="mi-detail-section">
+                        <h4>Ready-to-Make Variations</h4>
+                        <ul className="mi-angle-list">
+                          {selectedKeyword.creative_angles.map((angle, i) => (
+                            <li key={i}>{angle}</li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <div className="mi-detail-section">
+                        <h4>Target Deliverable</h4>
+                        <p>
+                          <strong style={{ color: "var(--ss-text-primary)" }}>
+                            {selectedKeyword.recommended_asset_type}
+                          </strong>{" "}
+                          — {selectedKeyword.buyer_use_case}
+                        </p>
+                      </div>
+
+                      {selectedKeyword.related_keywords.length > 0 && (
+                        <div className="mi-detail-section">
+                          <h4>Related Keywords (Click to Copy)</h4>
+                          <div className="mi-chip-wrap">
+                            {selectedKeyword.related_keywords.map((rel) => (
+                              <button
+                                key={rel}
+                                type="button"
+                                className="mi-kw-chip"
+                                onClick={() =>
+                                  void copyText(rel, `Copied "${rel}"`)
+                                }
+                              >
+                                {rel}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Subtle Data Transparency Footer */}
+                      <div className="mi-metric-trio">
+                        <div className="mi-metric-box">
+                          <small>Provider Signal</small>
+                          <strong>
+                            {selectedKeyword.traffic_value !== null
+                              ? `${selectedKeyword.traffic_value.toLocaleString()}`
+                              : selectedKeyword.traffic_raw ?? "Verified"}
+                          </strong>
+                        </div>
+                        <div className="mi-metric-box">
+                          <small>Opportunity</small>
+                          <strong style={{ color: "var(--ss-orange)" }}>
+                            {selectedKeyword.opportunity_score} / 100
+                          </strong>
+                        </div>
+                        <div className="mi-metric-box">
+                          <small>Validation</small>
+                          <strong>
+                            {selectedKeyword.batch_appearances ?? 1}x (
+                            {selectedKeyword.confidence_score}%)
+                          </strong>
+                        </div>
+                      </div>
+                    </>
+                  )
+                })()}
+              </aside>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* ===================================================================
+          SUB-TAB 3: TOPIC & ASSET CREATOR PLAYBOOK
+          =================================================================== */}
+      {dashboard && subTab === "analysis" && (
+        <>
+          <section className="mi-panel-card">
+            <div className="mi-panel-header">
+              <h3>Topic Playbook &amp; Recommended Asset Creator Tools</h3>
+              <span style={{ fontSize: 11.5, color: "var(--ss-text-muted)" }}>
+                Pick a theme below to launch its matching tool or browse ideas
+              </span>
+            </div>
+
+            <div className="mi-topics-grid">
+              {dashboard.topics.map((topic) => {
+                const sharePct = Math.max(
+                  5,
+                  Math.round(
+                    (topic.keyword_count /
+                      Math.max(1, dashboard.overview.total_keywords)) *
+                      100
+                  )
+                )
+                const tool = resolveStudioTool(topic.recommended_tool_id)
+
+                return (
+                  <article key={topic.id} className="mi-topic-card">
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        justifyContent: "space-between",
+                        gap: 8,
+                      }}
+                    >
+                      <div>
+                        <h4
+                          style={{
+                            margin: 0,
+                            fontSize: 14,
+                            color: "var(--ss-text-primary)",
+                          }}
+                        >
+                          {topic.name}
+                        </h4>
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            color: "var(--ss-text-muted)",
+                            marginTop: 2,
+                          }}
+                        >
+                          {topic.keyword_count} ideas · {topic.hidden_gem_count}{" "}
+                          Hidden Gems
+                        </div>
+                      </div>
+
+                      {tool && (
+                        <button
+                          type="button"
+                          className="mi-tool-launch-pill"
+                          onClick={() =>
+                            void handleOneClickBuildInTool(
+                              tool.id,
+                              topic.top_keywords[0] || topic.name
+                            )
+                          }
+                          title={`Open ${tool.name} in Asset Creator`}
+                        >
+                          {tool.name} ↗
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="mi-topic-bar" aria-hidden="true">
+                      <span style={{ width: `${sharePct}%` }} />
+                    </div>
+
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: 12,
+                        lineHeight: 1.5,
+                        color: "var(--ss-text-secondary)",
+                      }}
+                    >
+                      {topic.creative_direction}
+                    </p>
+
+                    <div className="mi-chip-wrap">
+                      {topic.top_keywords.map((kw) => (
+                        <button
+                          key={kw}
+                          type="button"
+                          className="mi-kw-chip"
+                          onClick={() => void copyText(kw, `Copied "${kw}"`)}
+                          title="Click to copy keyword"
+                        >
+                          {kw}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginTop: "auto",
+                        paddingTop: 4,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="mi-text-link"
+                        onClick={() => {
+                          if (topic.top_keywords.length > 0) {
+                            void copyText(
+                              topic.top_keywords.join(", "),
+                              `Copied ${topic.top_keywords.length} cluster keywords`
+                            )
+                          }
+                        }}
+                      >
+                        ⧉ Copy Top Tags
+                      </button>
+
+                      <button
+                        type="button"
+                        className="mi-text-link"
+                        onClick={() => jumpToPreset("all", topic.id)}
+                      >
+                        Browse {topic.keyword_count} Ideas →
+                      </button>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          </section>
+
+          {bookmarks.length > 0 && (
+            <section className="mi-panel-card">
+              <div className="mi-panel-header">
+                <h3>★ All Saved Ideas Across Agencies ({bookmarks.length})</h3>
+                <button
+                  type="button"
+                  className="mi-mini-btn"
+                  onClick={() =>
+                    void copyText(
+                      bookmarks.map((b) => b.keyword).join(", "),
+                      `Copied all ${bookmarks.length} saved keywords`
+                    )
+                  }
+                >
+                  ⧉ Copy All Saved
+                </button>
+              </div>
+              <div className="mi-chip-wrap">
+                {bookmarks.slice(0, 40).map((bm) => (
+                  <button
+                    key={bm.key}
+                    type="button"
+                    className="mi-kw-chip"
+                    onClick={() =>
+                      void copyText(
+                        bm.keyword,
+                        `Copied "${bm.keyword}" (${bm.agency_name} · ${bm.category_name})`
+                      )
+                    }
+                  >
+                    ★ {bm.keyword}{" "}
+                    <span style={{ opacity: 0.6 }}>({bm.agency_name})</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

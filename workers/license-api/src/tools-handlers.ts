@@ -211,6 +211,8 @@ function normalizeToolId(rawId: unknown, fallbackName: string): string {
 
   const reserved = new Set([
     "accounts",
+    "market-insight",
+    "market",
     "downloads",
     "tools",
     "favorites",

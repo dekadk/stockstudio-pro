@@ -12,6 +12,8 @@ import "./styles/scroll-layout.css"
 import "./styles/profile-license.css"
 import "./styles/updater.css"
 import "./styles/design-system.css"
+import "./styles/market-insight.css"
+import "./styles/metadata.css"
 
 const popoverMode =
   typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("popover") : null

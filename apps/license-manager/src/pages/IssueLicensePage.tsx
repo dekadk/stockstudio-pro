@@ -30,7 +30,7 @@ interface IssueLicensePageProps {
   onOpenLicenseDetails: (license: LicenseSummary) => void;
 }
 
-type PlanPreset = "lifetime" | "monthly" | "yearly";
+type PlanPreset = "lifetime" | "yearly" | "quarterly" | "trial_7d";
 
 function generateDraftIdempotencyKey(env: Environment): string {
   const rand =
@@ -114,7 +114,11 @@ export const IssueLicensePage: React.FC<IssueLicensePageProps> = ({
   const licenseType: LicenseType =
     preset === "lifetime" ? "perpetual" : "subscription";
   const billingInterval: BillingInterval =
-    preset === "lifetime" ? "lifetime" : preset;
+    preset === "lifetime"
+      ? "lifetime"
+      : preset === "yearly"
+      ? "yearly"
+      : "monthly";
 
   const selectedProducts: ProductCode[] = [];
   if (includeDesktop) selectedProducts.push("desktop");
@@ -127,16 +131,26 @@ export const IssueLicensePage: React.FC<IssueLicensePageProps> = ({
     if (next === "lifetime") {
       setPlanCode("lifetime");
       setPlanName("Lifetime Pro");
-    } else if (next === "monthly") {
-      setPlanCode("pro_monthly");
-      setPlanName("Pro Monthly");
-      const d = defaultPeriodDates(30);
+      setDeviceLimit("2");
+    } else if (next === "yearly") {
+      setPlanCode("pro_yearly");
+      setPlanName("Pro 1 Tahun");
+      setDeviceLimit("1");
+      const d = defaultPeriodDates(365);
+      setPeriodStart(d.start);
+      setPeriodEnd(d.end);
+    } else if (next === "quarterly") {
+      setPlanCode("pro_quarterly");
+      setPlanName("Pro 3 Bulan");
+      setDeviceLimit("1");
+      const d = defaultPeriodDates(90);
       setPeriodStart(d.start);
       setPeriodEnd(d.end);
     } else {
-      setPlanCode("pro_yearly");
-      setPlanName("Pro Yearly");
-      const d = defaultPeriodDates(365);
+      setPlanCode("trial_7d");
+      setPlanName("Trial 7 Hari");
+      setDeviceLimit("1");
+      const d = defaultPeriodDates(7);
       setPeriodStart(d.start);
       setPeriodEnd(d.end);
     }
@@ -420,23 +434,28 @@ export const IssueLicensePage: React.FC<IssueLicensePageProps> = ({
             <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               License Plan Model
             </label>
-            <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
               {(
                 [
                   {
                     id: "lifetime",
-                    title: "Perpetual / Lifetime",
-                    sub: "Never expires · billing_interval: lifetime",
-                  },
-                  {
-                    id: "monthly",
-                    title: "Monthly Subscription",
-                    sub: "30-day period · billing_interval: monthly",
+                    title: "Lifetime Pro (Rp257rb)",
+                    sub: "Target · 2 Devices · Unlimited updates",
                   },
                   {
                     id: "yearly",
-                    title: "Yearly Subscription",
-                    sub: "365-day period · billing_interval: yearly",
+                    title: "Pro 1 Tahun (Rp229rb)",
+                    sub: "Decoy · 365 days · Default 1 Device",
+                  },
+                  {
+                    id: "quarterly",
+                    title: "Pro 3 Bulan (Rp99rb)",
+                    sub: "Anchor · 90 days · Default 1 Device",
+                  },
+                  {
+                    id: "trial_7d",
+                    title: "Trial 7 Hari (Gratis)",
+                    sub: "1x per hardware · 7 days · 1 Device",
                   },
                 ] as const
               ).map((item) => {

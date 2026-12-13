@@ -117,6 +117,24 @@ pub fn compute_device_fingerprint(machine_guid: &str, arch: &str) -> String {
     hex
 }
 
+pub fn compute_hardware_fingerprint(smbios_id: &str, arch: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(
+        format!(
+            "StockStudioPro:v2:hw-fp:{}:{arch}",
+            smbios_id.trim().to_ascii_lowercase()
+        )
+        .as_bytes(),
+    );
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    hex
+}
+
 pub fn sanitize_device_name(raw: Option<String>) -> String {
     let raw = raw.unwrap_or_else(|| "StockStudio-Desktop".to_string());
     let cleaned: String = raw.chars().filter(|c| !c.is_control()).take(120).collect();

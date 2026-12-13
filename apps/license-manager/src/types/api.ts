@@ -376,3 +376,271 @@ export interface RenewSubscriptionCommandInput {
     reason?: string;
   };
 }
+
+// =============================================================================
+// Market Insight Admin DTOs
+// =============================================================================
+
+export interface MarketAgencyItem {
+  id: string;
+  name: string;
+  slug: string;
+  logo_data_url: string | null;
+  enabled: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MarketCategoryItem {
+  id: string;
+  agency_id: string;
+  name: string;
+  slug: string;
+  enabled: boolean;
+  sort_order: number;
+  active_batch_id: string | null;
+  keyword_count: number;
+  hidden_gem_count: number;
+  high_traffic_count: number;
+  topic_count: number;
+  ai_enriched_count: number;
+  sha256_hex: string | null;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MarketBatchAuditItem {
+  id: string;
+  agency_id: string;
+  category_id: string;
+  source_file_count: number;
+  raw_row_count: number;
+  blocked_adult_count: number;
+  invalid_row_count: number;
+  deduplicated_count: number;
+  final_keyword_count: number;
+  chunk_count: number;
+  compressed_bytes: number;
+  sha256_hex: string;
+  ai_model_used: string | null;
+  published_at: string;
+}
+
+export interface AdminMarketCatalogResponse {
+  ok: boolean;
+  agencies: MarketAgencyItem[];
+  categories: MarketCategoryItem[];
+  recent_batches: MarketBatchAuditItem[];
+  server_time: string;
+}
+
+export interface AdminMarketAgencyMutationResponse {
+  ok: boolean;
+  agency: MarketAgencyItem | null;
+  server_time: string;
+}
+
+export interface AdminMarketCategoryMutationResponse {
+  ok: boolean;
+  category: MarketCategoryItem | null;
+  server_time: string;
+}
+
+export interface AdminMarketDeleteResponse {
+  ok: boolean;
+  deleted_id: string;
+  server_time: string;
+}
+
+export interface AdminMarketPublishResponse {
+  ok: boolean;
+  category: MarketCategoryItem | null;
+  batch: MarketBatchAuditItem | null;
+  server_time: string;
+}
+
+export interface CreateMarketAgencyCommandInput {
+  expected_environment: Environment;
+  payload: {
+    slug?: string;
+    name: string;
+    logo_data_url?: string | null;
+    enabled?: boolean;
+    sort_order?: number;
+  };
+}
+
+export interface UpdateMarketAgencyCommandInput {
+  expected_environment: Environment;
+  agency_id: string;
+  payload: {
+    name?: string;
+    logo_data_url?: string | null;
+    enabled?: boolean;
+    sort_order?: number;
+  };
+}
+
+export interface DeleteMarketAgencyCommandInput {
+  expected_environment: Environment;
+  agency_id: string;
+}
+
+export interface CreateMarketCategoryCommandInput {
+  expected_environment: Environment;
+  payload: {
+    agency_id: string;
+    name: string;
+    slug?: string;
+    enabled?: boolean;
+    sort_order?: number;
+  };
+}
+
+export interface UpdateMarketCategoryCommandInput {
+  expected_environment: Environment;
+  category_id: string;
+  payload: {
+    name?: string;
+    enabled?: boolean;
+    sort_order?: number;
+  };
+}
+
+export interface DeleteMarketCategoryCommandInput {
+  expected_environment: Environment;
+  category_id: string;
+}
+
+export interface OllamaStatus {
+  online: boolean;
+  base_url: string;
+  models: string[];
+  recommended_model: string | null;
+  error: string | null;
+}
+
+export interface GeminiKeyPoolStatus {
+  configured: boolean;
+  key_count: number;
+  masked_keys: string[];
+}
+
+export interface CsvInputSource {
+  file_name: string;
+  content: string;
+}
+
+export interface ProcessMarketBatchCommandInput {
+  expected_environment: Environment;
+  agency_id: string;
+  agency_name: string;
+  category_id: string;
+  category_name: string;
+  file_paths?: string[];
+  inline_sources?: CsvInputSource[];
+  merge_mode?: "append" | "replace";
+  data_lag_months?: number;
+  ai_provider?: "gemini" | "ollama" | "none";
+  gemini_model?: string | null;
+  inline_gemini_keys?: string | null;
+  use_ollama?: boolean;
+  ollama_base_url?: string | null;
+  ollama_model?: string | null;
+  max_ai_keywords?: number;
+  publish_immediately?: boolean;
+}
+
+export interface MarketDatasetAudit {
+  source_file_count: number;
+  raw_row_count: number;
+  blocked_adult_count: number;
+  invalid_row_count: number;
+  deduplicated_count: number;
+  final_keyword_count: number;
+  ai_enriched_count: number;
+  retained_historical_count?: number;
+  multi_batch_verified_count?: number;
+}
+
+export interface MarketDatasetOverview {
+  total_keywords: number;
+  hidden_gem_count: number;
+  high_traffic_count: number;
+  measured_traffic_count: number;
+  trademark_risk_count: number;
+  seasonal_count: number;
+  evergreen_count: number;
+  topic_count: number;
+  cumulative_batches?: number;
+  data_lag_months?: number;
+  multi_batch_verified_count?: number;
+  build_now_count?: number;
+  market_summary: string;
+  recommended_focus: string;
+  caution_area: string;
+}
+
+export interface MarketTopicCluster {
+  id: string;
+  name: string;
+  keyword_count: number;
+  hidden_gem_count: number;
+  avg_opportunity_score: number;
+  avg_traffic: number | null;
+  seasonality: string;
+  top_keywords: string[];
+  creative_direction: string;
+  recommended_tool_id?: string | null;
+  recommended_tool_name?: string | null;
+  action_label?: string;
+}
+
+export interface MarketKeywordPreviewItem {
+  id: string;
+  keyword: string;
+  source_type: string;
+  provider_classification: string | null;
+  traffic_raw: string | null;
+  traffic_value: number | null;
+  opportunity_score: number;
+  confidence_score: number;
+  competition_hint: string;
+  topic_name: string;
+  seasonality: string;
+  trademark_risk: boolean;
+  why_it_matters: string;
+  ai_enriched: boolean;
+  batch_appearances?: number;
+  trend_direction?: string;
+  action_verdict?: string;
+  action_label?: string;
+  recommended_tool_id?: string | null;
+  recommended_tool_name?: string | null;
+}
+
+export interface MarketBatchPreview {
+  batch_id: string;
+  agency_id: string;
+  agency_name: string;
+  category_id: string;
+  category_name: string;
+  sha256_hex: string;
+  compressed_bytes: number;
+  chunk_count: number;
+  ai_model_used: string | null;
+  audit: MarketDatasetAudit;
+  overview: MarketDatasetOverview;
+  topics: MarketTopicCluster[];
+  sample_keywords: MarketKeywordPreviewItem[];
+  published: boolean;
+  publish_result: AdminMarketPublishResponse | null;
+}
+
+export interface PublishPreparedBatchCommandInput {
+  expected_environment: Environment;
+  batch_id: string;
+  category_id: string;
+}

@@ -30,6 +30,28 @@ import {
   handleAdminUpdateTool,
   handleClientListTools,
 } from "./tools-handlers";
+import {
+  handleAdminCreateMarketAgency,
+  handleAdminCreateMarketCategory,
+  handleAdminDeleteMarketAgency,
+  handleAdminDeleteMarketCategory,
+  handleAdminGetMarketCatalog,
+  handleAdminGetMarketDataset,
+  handleAdminPublishMarketDataset,
+  handleAdminUpdateMarketAgency,
+  handleAdminUpdateMarketCategory,
+  handleClientGetMarketCatalog,
+  handleClientGetMarketDataset,
+} from "./market-handlers";
+import { handleClaimFreeTrial } from "./trial-handlers";
+import {
+  handleAdminFulfillLynkOrder,
+  handleAdminListLynkMappings,
+  handleAdminListLynkOrders,
+  handleAdminUpsertLynkMapping,
+  handleClaimLynkOrder,
+  handleLynkWebhook,
+} from "./lynk-handlers";
 import { generatePrefixedId, hashClientIp } from "./crypto";
 import { ApiError, errorResponse, jsonResponse } from "./errors";
 import { Env, RequestContext } from "./types";
@@ -109,6 +131,14 @@ export async function handleRequest(
       return await handleActivateLicense(request, env, ctx);
     }
 
+    if (method === "POST" && path === "/v1/licenses/trial") {
+      return await handleClaimFreeTrial(request, env, ctx);
+    }
+
+    if (method === "POST" && path === "/v1/licenses/claim-order") {
+      return await handleClaimLynkOrder(request, env, ctx);
+    }
+
     if (method === "POST" && path === "/v1/licenses/validate") {
       return await handleValidateLicense(request, env, ctx);
     }
@@ -125,7 +155,94 @@ export async function handleRequest(
       return await handleClientListTools(request, env, ctx);
     }
 
+    if (method === "GET" && path === "/v1/market/catalog") {
+      return await handleClientGetMarketCatalog(request, env, ctx);
+    }
+
+    const clientMarketDatasetMatch = path.match(
+      /^\/v1\/market\/datasets\/([A-Za-z0-9_-]+)$/
+    );
+    if (clientMarketDatasetMatch && method === "GET") {
+      return await handleClientGetMarketDataset(
+        request,
+        env,
+        ctx,
+        clientMarketDatasetMatch[1]
+      );
+    }
+
     // Administrative Endpoints
+    if (method === "GET" && path === "/v1/admin/market/catalog") {
+      return await handleAdminGetMarketCatalog(request, env, ctx);
+    }
+
+    if (method === "POST" && path === "/v1/admin/market/agencies") {
+      return await handleAdminCreateMarketAgency(request, env, ctx);
+    }
+
+    const adminMarketAgencyMatch = path.match(
+      /^\/v1\/admin\/market\/agencies\/([A-Za-z0-9_-]+)$/
+    );
+    if (adminMarketAgencyMatch) {
+      const agencyId = adminMarketAgencyMatch[1];
+      if (method === "PATCH") {
+        return await handleAdminUpdateMarketAgency(request, env, ctx, agencyId);
+      }
+      if (method === "DELETE") {
+        return await handleAdminDeleteMarketAgency(request, env, ctx, agencyId);
+      }
+    }
+
+    if (method === "POST" && path === "/v1/admin/market/categories") {
+      return await handleAdminCreateMarketCategory(request, env, ctx);
+    }
+
+    const adminMarketCategoryMatch = path.match(
+      /^\/v1\/admin\/market\/categories\/([A-Za-z0-9_-]+)$/
+    );
+    if (adminMarketCategoryMatch) {
+      const categoryId = adminMarketCategoryMatch[1];
+      if (method === "PATCH") {
+        return await handleAdminUpdateMarketCategory(
+          request,
+          env,
+          ctx,
+          categoryId
+        );
+      }
+      if (method === "DELETE") {
+        return await handleAdminDeleteMarketCategory(
+          request,
+          env,
+          ctx,
+          categoryId
+        );
+      }
+    }
+
+    const adminMarketDatasetMatch = path.match(
+      /^\/v1\/admin\/market\/categories\/([A-Za-z0-9_-]+)\/dataset$/
+    );
+    if (adminMarketDatasetMatch && method === "GET") {
+      return await handleAdminGetMarketDataset(
+        request,
+        env,
+        ctx,
+        adminMarketDatasetMatch[1]
+      );
+    }
+
+    const adminMarketPublishMatch = path.match(
+      /^\/v1\/admin\/market\/categories\/([A-Za-z0-9_-]+)\/publish$/
+    );
+    if (adminMarketPublishMatch && method === "POST") {
+      return await handleAdminPublishMarketDataset(
+        request,
+        env,
+        ctx,
+        adminMarketPublishMatch[1]
+      );
+    }
     if (method === "GET" && path === "/v1/admin/tools") {
       return await handleAdminListTools(request, env, ctx);
     }
@@ -208,6 +325,47 @@ export async function handleRequest(
         ctx,
         licenseId,
         activationId
+      );
+    }
+
+    // Lynk.id Direct Webhook & Admin Management Endpoints
+    if (method === "POST" && path === "/v1/billing/webhooks/lynk") {
+      return await handleLynkWebhook(request, env, ctx);
+    }
+
+    if (method === "GET" && path === "/v1/admin/lynk/mappings") {
+      return await handleAdminListLynkMappings(request, env, ctx);
+    }
+
+    if (method === "POST" && path === "/v1/admin/lynk/mappings") {
+      return await handleAdminUpsertLynkMapping(request, env, ctx);
+    }
+
+    const adminLynkMappingMatch = path.match(
+      /^\/v1\/admin\/lynk\/mappings\/([A-Za-z0-9_-]+)$/
+    );
+    if (adminLynkMappingMatch && method === "PATCH") {
+      return await handleAdminUpsertLynkMapping(
+        request,
+        env,
+        ctx,
+        adminLynkMappingMatch[1]
+      );
+    }
+
+    if (method === "GET" && path === "/v1/admin/lynk/orders") {
+      return await handleAdminListLynkOrders(request, env, ctx);
+    }
+
+    const adminLynkFulfillMatch = path.match(
+      /^\/v1\/admin\/lynk\/orders\/([A-Za-z0-9_-]+)\/fulfill$/
+    );
+    if (adminLynkFulfillMatch && method === "POST") {
+      return await handleAdminFulfillLynkOrder(
+        request,
+        env,
+        ctx,
+        adminLynkFulfillMatch[1]
       );
     }
 

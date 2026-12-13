@@ -240,11 +240,17 @@ export async function parseJsonBody<T = Record<string, unknown>>(
 export interface ValidatedDeviceInput {
   deviceId: string;
   deviceFingerprint: string;
+  hardwareFingerprint: string | null;
   deviceName: string;
   platform: PlatformType;
   osVersion: string | null;
   arch: string | null;
   appVersion: string;
+}
+
+export function isTrialPlanCode(planCode: string): boolean {
+  const normalized = planCode.trim().toLowerCase();
+  return normalized === "trial_7d" || normalized.startsWith("trial_");
 }
 
 export function validateDeviceInput(
@@ -328,9 +334,27 @@ export function validateDeviceInput(
       ? d.arch.trim().slice(0, 32)
       : null;
 
+  let hardwareFingerprint: string | null = null;
+  if (
+    typeof d.hardware_fingerprint === "string" &&
+    d.hardware_fingerprint.trim().length > 0
+  ) {
+    const hwFp = d.hardware_fingerprint.trim().toLowerCase();
+    if (!SHA256_HEX_REGEX.test(hwFp)) {
+      throw new ApiError({
+        code: "INVALID_REQUEST",
+        status: 400,
+        message:
+          "'device.hardware_fingerprint' must be a 64-character hex SHA-256 digest when provided.",
+      });
+    }
+    hardwareFingerprint = hwFp;
+  }
+
   return {
     deviceId,
     deviceFingerprint: fp,
+    hardwareFingerprint,
     deviceName,
     platform: rawPlatform,
     osVersion,

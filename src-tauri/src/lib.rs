@@ -4,11 +4,14 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_opener::OpenerExt;
 
 mod account_store;
+mod auto_tracer;
 mod bg_remover;
 mod download_manager;
 mod eps_converter;
 mod image_upscaler;
 mod license_store;
+mod market_insight;
+mod metadata;
 mod webview_manager;
 
 const ACCOUNT_POPOVER_LABEL: &str = "account-switcher-popover";
@@ -23,6 +26,10 @@ struct AccountMenuEntry {
     id: String,
     name: String,
     avatar_url: Option<String>,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    provider_label: Option<String>,
     is_active: bool,
     is_live: bool,
 }
@@ -445,7 +452,22 @@ fn validate_external_url_with_allowlist(
 }
 
 fn validate_external_url(raw_url: &str) -> Result<url::Url, String> {
-    validate_external_url_with_allowlist(raw_url, ALLOWED_EXTERNAL_URLS)
+    if let Ok(exact) = validate_external_url_with_allowlist(raw_url, ALLOWED_EXTERNAL_URLS) {
+        return Ok(exact);
+    }
+    // Allow official HTTPS Lynk.id store & checkout URLs (strictly https, no credentials)
+    if raw_url.is_empty() || raw_url != raw_url.trim() {
+        return Err("unsupported external URL".to_string());
+    }
+    let parsed = url::Url::parse(raw_url).map_err(|_| "unsupported external URL".to_string())?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("unsupported external URL".to_string());
+    }
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    if host == "lynk.id" || host == "www.lynk.id" {
+        return Ok(parsed);
+    }
+    Err("unsupported external URL".to_string())
 }
 
 #[tauri::command]
@@ -586,8 +608,11 @@ pub fn run() {
         .manage(AccountPopoverState::default())
         .manage(download_manager::DownloadManager::default())
         .manage(eps_converter::ConverterState::default())
+        .manage(auto_tracer::AutoTraceState::default())
         .manage(image_upscaler::UpscalerState::default())
         .manage(bg_remover::BgRemoverState::default())
+        .manage(market_insight::MarketInsightState::default())
+        .manage(metadata::MetadataState::default())
         .invoke_handler(tauri::generate_handler![
             expand_main_window,
             open_external_url,
@@ -614,6 +639,8 @@ pub fn run() {
             license_store::get_device_id,
             license_store::get_license_state,
             license_store::activate_license,
+            license_store::claim_free_trial,
+            license_store::claim_lynk_order,
             license_store::validate_license,
             license_store::deactivate_license,
             license_store::list_license_devices,
@@ -626,7 +653,14 @@ pub fn run() {
             eps_converter::start_svg_to_eps_batch,
             eps_converter::cancel_svg_to_eps_batch,
             eps_converter::open_converter_folder,
+            eps_converter::get_converter_svg_thumb,
             eps_converter::preview_vector_audit,
+            auto_tracer::pick_auto_trace_files,
+            auto_tracer::resolve_dropped_auto_trace_paths,
+            auto_tracer::scan_auto_trace_images,
+            auto_tracer::start_auto_trace_batch,
+            auto_tracer::cancel_auto_trace_batch,
+            auto_tracer::preview_auto_trace_audit,
             image_upscaler::pick_upscaler_files,
             image_upscaler::resolve_dropped_upscaler_paths,
             image_upscaler::scan_upscaler_images,
@@ -635,10 +669,44 @@ pub fn run() {
             bg_remover::pick_bg_remover_files,
             bg_remover::resolve_dropped_bg_remover_paths,
             bg_remover::scan_bg_remover_images,
+            bg_remover::get_bg_remover_preview_data_url,
             bg_remover::start_bg_remove_batch,
             bg_remover::cancel_bg_remove_batch,
             account_store::load_accounts,
-            account_store::save_accounts
+            account_store::save_accounts,
+            market_insight::fetch_market_insight_catalog,
+            market_insight::load_market_category_dashboard,
+            market_insight::query_market_keywords,
+            market_insight::list_market_bookmarks,
+            market_insight::toggle_market_bookmark,
+            metadata::metadata_bootstrap,
+            metadata::metadata_save_settings,
+            metadata::metadata_save_provider_keys,
+            metadata::metadata_verify_keys,
+            metadata::metadata_fetch_models,
+            metadata::metadata_pick_folder,
+            metadata::metadata_pick_files,
+            metadata::metadata_import_keys_txt,
+            metadata::metadata_add_files_to_queue,
+            metadata::metadata_scan_input_folder,
+            metadata::metadata_remove_queue_items,
+            metadata::metadata_clear_queue,
+            metadata::metadata_get_thumbnail,
+            metadata::metadata_start_job,
+            metadata::metadata_retry_failed,
+            metadata::metadata_stop_job,
+            metadata::metadata_update_item,
+            metadata::metadata_bulk_update_items,
+            metadata::metadata_delete_job_items,
+            metadata::metadata_delete_job,
+            metadata::metadata_reembed_item,
+            metadata::metadata_export_csvs,
+            metadata::metadata_refresh_dependencies,
+            metadata::metadata_install_dependency,
+            metadata::metadata_clear_logs,
+            metadata::metadata_reset_settings,
+            metadata::metadata_factory_reset,
+            metadata::metadata_open_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running StockStudio Pro");
@@ -724,6 +792,10 @@ mod tests {
     #[test]
     fn allows_registered_aio_metadata_and_rejects_unlisted_https_urls() {
         assert!(validate_external_url("https://share.gemini.google/CwUs3ZQJlnrk").is_ok());
+        assert!(validate_external_url("https://lynk.id/stockstudiopro").is_ok());
+        assert!(validate_external_url("https://www.lynk.id/stockstudiopro/lifetime").is_ok());
+        assert!(validate_external_url("http://lynk.id/stockstudiopro").is_err());
+        assert!(validate_external_url("https://evil-lynk.id/stockstudiopro").is_err());
         assert!(validate_external_url("https://share.gemini.google/other").is_err());
         assert!(validate_external_url("https://example.com").is_err());
         assert!(validate_external_url("https://stockstudio.example/buy").is_err());

@@ -11,14 +11,25 @@ use crate::api::{
     validate_create_license_payload, validate_id_token, AdminApiClient, AdminEventsResponse,
     AdminLicenseDetailResponse, AdminLicensesResponse, AdminMeResponse, AdminStatsResponse,
     AdminStudioToolDeleteResponse, AdminStudioToolMutationResponse, AdminStudioToolsResponse,
-    CreateLicenseOutcome, CreateLicensePayload, CreateStudioToolPayload, LicenseSummaryDto,
-    LifecycleMutationOutcome, ListEventsParams, ListLicensesParams, RenewSubscriptionPayload,
-    UpdateLicensePayload, UpdateStudioToolPayload,
+    AdminMarketAgencyMutationResponse, AdminMarketCatalogResponse,
+    AdminMarketCategoryMutationResponse, AdminMarketDeleteResponse, AdminMarketPublishResponse,
+    CreateLicenseOutcome, CreateLicensePayload, CreateMarketAgencyPayload,
+    CreateMarketCategoryPayload, CreateStudioToolPayload, LicenseSummaryDto,
+    LifecycleMutationOutcome, ListEventsParams, ListLicensesParams, PublishMarketDatasetPayload,
+    RenewSubscriptionPayload, UpdateLicensePayload, UpdateMarketAgencyPayload,
+    UpdateMarketCategoryPayload, UpdateStudioToolPayload,
+};
+use crate::market_engine::{
+    check_ollama_status, decode_gzip_base64_snapshot, default_studio_tool_briefs,
+    mask_api_key_preview, parse_and_clean_api_keys, process_csv_batch_to_bundle,
+    read_csv_files_from_paths, CsvInputSource, GeminiKeyPoolStatusDto, MarketDatasetAudit,
+    MarketDatasetOverview, MarketKeywordItem, MarketTopicCluster, OllamaStatusDto,
+    PreparedPublishBundle, ProcessCsvBatchOptions, StudioToolBrief,
 };
 use crate::clipboard::{
     copy_secret_with_auto_clear, SystemClipboard, DEFAULT_CLIPBOARD_CLEAR_SECS,
 };
-use crate::security::{AppSecurityState, Environment, SessionStatusDto};
+use crate::security::{AppSecurityState, Environment, SessionStatusDto, KEYRING_SERVICE_NAME};
 use crate::vault::{write_and_verify_vault_file, VaultSecretPayload};
 
 pub struct OneTimeKeyRecord {
@@ -1287,6 +1298,594 @@ pub async fn delete_studio_tool(
     };
     api.delete_studio_tool(active_env.base_url(), &key, &input.tool_id)
         .await
+}
+
+// =============================================================================
+// Market Insight Admin Commands (Agencies, Categories, CSV Pipeline & Ollama)
+// =============================================================================
+
+#[derive(Default)]
+pub struct MarketDraftState {
+    pub latest_bundle: Option<(Environment, PreparedPublishBundle)>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateMarketAgencyCommandInput {
+    pub expected_environment: Environment,
+    pub payload: CreateMarketAgencyPayload,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateMarketAgencyCommandInput {
+    pub expected_environment: Environment,
+    pub agency_id: String,
+    pub payload: UpdateMarketAgencyPayload,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeleteMarketAgencyCommandInput {
+    pub expected_environment: Environment,
+    pub agency_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateMarketCategoryCommandInput {
+    pub expected_environment: Environment,
+    pub payload: CreateMarketCategoryPayload,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateMarketCategoryCommandInput {
+    pub expected_environment: Environment,
+    pub category_id: String,
+    pub payload: UpdateMarketCategoryPayload,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeleteMarketCategoryCommandInput {
+    pub expected_environment: Environment,
+    pub category_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProcessMarketBatchCommandInput {
+    pub expected_environment: Environment,
+    pub agency_id: String,
+    pub agency_name: String,
+    pub category_id: String,
+    pub category_name: String,
+    #[serde(default)]
+    pub file_paths: Vec<String>,
+    #[serde(default)]
+    pub inline_sources: Vec<CsvInputSource>,
+    #[serde(default)]
+    pub merge_mode: Option<String>,
+    #[serde(default)]
+    pub data_lag_months: Option<u8>,
+    #[serde(default)]
+    pub ai_provider: Option<String>,
+    pub gemini_model: Option<String>,
+    pub inline_gemini_keys: Option<String>,
+    #[serde(default)]
+    pub use_ollama: bool,
+    pub ollama_base_url: Option<String>,
+    pub ollama_model: Option<String>,
+    pub max_ai_keywords: Option<usize>,
+    #[serde(default)]
+    pub publish_immediately: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MarketBatchPreviewDto {
+    pub batch_id: String,
+    pub agency_id: String,
+    pub agency_name: String,
+    pub category_id: String,
+    pub category_name: String,
+    pub sha256_hex: String,
+    pub compressed_bytes: usize,
+    pub chunk_count: usize,
+    pub ai_model_used: Option<String>,
+    pub audit: MarketDatasetAudit,
+    pub overview: MarketDatasetOverview,
+    pub topics: Vec<MarketTopicCluster>,
+    pub sample_keywords: Vec<MarketKeywordItem>,
+    pub published: bool,
+    pub publish_result: Option<AdminMarketPublishResponse>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PublishPreparedBatchCommandInput {
+    pub expected_environment: Environment,
+    pub batch_id: String,
+    pub category_id: String,
+}
+
+#[tauri::command]
+pub async fn fetch_market_catalog(
+    security: State<'_, Mutex<AppSecurityState>>,
+    api: State<'_, AdminApiClient>,
+) -> Result<AdminMarketCatalogResponse, String> {
+    let (key, active_env) = {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        guard.get_active_key_and_env()?
+    };
+    api.list_market_catalog(active_env.base_url(), &key).await
+}
+
+#[tauri::command]
+pub async fn create_market_agency(
+    input: CreateMarketAgencyCommandInput,
+    security: State<'_, Mutex<AppSecurityState>>,
+    api: State<'_, AdminApiClient>,
+) -> Result<AdminMarketAgencyMutationResponse, String> {
+    let (key, active_env) = {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        if !guard.has_permission("licenses:update") {
+            return Err("FORBIDDEN: Admin write permission required.".to_string());
+        }
+        let (k, env) = guard.get_active_key_and_env()?;
+        enforce_environment_match(env, input.expected_environment)?;
+        (k, env)
+    };
+    api.create_market_agency(active_env.base_url(), &key, &input.payload)
+        .await
+}
+
+#[tauri::command]
+pub async fn update_market_agency(
+    input: UpdateMarketAgencyCommandInput,
+    security: State<'_, Mutex<AppSecurityState>>,
+    api: State<'_, AdminApiClient>,
+) -> Result<AdminMarketAgencyMutationResponse, String> {
+    let (key, active_env) = {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        if !guard.has_permission("licenses:update") {
+            return Err("FORBIDDEN: Admin write permission required.".to_string());
+        }
+        let (k, env) = guard.get_active_key_and_env()?;
+        enforce_environment_match(env, input.expected_environment)?;
+        (k, env)
+    };
+    api.update_market_agency(
+        active_env.base_url(),
+        &key,
+        &input.agency_id,
+        &input.payload,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn delete_market_agency(
+    input: DeleteMarketAgencyCommandInput,
+    security: State<'_, Mutex<AppSecurityState>>,
+    api: State<'_, AdminApiClient>,
+) -> Result<AdminMarketDeleteResponse, String> {
+    let (key, active_env) = {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        if !guard.has_permission("licenses:revoke") {
+            return Err("FORBIDDEN: Super Admin permission required to delete agencies.".to_string());
+        }
+        let (k, env) = guard.get_active_key_and_env()?;
+        enforce_environment_match(env, input.expected_environment)?;
+        (k, env)
+    };
+    api.delete_market_agency(active_env.base_url(), &key, &input.agency_id)
+        .await
+}
+
+#[tauri::command]
+pub async fn create_market_category(
+    input: CreateMarketCategoryCommandInput,
+    security: State<'_, Mutex<AppSecurityState>>,
+    api: State<'_, AdminApiClient>,
+) -> Result<AdminMarketCategoryMutationResponse, String> {
+    let (key, active_env) = {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        if !guard.has_permission("licenses:update") {
+            return Err("FORBIDDEN: Admin write permission required.".to_string());
+        }
+        let (k, env) = guard.get_active_key_and_env()?;
+        enforce_environment_match(env, input.expected_environment)?;
+        (k, env)
+    };
+    api.create_market_category(active_env.base_url(), &key, &input.payload)
+        .await
+}
+
+#[tauri::command]
+pub async fn update_market_category(
+    input: UpdateMarketCategoryCommandInput,
+    security: State<'_, Mutex<AppSecurityState>>,
+    api: State<'_, AdminApiClient>,
+) -> Result<AdminMarketCategoryMutationResponse, String> {
+    let (key, active_env) = {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        if !guard.has_permission("licenses:update") {
+            return Err("FORBIDDEN: Admin write permission required.".to_string());
+        }
+        let (k, env) = guard.get_active_key_and_env()?;
+        enforce_environment_match(env, input.expected_environment)?;
+        (k, env)
+    };
+    api.update_market_category(
+        active_env.base_url(),
+        &key,
+        &input.category_id,
+        &input.payload,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn delete_market_category(
+    input: DeleteMarketCategoryCommandInput,
+    security: State<'_, Mutex<AppSecurityState>>,
+    api: State<'_, AdminApiClient>,
+) -> Result<AdminMarketDeleteResponse, String> {
+    let (key, active_env) = {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        if !guard.has_permission("licenses:revoke") {
+            return Err(
+                "FORBIDDEN: Super Admin permission required to delete categories.".to_string(),
+            );
+        }
+        let (k, env) = guard.get_active_key_and_env()?;
+        enforce_environment_match(env, input.expected_environment)?;
+        (k, env)
+    };
+    api.delete_market_category(active_env.base_url(), &key, &input.category_id)
+        .await
+}
+
+#[tauri::command]
+pub async fn check_market_ollama_status(
+    base_url: Option<String>,
+    security: State<'_, Mutex<AppSecurityState>>,
+) -> Result<OllamaStatusDto, String> {
+    {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        let _ = guard.get_active_key_and_env()?;
+    }
+    Ok(check_ollama_status(base_url).await)
+}
+
+const GEMINI_KEYRING_ACCOUNT: &str = "market-gemini-api-keys";
+
+fn read_stored_gemini_keys() -> Vec<String> {
+    let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE_NAME, GEMINI_KEYRING_ACCOUNT) else {
+        return Vec::new();
+    };
+    match entry.get_password() {
+        Ok(raw) => parse_and_clean_api_keys(&raw),
+        Err(_) => Vec::new(),
+    }
+}
+
+#[tauri::command]
+pub fn get_market_gemini_keys_status(
+    security: State<'_, Mutex<AppSecurityState>>,
+) -> Result<GeminiKeyPoolStatusDto, String> {
+    {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        let _ = guard.get_active_key_and_env()?;
+    }
+    let keys = read_stored_gemini_keys();
+    Ok(GeminiKeyPoolStatusDto {
+        configured: !keys.is_empty(),
+        key_count: keys.len(),
+        masked_keys: keys.iter().map(|k| mask_api_key_preview(k)).collect(),
+    })
+}
+
+#[tauri::command]
+pub fn save_market_gemini_keys(
+    raw_keys: String,
+    security: State<'_, Mutex<AppSecurityState>>,
+) -> Result<GeminiKeyPoolStatusDto, String> {
+    {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        let _ = guard.get_active_key_and_env()?;
+    }
+    let entry = keyring::Entry::new(KEYRING_SERVICE_NAME, GEMINI_KEYRING_ACCOUNT)
+        .map_err(|e| format!("KEYRING_ERROR: {e}"))?;
+
+    let cleaned = parse_and_clean_api_keys(&raw_keys);
+    if cleaned.is_empty() {
+        let _ = entry.delete_credential();
+        return Ok(GeminiKeyPoolStatusDto {
+            configured: false,
+            key_count: 0,
+            masked_keys: Vec::new(),
+        });
+    }
+
+    let joined = Zeroizing::new(cleaned.join("\n"));
+    entry
+        .set_password(&joined)
+        .map_err(|e| format!("KEYRING_ERROR: Unable to store Gemini API keys: {e}"))?;
+
+    Ok(GeminiKeyPoolStatusDto {
+        configured: true,
+        key_count: cleaned.len(),
+        masked_keys: cleaned.iter().map(|k| mask_api_key_preview(k)).collect(),
+    })
+}
+
+#[tauri::command]
+pub fn pick_market_csv_files(
+    security: State<'_, Mutex<AppSecurityState>>,
+) -> Result<Vec<String>, String> {
+    {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        let _ = guard.get_active_key_and_env()?;
+    }
+    Ok(Vec::new())
+}
+
+#[tauri::command]
+pub async fn process_market_csv_batch(
+    input: ProcessMarketBatchCommandInput,
+    security: State<'_, Mutex<AppSecurityState>>,
+    draft_state: State<'_, Mutex<MarketDraftState>>,
+    api: State<'_, AdminApiClient>,
+) -> Result<MarketBatchPreviewDto, String> {
+    let (key, active_env) = {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        if !guard.has_permission("licenses:update") {
+            return Err("FORBIDDEN: Admin write permission required.".to_string());
+        }
+        let (k, env) = guard.get_active_key_and_env()?;
+        enforce_environment_match(env, input.expected_environment)?;
+        (k, env)
+    };
+
+    let mut sources: Vec<CsvInputSource> = Vec::new();
+    if !input.file_paths.is_empty() {
+        sources.extend(read_csv_files_from_paths(&input.file_paths)?);
+    }
+    sources.extend(input.inline_sources);
+
+    let merge_mode = input
+        .merge_mode
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| s == "replace" || s == "append")
+        .unwrap_or_else(|| "append".to_string());
+
+    let mut previous_snapshot = None;
+    if merge_mode == "append" {
+        if let Ok(existing) = api
+            .get_market_category_dataset(active_env.base_url(), &key, &input.category_id)
+            .await
+        {
+            if existing.has_dataset {
+                if let Some(ref b64) = existing.gzip_base64 {
+                    if let Ok(decoded) =
+                        decode_gzip_base64_snapshot(b64, existing.sha256_hex.as_deref())
+                    {
+                        previous_snapshot = Some(decoded);
+                    }
+                }
+            }
+        }
+    }
+
+    let available_tools: Vec<StudioToolBrief> = match api
+        .list_studio_tools(active_env.base_url(), &key)
+        .await
+    {
+        Ok(resp) => {
+            let filtered: Vec<StudioToolBrief> = resp
+                .tools
+                .into_iter()
+                .filter(|t| {
+                    t.enabled
+                        && t.id != "aio-metadata"
+                        && !t.category.to_ascii_lowercase().contains("metadata")
+                })
+                .map(|t| StudioToolBrief {
+                    id: t.id,
+                    name: t.name,
+                    description: t.description,
+                })
+                .collect();
+            if filtered.is_empty() {
+                default_studio_tool_briefs()
+            } else {
+                filtered
+            }
+        }
+        Err(_) => default_studio_tool_briefs(),
+    };
+
+    let ai_provider = input
+        .ai_provider
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .unwrap_or_else(|| {
+            if input.use_ollama {
+                "ollama".to_string()
+            } else {
+                "none".to_string()
+            }
+        });
+
+    let gemini_api_keys = if let Some(ref inline_raw) = input.inline_gemini_keys {
+        let parsed = parse_and_clean_api_keys(inline_raw);
+        if !parsed.is_empty() {
+            if let Ok(entry) =
+                keyring::Entry::new(KEYRING_SERVICE_NAME, GEMINI_KEYRING_ACCOUNT)
+            {
+                let joined = Zeroizing::new(parsed.join("\n"));
+                let _ = entry.set_password(&joined);
+            }
+            parsed
+        } else {
+            read_stored_gemini_keys()
+        }
+    } else {
+        read_stored_gemini_keys()
+    };
+
+    let bundle = process_csv_batch_to_bundle(
+        &sources,
+        previous_snapshot.as_ref(),
+        &ProcessCsvBatchOptions {
+            agency_id: input.agency_id.clone(),
+            agency_name: input.agency_name.clone(),
+            category_id: input.category_id.clone(),
+            category_name: input.category_name.clone(),
+            merge_mode,
+            data_lag_months: input.data_lag_months.unwrap_or(3),
+            ai_provider,
+            gemini_api_keys,
+            gemini_model: input.gemini_model,
+            ollama_base_url: input.ollama_base_url,
+            ollama_model: input.ollama_model,
+            max_ai_keywords: input.max_ai_keywords,
+            available_tools,
+            reference_year_month: None,
+        },
+    )
+    .await?;
+
+    let mut published = false;
+    let mut publish_result: Option<AdminMarketPublishResponse> = None;
+
+    if input.publish_immediately {
+        let publish_payload = build_publish_payload(&bundle);
+        let res = api
+            .publish_market_dataset(
+                active_env.base_url(),
+                &key,
+                &input.category_id,
+                &publish_payload,
+            )
+            .await?;
+        published = true;
+        publish_result = Some(res);
+        if let Ok(mut d) = draft_state.lock() {
+            d.latest_bundle = None;
+        }
+    } else if let Ok(mut d) = draft_state.lock() {
+        d.latest_bundle = Some((active_env, bundle.clone()));
+    }
+
+    Ok(MarketBatchPreviewDto {
+        batch_id: bundle.snapshot.batch_id,
+        agency_id: bundle.snapshot.agency_id,
+        agency_name: bundle.snapshot.agency_name,
+        category_id: bundle.snapshot.category_id,
+        category_name: bundle.snapshot.category_name,
+        sha256_hex: bundle.sha256_hex,
+        compressed_bytes: bundle.compressed_bytes,
+        chunk_count: bundle.chunks.len(),
+        ai_model_used: bundle.snapshot.ai_model_used,
+        audit: bundle.snapshot.audit,
+        overview: bundle.snapshot.overview,
+        topics: bundle.snapshot.topics,
+        sample_keywords: bundle.snapshot.keywords.into_iter().take(30).collect(),
+        published,
+        publish_result,
+    })
+}
+
+#[tauri::command]
+pub async fn publish_prepared_market_batch(
+    input: PublishPreparedBatchCommandInput,
+    security: State<'_, Mutex<AppSecurityState>>,
+    draft_state: State<'_, Mutex<MarketDraftState>>,
+    api: State<'_, AdminApiClient>,
+) -> Result<AdminMarketPublishResponse, String> {
+    let (key, active_env) = {
+        let mut guard = security
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Security state lock poisoned.".to_string())?;
+        if !guard.has_permission("licenses:update") {
+            return Err("FORBIDDEN: Admin write permission required.".to_string());
+        }
+        let (k, env) = guard.get_active_key_and_env()?;
+        enforce_environment_match(env, input.expected_environment)?;
+        (k, env)
+    };
+
+    let bundle = {
+        let guard = draft_state
+            .lock()
+            .map_err(|_| "INTERNAL_ERROR: Draft state lock poisoned.".to_string())?;
+        match &guard.latest_bundle {
+            Some((env, b))
+                if *env == active_env
+                    && b.snapshot.batch_id == input.batch_id
+                    && b.snapshot.category_id == input.category_id =>
+            {
+                b.clone()
+            }
+            _ => {
+                return Err(
+                    "NO_PREPARED_BATCH: No matching prepared batch found in memory. Please re-run CSV processing."
+                        .to_string(),
+                )
+            }
+        }
+    };
+
+    let payload = build_publish_payload(&bundle);
+    let res = api
+        .publish_market_dataset(active_env.base_url(), &key, &input.category_id, &payload)
+        .await?;
+
+    if let Ok(mut d) = draft_state.lock() {
+        d.latest_bundle = None;
+    }
+
+    Ok(res)
+}
+
+fn build_publish_payload(bundle: &PreparedPublishBundle) -> PublishMarketDatasetPayload {
+    PublishMarketDatasetPayload {
+        batch_id: bundle.snapshot.batch_id.clone(),
+        sha256_hex: bundle.sha256_hex.clone(),
+        compressed_bytes: bundle.compressed_bytes,
+        source_file_count: bundle.snapshot.audit.source_file_count,
+        raw_row_count: bundle.snapshot.audit.raw_row_count,
+        blocked_adult_count: bundle.snapshot.audit.blocked_adult_count,
+        invalid_row_count: bundle.snapshot.audit.invalid_row_count,
+        deduplicated_count: bundle.snapshot.audit.deduplicated_count,
+        final_keyword_count: bundle.snapshot.audit.final_keyword_count,
+        hidden_gem_count: bundle.snapshot.overview.hidden_gem_count,
+        high_traffic_count: bundle.snapshot.overview.high_traffic_count,
+        topic_count: bundle.snapshot.overview.topic_count,
+        ai_enriched_count: bundle.snapshot.audit.ai_enriched_count,
+        ai_model_used: bundle.snapshot.ai_model_used.clone(),
+        chunks: bundle.chunks.clone(),
+    }
 }
 
 #[cfg(test)]

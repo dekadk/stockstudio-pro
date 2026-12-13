@@ -1,0 +1,16 @@
+# =============================================================================
+# StockStudio Pro — Staging Cloudflare Pages Gateway (POC G-G3.4C.1)
+#
+# STRICTLY STAGING ONLY.
+# Transparently forwards requests via Service Binding to the existing staging
+# License Worker (`stockstudio-pro-license-api-staging`).
+# Holds ZERO secrets, ZERO signing keys, ZERO D1 bindings, and ZERO production refs.
+# =============================================================================
+
+name = "stockstudio-pro-license-staging"
+compatibility_date = "2024-11-01"
+pages_build_output_dir = "./public"
+
+[[services]]
+binding = "LICENSE_API"
+service = "stockstudio-pro-license-api-staging"

@@ -37,9 +37,10 @@ pub use models::{
     SignedLeasePayload,
 };
 pub use storage::{
-    clear_license_credentials_preserving_device_id, compute_device_fingerprint, ensure_device_id,
-    read_clock_anchor, read_state_file, record_clock_anchor, remove_state_file,
-    sanitize_device_name, write_state_file_atomic, SecretStore,
+    clear_license_credentials_preserving_device_id, compute_device_fingerprint,
+    compute_hardware_fingerprint, ensure_device_id, read_clock_anchor, read_state_file,
+    record_clock_anchor, remove_state_file, sanitize_device_name, write_state_file_atomic,
+    SecretStore,
 };
 pub use verify::{
     evaluate_offline_lease, evaluate_product_verdict, lease_to_license_state, parse_rfc3339,

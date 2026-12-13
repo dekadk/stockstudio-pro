@@ -6,6 +6,7 @@ import {
   Lock,
   PlusCircle,
   ShieldCheck,
+  TrendingUp,
   Clock,
   Wrench,
 } from "lucide-react";
@@ -18,6 +19,7 @@ export type NavRoute =
   | "registry"
   | "issue"
   | "details"
+  | "market"
   | "tools"
   | "events"
   | "security";
@@ -62,6 +64,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
       label: "Issue License",
       icon: <PlusCircle className="h-4 w-4" />,
       allowed: canCreateLicense,
+    },
+    {
+      id: "market",
+      label: "Market Insight",
+      icon: <TrendingUp className="h-4 w-4" />,
+      allowed: true,
     },
     {
       id: "tools",

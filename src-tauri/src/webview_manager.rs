@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl};
 
 const GOOGLE_FLOW_URL: &str = "https://flow.google";
 const WEBVIEW_LABEL_PREFIX: &str = "google-flow";
-const MAX_CACHED_WEBVIEWS: usize = 10;
+const MAX_CACHED_WEBVIEWS: usize = 16;
 const NAV_STATE_EVENT: &str = "stockstudio-webview-nav-state";
 
 /// Injected into child WebViews to present Gemini Canvas shared apps (`share.gemini.google/*`
@@ -227,10 +227,11 @@ const GEMINI_SHARE_CHROME_CLEANUP_SCRIPT: &str = r#"(function () {
 })();"#;
 
 /// Hosts the child WebView may navigate to (exact match or a dot-bounded subdomain).
-/// Includes Google Flow entry points, shared tools (`flow.google.com`), and
-/// Google Sign-In / OAuth / Account Onboarding hosts required for independent
-/// per-account login and post-login redirects inside isolated WebView2 profiles.
+/// Includes Google Flow, Google Gemini, OpenAI ChatGPT, Anthropic Claude, and official
+/// SSO / OAuth / challenge hosts (Google, Microsoft, Apple, Auth0, Cloudflare) required
+/// for independent per-account login inside isolated WebView2 profiles.
 const ALLOWED_NAVIGATION_HOSTS: &[&str] = &[
+    // Google Flow & Gemini
     "flow.google",
     "flow.google.com",
     "labs.google",
@@ -251,6 +252,39 @@ const ALLOWED_NAVIGATION_HOSTS: &[&str] = &[
     "gstatic.com",
     "googleusercontent.com",
     "googleapis.com",
+    // OpenAI ChatGPT
+    "chatgpt.com",
+    "chat.openai.com",
+    "openai.com",
+    "auth.openai.com",
+    "auth0.openai.com",
+    "platform.openai.com",
+    "oaistatic.com",
+    "oaiusercontent.com",
+    "arkoselabs.com",
+    // Anthropic Claude
+    "claude.ai",
+    "anthropic.com",
+    "claudeusercontent.com",
+    "stytch.com",
+    // Official Cross-Provider SSO & Verification Widgets (Microsoft, Apple, Cloudflare, Stripe)
+    "login.microsoftonline.com",
+    "login.live.com",
+    "account.live.com",
+    "account.microsoft.com",
+    "msauth.net",
+    "msftauth.net",
+    "gfx.ms",
+    "appleid.apple.com",
+    "idmsa.apple.com",
+    "icloud.com",
+    "challenges.cloudflare.com",
+    "cloudflare.com",
+    "hcaptcha.com",
+    "recaptcha.net",
+    "intercom.io",
+    "intercomcdn.com",
+    "stripe.com",
 ];
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -639,18 +673,32 @@ pub fn open<R: Runtime>(
         });
     }
 
-    // Resource cap safeguard: rather than silently destroying an active background
-    // session when MAX_CACHED_WEBVIEWS is reached, return a clear actionable error
-    // so the user never loses an in-progress Google Flow generation silently.
+    // Unlimited accounts LRU safeguard: when MAX_CACHED_WEBVIEWS live WebView2 instances
+    // are already in memory, evict the least-recently-used hidden background WebView
+    // (while keeping its isolated login cookies safely persisted on disk).
     {
-        let cached = state
-            .cached_sessions
-            .lock()
-            .map_err(|_| "webview state unavailable")?;
-        if cached.len() >= MAX_CACHED_WEBVIEWS {
-            return Err(format!(
-                "Maximum concurrent sessions ({MAX_CACHED_WEBVIEWS}) reached. Please sign out or close an inactive account session before opening a new one."
-            ));
+        let evict_id = {
+            let cached = state
+                .cached_sessions
+                .lock()
+                .map_err(|_| "webview state unavailable")?;
+            if cached.len() >= MAX_CACHED_WEBVIEWS {
+                cached
+                    .values()
+                    .filter(|s| active_account.as_deref() != Some(s.account_id.as_str()))
+                    .min_by_key(|s| s.last_used)
+                    .map(|s| s.account_id.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(old_id) = evict_id {
+            if let Some(old_wv) = app.get_webview(&webview_label(&old_id)) {
+                let _ = old_wv.close();
+            }
+            if let Ok(mut cached) = state.cached_sessions.lock() {
+                cached.remove(&old_id);
+            }
         }
     }
 
@@ -749,7 +797,16 @@ pub fn open<R: Runtime>(
                 let _ = load_app.emit(NAV_STATE_EVENT, nav_state);
             }
         })
-        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+        .on_new_window(|url, _features| {
+            // Allow OAuth / SSO popup windows (e.g. "Continue with Google / Microsoft / Apple"
+            // on ChatGPT & Claude) within the same isolated WebView2 profile while blocking
+            // unlisted external hosts.
+            if is_allowed_navigation_url(&url) {
+                tauri::webview::NewWindowResponse::Allow
+            } else {
+                tauri::webview::NewWindowResponse::Deny
+            }
+        });
 
     let child_webview = window
         .add_child(
@@ -1245,6 +1302,19 @@ mod tests {
         assert!(is_allowed_navigation_url(&gemini_url));
         assert!(!is_allowed_navigation_url(&http_share));
         assert!(!is_allowed_navigation_url(&evil_url));
+    }
+
+    #[test]
+    fn allows_chatgpt_claude_and_sso_provider_hosts() {
+        assert!(allowed("https://chatgpt.com/"));
+        assert!(allowed("https://auth.openai.com/authorize"));
+        assert!(allowed("https://claude.ai/new"));
+        assert!(allowed(
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+        ));
+        assert!(allowed("https://appleid.apple.com/auth/authorize"));
+        assert!(!allowed("https://chatgpt.com.evil.test/"));
+        assert!(!allowed("https://claude.ai.evil.test/"));
     }
 
     #[test]

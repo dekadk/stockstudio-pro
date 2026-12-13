@@ -111,23 +111,11 @@ export const STUDIO_TOOLS: readonly StudioToolDefinition[] = [
     enabled: true,
     sortOrder: 30,
   },
-  {
-    id: "aio-metadata",
-    name: "AIO Metadata",
-    category: "Metadata Tool",
-    description: "Prepare microstock titles, descriptions, and keywords directly inside StockStudio Pro.",
-    url: "https://share.gemini.google/CwUs3ZQJlnrk",
-    launchMode: "google-flow-webview",
-    badge: "GEMINI",
-    enabled: true,
-    sortOrder: 40,
-  },
 ] as const
 
 export const BACKGROUND_TOOL: StudioToolDefinition = STUDIO_TOOLS[0]
 export const MASCOT_TOOL: StudioToolDefinition = STUDIO_TOOLS[1]
 export const PATTERN_TOOL: StudioToolDefinition = STUDIO_TOOLS[2]
-export const AIO_METADATA_TOOL: StudioToolDefinition = STUDIO_TOOLS[3]
 
 const VALID_TOOL_ICONS = new Set<StudioToolIconId>([
   "background",
@@ -187,7 +175,15 @@ export function normalizeRemoteStudioTools(
   remote: RemoteStudioToolPayload[]
 ): StudioToolDefinition[] {
   return remote
-    .filter((item) => item && item.enabled !== false && Boolean(item.id?.trim()) && Boolean(item.url?.trim()))
+    .filter(
+      (item) =>
+        item &&
+        item.enabled !== false &&
+        Boolean(item.id?.trim()) &&
+        Boolean(item.url?.trim()) &&
+        item.id.trim().toLowerCase() !== "aio-metadata" &&
+        !item.category?.toLowerCase().includes("metadata")
+    )
     .map((item) => {
       const id = item.id.trim().toLowerCase()
       const badge = (item.badge?.trim() || "FLOW").toUpperCase()

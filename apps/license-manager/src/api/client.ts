@@ -8,20 +8,36 @@ import type {
   AdminStudioToolDeleteResponse,
   AdminStudioToolMutationResponse,
   AdminStudioToolsResponse,
+  AdminMarketAgencyMutationResponse,
+  AdminMarketCatalogResponse,
+  AdminMarketCategoryMutationResponse,
+  AdminMarketDeleteResponse,
+  AdminMarketPublishResponse,
+  CreateMarketAgencyCommandInput,
+  CreateMarketCategoryCommandInput,
   CreateStudioToolCommandInput,
+  DeleteMarketAgencyCommandInput,
+  DeleteMarketCategoryCommandInput,
   DeleteStudioToolCommandInput,
   Environment,
   ForceDeactivateDeviceCommandInput,
+  GeminiKeyPoolStatus,
   IssueLicenseCommandInput,
   IssueLicenseResult,
   LifecycleMutationResult,
   ListEventsQuery,
   ListLicensesQuery,
+  MarketBatchPreview,
+  OllamaStatus,
+  ProcessMarketBatchCommandInput,
+  PublishPreparedBatchCommandInput,
   ReasonMutationCommandInput,
   RenewSubscriptionCommandInput,
   RevokeLicenseCommandInput,
   SessionStatus,
   UpdateLicenseCommandInput,
+  UpdateMarketAgencyCommandInput,
+  UpdateMarketCategoryCommandInput,
   UpdateStudioToolCommandInput,
 } from "../types/api";
 
@@ -83,6 +99,35 @@ export interface AdminBackendClient {
   deleteStudioTool?(
     input: DeleteStudioToolCommandInput
   ): Promise<AdminStudioToolDeleteResponse>;
+  fetchMarketCatalog?(): Promise<AdminMarketCatalogResponse>;
+  createMarketAgency?(
+    input: CreateMarketAgencyCommandInput
+  ): Promise<AdminMarketAgencyMutationResponse>;
+  updateMarketAgency?(
+    input: UpdateMarketAgencyCommandInput
+  ): Promise<AdminMarketAgencyMutationResponse>;
+  deleteMarketAgency?(
+    input: DeleteMarketAgencyCommandInput
+  ): Promise<AdminMarketDeleteResponse>;
+  createMarketCategory?(
+    input: CreateMarketCategoryCommandInput
+  ): Promise<AdminMarketCategoryMutationResponse>;
+  updateMarketCategory?(
+    input: UpdateMarketCategoryCommandInput
+  ): Promise<AdminMarketCategoryMutationResponse>;
+  deleteMarketCategory?(
+    input: DeleteMarketCategoryCommandInput
+  ): Promise<AdminMarketDeleteResponse>;
+  checkMarketOllamaStatus?(baseUrl?: string): Promise<OllamaStatus>;
+  getMarketGeminiKeysStatus?(): Promise<GeminiKeyPoolStatus>;
+  saveMarketGeminiKeys?(rawKeys: string): Promise<GeminiKeyPoolStatus>;
+  pickMarketCsvFiles?(): Promise<string[]>;
+  processMarketCsvBatch?(
+    input: ProcessMarketBatchCommandInput
+  ): Promise<MarketBatchPreview>;
+  publishPreparedMarketBatch?(
+    input: PublishPreparedBatchCommandInput
+  ): Promise<AdminMarketPublishResponse>;
 }
 
 export const tauriAdminClient: AdminBackendClient = {
@@ -136,6 +181,37 @@ export const tauriAdminClient: AdminBackendClient = {
     invoke<AdminStudioToolMutationResponse>("update_studio_tool", { input }),
   deleteStudioTool: (input) =>
     invoke<AdminStudioToolDeleteResponse>("delete_studio_tool", { input }),
+  fetchMarketCatalog: () =>
+    invoke<AdminMarketCatalogResponse>("fetch_market_catalog"),
+  createMarketAgency: (input) =>
+    invoke<AdminMarketAgencyMutationResponse>("create_market_agency", { input }),
+  updateMarketAgency: (input) =>
+    invoke<AdminMarketAgencyMutationResponse>("update_market_agency", { input }),
+  deleteMarketAgency: (input) =>
+    invoke<AdminMarketDeleteResponse>("delete_market_agency", { input }),
+  createMarketCategory: (input) =>
+    invoke<AdminMarketCategoryMutationResponse>("create_market_category", {
+      input,
+    }),
+  updateMarketCategory: (input) =>
+    invoke<AdminMarketCategoryMutationResponse>("update_market_category", {
+      input,
+    }),
+  deleteMarketCategory: (input) =>
+    invoke<AdminMarketDeleteResponse>("delete_market_category", { input }),
+  checkMarketOllamaStatus: (baseUrl) =>
+    invoke<OllamaStatus>("check_market_ollama_status", { baseUrl }),
+  getMarketGeminiKeysStatus: () =>
+    invoke<GeminiKeyPoolStatus>("get_market_gemini_keys_status"),
+  saveMarketGeminiKeys: (rawKeys) =>
+    invoke<GeminiKeyPoolStatus>("save_market_gemini_keys", { rawKeys }),
+  pickMarketCsvFiles: () => invoke<string[]>("pick_market_csv_files"),
+  processMarketCsvBatch: (input) =>
+    invoke<MarketBatchPreview>("process_market_csv_batch", { input }),
+  publishPreparedMarketBatch: (input) =>
+    invoke<AdminMarketPublishResponse>("publish_prepared_market_batch", {
+      input,
+    }),
 };
 
 export function normalizeError(err: unknown): string {

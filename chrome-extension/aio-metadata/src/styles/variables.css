@@ -1,0 +1,62 @@
+/**
+ * StockStudio Pro AIO Metadata — Authoritative Design System Tokens
+ * Aligned 1:1 with StockStudio Pro v0.3.0 (Dark-only interface | Restrained Brand Orange #FE9300)
+ */
+
+:root {
+  /* StockStudio Pro Brand Accent (NEVER white text on orange backgrounds) */
+  --ss-orange: #FE9300;
+  --ss-orange-hover: #FFAA33;
+  --ss-orange-pressed: #D97F00;
+  --ss-orange-soft: rgba(254, 147, 0, 0.14);
+  --ss-orange-border: rgba(254, 147, 0, 0.36);
+  --ss-on-orange: #111316;
+
+  /* StockStudio Pro Surfaces */
+  --ss-bg-primary: #111316;
+  --ss-bg-sidebar: #16181C;
+  --ss-bg-card: #1E2024;
+  --ss-bg-elevated: #25282E;
+  --ss-bg-input: #14161A;
+
+  /* Mapped Component Surface Aliases */
+  --rj-bg-canvas: #111316;
+  --rj-bg-surface: #1E2024;
+  --rj-bg-elevated: #25282E;
+  --rj-bg-card: #1E2024;
+  --rj-bg-input: #14161A;
+
+  /* Borders & Dividers */
+  --ss-border: #2C2F36;
+  --ss-border-hover: #3D414B;
+  --rj-border-hairline: #2C2F36;
+  --rj-border-soft: rgba(255, 255, 255, 0.08);
+  --rj-border-strong: #3D414B;
+
+  /* Typography & Ink */
+  --ss-font-heading: 'Space Grotesk', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --rj-font-sans: 'Inter', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --rj-text-primary: #FFFFFF;
+  --rj-text-body: #A5A6A7;
+  --rj-text-muted: #73767D;
+  --rj-text-ash: #5A5D65;
+
+  /* Semantic & Brand Accents */
+  --rj-accent: #FE9300;
+  --rj-accent-cyan: #FE9300;
+  --rj-accent-cyan-soft: rgba(254, 147, 0, 0.14);
+  --rj-accent-green: #00D395;
+  --rj-accent-green-soft: rgba(0, 211, 149, 0.14);
+  --rj-accent-yellow: #FACC15;
+  --rj-accent-yellow-soft: rgba(250, 204, 21, 0.14);
+  --rj-accent-red: #EF4444;
+  --rj-accent-red-soft: rgba(239, 68, 68, 0.14);
+  --ss-info: #04C3FB;
+
+  /* Radii & Elevation */
+  --rj-radius-sm: 6px;
+  --rj-radius-md: 8px;
+  --rj-radius-lg: 12px;
+  --rj-radius-pill: 999px;
+  --rj-shadow-overlay: 0 14px 36px -4px rgba(0, 0, 0, 0.65), 0 4px 14px rgba(0, 0, 0, 0.45);
+}

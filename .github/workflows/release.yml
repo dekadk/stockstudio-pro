@@ -9,7 +9,7 @@ on:
       tag:
         description: Release tag to build
         required: true
-        default: v0.2.4
+        default: v1.3.0
       publish:
         description: Publish release immediately (required for Tauri auto-updater)
         type: boolean

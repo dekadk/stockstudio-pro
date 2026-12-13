@@ -5,12 +5,12 @@ use chrono::{DateTime, Utc};
 use keyring::Entry;
 use serde::{Deserialize, Serialize};
 use stockstudio_license_core::{
-    clear_license_credentials_preserving_device_id, compute_device_fingerprint, ensure_device_id,
-    evaluate_offline_lease, is_terminal_error_code, lease_to_license_state,
-    map_error_code_to_user_message, parse_rfc3339, read_state_file, record_clock_anchor,
-    resolve_api_base_url, resolve_verifying_keys, sanitize_device_name, verify_signed_lease_token,
-    write_state_file_atomic, DeactivateLicenseResponse, DeviceIdentity, LicenseDeviceInfo,
-    LicenseDevicesResponse, LicenseState, SecretStore, KEYRING_ACTIVATION_TOKEN,
+    clear_license_credentials_preserving_device_id, compute_device_fingerprint,
+    compute_hardware_fingerprint, ensure_device_id, evaluate_offline_lease, is_terminal_error_code,
+    lease_to_license_state, map_error_code_to_user_message, parse_rfc3339, read_state_file,
+    record_clock_anchor, resolve_api_base_url, resolve_verifying_keys, sanitize_device_name,
+    verify_signed_lease_token, write_state_file_atomic, DeactivateLicenseResponse, DeviceIdentity,
+    LicenseDeviceInfo, LicenseDevicesResponse, LicenseState, SecretStore, KEYRING_ACTIVATION_TOKEN,
     KEYRING_LICENSE_KEY, KEYRING_SERVICE, PRODUCT_ID,
 };
 use tauri::{path::BaseDirectory, AppHandle, Manager, Runtime};
@@ -33,6 +33,14 @@ struct ApiActivateResponse {
     activation_token: String,
     license: ApiLicenseSummary,
     lease_token: String,
+    #[serde(default)]
+    license_key: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ClaimLynkOrderResult {
+    pub state: LicenseState,
+    pub license_key: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -174,6 +182,105 @@ fn read_machine_guid() -> String {
     format!("fallback-{host}-{}", std::env::consts::ARCH)
 }
 
+/// Reads a secondary SMBIOS / SystemHardwareId fingerprint on Windows without elevation
+/// so uninstalling + modifying `MachineGuid` still cannot bypass the 1x 7-day trial ledger.
+fn resolve_hardware_fingerprint() -> Option<String> {
+    static CACHED_HW_FP: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    CACHED_HW_FP
+        .get_or_init(|| {
+            let is_valid_hw_token = |raw: &str| -> bool {
+                let s = raw.trim().trim_matches(|c| c == '{' || c == '}');
+                if s.len() < 12 {
+                    return false;
+                }
+                let lower = s.to_ascii_lowercase();
+                !lower.contains("ffffffff-ffff")
+                    && !lower.contains("00000000-0000")
+                    && !lower.contains("to be filled")
+                    && !lower.contains("default string")
+            };
+
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+                // 1. Fast non-elevated SMBIOS ComputerHardwareId from HKLM SystemInformation (< 15ms)
+                if let Ok(output) = std::process::Command::new("reg")
+                    .args([
+                        "query",
+                        r"HKLM\SYSTEM\CurrentControlSet\Control\SystemInformation",
+                        "/v",
+                        "ComputerHardwareId",
+                    ])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output()
+                {
+                    if output.status.success() {
+                        let stdout = String::from_utf8_lossy(&output.stdout);
+                        for line in stdout.lines() {
+                            if line.contains("ComputerHardwareId") {
+                                if let Some(val) = line.split_whitespace().last() {
+                                    if is_valid_hw_token(val) {
+                                        return Some(compute_hardware_fingerprint(
+                                            val,
+                                            std::env::consts::ARCH,
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Fallback: WMIC CSProduct UUID
+                if let Ok(output) = std::process::Command::new("wmic")
+                    .args(["csproduct", "get", "uuid"])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .output()
+                {
+                    if output.status.success() {
+                        let stdout = String::from_utf8_lossy(&output.stdout);
+                        for line in stdout.lines() {
+                            let trimmed = line.trim();
+                            if !trimmed.eq_ignore_ascii_case("uuid") && is_valid_hw_token(trimmed) {
+                                return Some(compute_hardware_fingerprint(
+                                    trimmed,
+                                    std::env::consts::ARCH,
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+
+            let _ = is_valid_hw_token;
+            None
+        })
+        .clone()
+}
+
+fn build_device_payload_json(identity: &DeviceIdentity) -> serde_json::Value {
+    let mut obj = serde_json::json!({
+        "device_id": identity.device_id,
+        "device_fingerprint": identity.device_fingerprint,
+        "device_name": identity.device_name,
+        "platform": identity.platform,
+        "os_version": identity.os_version,
+        "arch": identity.arch,
+        "app_version": APP_VERSION,
+    });
+    if let Some(hw_fp) = resolve_hardware_fingerprint() {
+        if let Some(map) = obj.as_object_mut() {
+            map.insert(
+                "hardware_fingerprint".to_string(),
+                serde_json::Value::String(hw_fp),
+            );
+        }
+    }
+    obj
+}
+
 fn current_platform() -> &'static str {
     if cfg!(target_os = "windows") {
         "windows"
@@ -276,15 +383,7 @@ async fn activate_license_internal(
 
     let body = serde_json::json!({
         "license_key": trimmed_key,
-        "device": {
-            "device_id": identity.device_id,
-            "device_fingerprint": identity.device_fingerprint,
-            "device_name": identity.device_name,
-            "platform": identity.platform,
-            "os_version": identity.os_version,
-            "arch": identity.arch,
-            "app_version": APP_VERSION,
-        }
+        "device": build_device_payload_json(&identity),
     });
 
     let response = apply_standard_headers(client.post(url), now_utc)
@@ -333,6 +432,173 @@ async fn activate_license_internal(
     );
     write_state_file_atomic(state_path, &new_state).map_err(|e| e.to_string())?;
     Ok(new_state)
+}
+
+async fn claim_free_trial_internal(
+    config: &LicenseClientConfig,
+    secrets: &dyn SecretStore,
+    state_path: &Path,
+    customer_email: Option<String>,
+    customer_name: Option<String>,
+    now_utc: DateTime<Utc>,
+) -> Result<LicenseState, String> {
+    let identity = resolve_device_identity(secrets, state_path)?;
+    let client = build_http_client(config.http_timeout)?;
+    let url = format!("{}/v1/licenses/trial", config.api_base_url);
+
+    let mut body = serde_json::json!({
+        "device": build_device_payload_json(&identity),
+    });
+    if let Some(map) = body.as_object_mut() {
+        if let Some(email) = customer_email
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            map.insert(
+                "customer_email".to_string(),
+                serde_json::Value::String(email),
+            );
+        }
+        if let Some(name) = customer_name
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            map.insert("customer_name".to_string(), serde_json::Value::String(name));
+        }
+    }
+
+    let response = apply_standard_headers(client.post(url), now_utc)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|_| "Server Unavailable".to_string())?;
+
+    if !response.status().is_success() {
+        return match parse_error_response(response).await {
+            ApiCallFailure::Terminal { message, .. }
+            | ApiCallFailure::ClientError { message, .. }
+            | ApiCallFailure::Transient(message) => Err(message),
+        };
+    }
+
+    let payload: ApiActivateResponse = response
+        .json()
+        .await
+        .map_err(|_| "Unexpected Server Response".to_string())?;
+
+    if !payload.ok {
+        return Err("Unexpected Server Response".to_string());
+    }
+
+    let verified_lease = verify_signed_lease_token(
+        &payload.lease_token,
+        &config.verifying_keys,
+        &identity.device_id,
+        &identity.device_fingerprint,
+    )
+    .map_err(|e| e.to_string())?;
+
+    if let Some(trial_key) = payload
+        .license_key
+        .as_deref()
+        .filter(|k| !k.trim().is_empty())
+    {
+        secrets.set_secret(KEYRING_LICENSE_KEY, trial_key)?;
+    }
+    secrets.set_secret(KEYRING_ACTIVATION_TOKEN, &payload.activation_token)?;
+    record_clock_anchor(secrets, now_utc);
+    if let Ok(server_iat) = parse_rfc3339(&verified_lease.iat) {
+        record_clock_anchor(secrets, server_iat);
+    }
+
+    let new_state = lease_to_license_state(
+        &verified_lease,
+        &payload.license.key_prefix,
+        &payload.lease_token,
+        false,
+    );
+    write_state_file_atomic(state_path, &new_state).map_err(|e| e.to_string())?;
+    Ok(new_state)
+}
+
+async fn claim_lynk_order_internal(
+    config: &LicenseClientConfig,
+    secrets: &dyn SecretStore,
+    state_path: &Path,
+    email: &str,
+    ref_id: &str,
+    now_utc: DateTime<Utc>,
+) -> Result<ClaimLynkOrderResult, String> {
+    let clean_email = email.trim().to_lowercase();
+    let clean_ref = ref_id.trim();
+    if clean_email.is_empty() || !clean_email.contains('@') || clean_ref.is_empty() {
+        return Err(
+            "Masukkan Email pembelian dan Ref ID transaksi Lynk.id yang valid.".to_string(),
+        );
+    }
+
+    let identity = resolve_device_identity(secrets, state_path)?;
+    let client = build_http_client(config.http_timeout)?;
+    let url = format!("{}/v1/licenses/claim-order", config.api_base_url);
+
+    let body = serde_json::json!({
+        "email": clean_email,
+        "ref_id": clean_ref,
+        "device": build_device_payload_json(&identity),
+    });
+
+    let response = apply_standard_headers(client.post(url), now_utc)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|_| "Server Unavailable".to_string())?;
+
+    if !response.status().is_success() {
+        return match parse_error_response(response).await {
+            ApiCallFailure::Terminal { message, .. }
+            | ApiCallFailure::ClientError { message, .. }
+            | ApiCallFailure::Transient(message) => Err(message),
+        };
+    }
+
+    let payload: ApiActivateResponse = response
+        .json()
+        .await
+        .map_err(|_| "Unexpected Server Response".to_string())?;
+
+    if !payload.ok {
+        return Err("Unexpected Server Response".to_string());
+    }
+
+    let verified_lease = verify_signed_lease_token(
+        &payload.lease_token,
+        &config.verifying_keys,
+        &identity.device_id,
+        &identity.device_fingerprint,
+    )
+    .map_err(|e| e.to_string())?;
+
+    let issued_key = payload.license_key.unwrap_or_default();
+    if !issued_key.trim().is_empty() {
+        secrets.set_secret(KEYRING_LICENSE_KEY, issued_key.trim())?;
+    }
+    secrets.set_secret(KEYRING_ACTIVATION_TOKEN, &payload.activation_token)?;
+    record_clock_anchor(secrets, now_utc);
+    if let Ok(server_iat) = parse_rfc3339(&verified_lease.iat) {
+        record_clock_anchor(secrets, server_iat);
+    }
+
+    let new_state = lease_to_license_state(
+        &verified_lease,
+        &payload.license.key_prefix,
+        &payload.lease_token,
+        false,
+    );
+    write_state_file_atomic(state_path, &new_state).map_err(|e| e.to_string())?;
+    Ok(ClaimLynkOrderResult {
+        state: new_state,
+        license_key: issued_key,
+    })
 }
 
 async fn validate_license_internal(
@@ -676,6 +942,44 @@ pub async fn activate_license<R: Runtime>(
 }
 
 #[tauri::command]
+pub async fn claim_free_trial<R: Runtime>(
+    app: AppHandle<R>,
+    customer_email: Option<String>,
+    customer_name: Option<String>,
+) -> Result<LicenseState, String> {
+    let path = state_file_path(&app)?;
+    let config = default_client_config()?;
+    claim_free_trial_internal(
+        &config,
+        &KeyringSecretStore,
+        &path,
+        customer_email,
+        customer_name,
+        Utc::now(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn claim_lynk_order<R: Runtime>(
+    app: AppHandle<R>,
+    email: String,
+    ref_id: String,
+) -> Result<ClaimLynkOrderResult, String> {
+    let path = state_file_path(&app)?;
+    let config = default_client_config()?;
+    claim_lynk_order_internal(
+        &config,
+        &KeyringSecretStore,
+        &path,
+        &email,
+        &ref_id,
+        Utc::now(),
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn validate_license<R: Runtime>(app: AppHandle<R>) -> Result<LicenseState, String> {
     let path = state_file_path(&app)?;
     let config = default_client_config()?;
@@ -861,6 +1165,21 @@ pub fn clear_license_state<R: Runtime>(app: AppHandle<R>) -> Result<(), String> 
     let path = state_file_path(&app)?;
     clear_license_credentials_preserving_device_id(&KeyringSecretStore, &path)
         .map_err(|e| e.to_string())
+}
+
+/// Internal helper for authenticated desktop modules (such as Market Insight)
+/// to obtain `(api_base_url, bearer_activation_token, http_timeout)` without
+/// exposing raw credentials to the webview.
+pub(crate) fn get_authenticated_client_credentials() -> Result<(String, String, Duration), String> {
+    let cfg = default_client_config()?;
+    let token = KeyringSecretStore
+        .get_secret(KEYRING_ACTIVATION_TOKEN)
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "No active license session".to_string())?;
+    Ok((cfg.api_base_url, token, cfg.http_timeout))
 }
 
 // =============================================================================

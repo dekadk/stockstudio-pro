@@ -97,3 +97,8 @@ credentials.json
 *.credentials
 *.local.json
 *.token
+
+# Local staging/release build artifacts & test dumps
+dist-staging-sandbox/
+apps/license-manager/dist-release-*/
+workers/license-api/staging-test-license.json

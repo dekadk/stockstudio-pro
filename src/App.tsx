@@ -5,8 +5,20 @@ import { listen } from "@tauri-apps/api/event"
 import { relaunch } from "@tauri-apps/plugin-process"
 import { check, type Update } from "@tauri-apps/plugin-updater"
 import packageJson from "../package.json"
-import { loadAccounts, saveAccounts } from "./services/account-store"
+import {
+  ACCOUNT_PROVIDERS,
+  getAccountProviderMeta,
+  loadAccounts,
+  normalizeAccountProvider,
+  saveAccounts,
+  type AccountProviderId,
+} from "./services/account-store"
 import { initToolJobListeners, useToolJobs } from "./services/tool-job-store"
+import {
+  initMetadataEventListeners,
+  useMetadataStore,
+  type MetadataSubView,
+} from "./services/metadata-store"
 import {
   normalizeRemoteStudioTools,
   STUDIO_TOOLS,
@@ -15,8 +27,12 @@ import {
 } from "./config/tools"
 import DownloadsPanel, { type DownloadRecord } from "./components/DownloadsPanel"
 import ConverterPanel from "./components/ConverterPanel"
+import AutoTracePanel from "./components/AutoTracePanel"
 import UpscalerPanel from "./components/UpscalerPanel"
 import BgRemoverPanel from "./components/BgRemoverPanel"
+import MarketInsightPanel, { type MarketCatalogCache } from "./components/MarketInsightPanel"
+import MetadataPanel from "./components/MetadataPanel"
+import ProviderBrandLogo from "./components/ProviderBrandLogo"
 import brandLogoOrange from "./assets/branding/iconssoren.svg"
 import brandLogoWhite from "./assets/branding/iconssputih.svg"
 
@@ -28,8 +44,21 @@ type Account = {
   avatar: string
   favorite: boolean
   order: number
+  provider?: AccountProviderId
 }
-const LICENSE_PURCHASE_URL = ""
+const LYNK_STORE_DEFAULT_URL =
+  (import.meta.env.VITE_LYNK_STORE_URL as string | undefined)?.trim() ||
+  "https://lynk.id/dekadk"
+const LYNK_URL_QUARTERLY =
+  (import.meta.env.VITE_LYNK_URL_3M as string | undefined)?.trim() ||
+  "https://lynk.id/dekadk/z5gpmx904d73/checkout"
+const LYNK_URL_YEARLY =
+  (import.meta.env.VITE_LYNK_URL_1Y as string | undefined)?.trim() ||
+  "https://lynk.id/dekadk/q5n276v28vv8/checkout"
+const LYNK_URL_LIFETIME =
+  (import.meta.env.VITE_LYNK_URL_LIFETIME as string | undefined)?.trim() ||
+  "https://lynk.id/dekadk/vp3wodg1lege/checkout"
+const LICENSE_PURCHASE_URL = LYNK_URL_LIFETIME
 const TELEGRAM_CHANNEL_URL = ""
 const APP_VERSION = packageJson.version
 type LicenseEntitlements = {
@@ -82,7 +111,20 @@ type LicenseDevicesResponse = {
   devices_used: number
   devices: LicenseDeviceInfo[]
 }
-const licensePlanLabel = (plan: string) => ({ five_minutes: "5 Minutes", one_day: "1 Day", seven_days: "7 Days", thirty_days: "30 Days", pro_monthly: "30 Days", one_year: "1 Year", pro_yearly: "1 Year", lifetime: "Lifetime" }[plan] || plan)
+const licensePlanLabel = (plan: string) =>
+  ({
+    five_minutes: "5 Minutes",
+    one_day: "1 Day",
+    seven_days: "Trial 7 Hari",
+    trial_7d: "Trial 7 Hari",
+    thirty_days: "30 Days",
+    pro_monthly: "Pro Bulanan",
+    pro_quarterly: "Pro 3 Bulan",
+    three_months: "Pro 3 Bulan",
+    one_year: "Pro 1 Tahun",
+    pro_yearly: "Pro 1 Tahun",
+    lifetime: "Lifetime Pro",
+  }[plan] || plan)
 const licenseTypeLabel = (state: LicenseState | null) => {
   if (!state) return "—"
   if (state.license_type === "perpetual" || state.lifetime) return "Perpetual (Lifetime)"
@@ -140,7 +182,14 @@ function computeLicenseProgress(state: LicenseState | null, nowMs: number) {
   const remainingMs = expiresMs - nowMs
   const startMs = state.current_period_start ? Date.parse(state.current_period_start) : NaN
   const endMs = state.current_period_end ? Date.parse(state.current_period_end) : expiresMs
-  const fallbackDays = state.billing_interval === "yearly" ? 365 : 30
+  const fallbackDays =
+    state.plan === "trial_7d" || state.plan === "seven_days"
+      ? 7
+      : state.plan === "pro_quarterly" || state.plan === "three_months"
+      ? 90
+      : state.billing_interval === "yearly"
+      ? 365
+      : 30
   const totalMs =
     Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs
       ? endMs - startMs
@@ -176,31 +225,91 @@ function computeLicenseProgress(state: LicenseState | null, nowMs: number) {
     tooltip: `Valid until ${expiryText}`,
   }
 }
-const plans = [
+type PricingPlanCard = {
+  id: "quarterly" | "yearly" | "lifetime"
+  name: string
+  originalPrice?: string
+  price: string
+  monthlyEquivalent: string
+  featured?: boolean
+  badgePrimary?: string
+  badgeSecondary?: string
+  decoyCallout?: string
+  deviceQuota: string
+  features: string[]
+  ctaLabel: string
+  checkoutUrl: string
+}
+
+const plans: PricingPlanCard[] = [
   {
-    name: "30 Days",
-    originalPrice: "Rp50,000",
-    price: "Rp25,000",
-    description: "StockStudio Pro access for 30 days",
-  },
-  {
-    name: "1 Year",
-    originalPrice: "Rp149.000",
+    id: "quarterly",
+    name: "3 Bulan",
     price: "Rp99.000",
-    description: "StockStudio Pro access for 1 year",
+    monthlyEquivalent: "≈ Rp33.000 / bln",
+    deviceQuota: "1 Perangkat",
+    features: [
+      "Akses penuh seluruh fitur StockStudio Pro",
+      "1 Perangkat Aktif",
+      "Termasuk Ekstensi Chrome Vectorizer & Metadata",
+      "Perlu perpanjang setiap 3 bulan",
+    ],
+    ctaLabel: "Pilih 3 Bulan",
+    checkoutUrl: LYNK_URL_QUARTERLY,
   },
   {
+    id: "yearly",
+    name: "1 Tahun",
+    originalPrice: "Rp396.000",
+    price: "Rp229.000",
+    monthlyEquivalent: "≈ Rp19.000 / bln",
+    deviceQuota: "1 Perangkat",
+    features: [
+      "Akses penuh seluruh fitur StockStudio Pro",
+      "1 Perangkat Aktif",
+      "Hemat 42% dibanding paket 3 bulanan",
+      "Perlu perpanjang tahun depan",
+    ],
+    ctaLabel: "Pilih 1 Tahun",
+    checkoutUrl: LYNK_URL_YEARLY,
+  },
+  {
+    id: "lifetime",
     name: "Lifetime",
-    originalPrice: "Rp249.000",
-    price: "Rp149.000",
-    description: "StockStudio Pro access with no expiration",
+    originalPrice: "Rp499.000",
+    price: "Rp257.000",
+    monthlyEquivalent: "Bayar sekali seumur hidup",
+    featured: true,
+    badgePrimary: "★ Paling Hemat",
+    badgeSecondary: "Bayar Sekali",
+    decoyCallout: "Cuma +Rp28rb dari paket 1 Tahun — milik selamanya tanpa tagihan ulang!",
+    deviceQuota: "2 Perangkat (PC + Laptop)",
+    features: [
+      "Aktif Selamanya (Tanpa Kedaluwarsa)",
+      "Bonus Kuota 2 Perangkat (PC + Laptop)",
+      "Free Update Selamanya Tanpa Batas Versi",
+      "Akses Penuh Desktop + Semua Ekstensi Chrome",
+    ],
+    ctaLabel: "Ambil Lifetime — Paling Hemat →",
+    checkoutUrl: LYNK_URL_LIFETIME,
   },
 ]
+
+type ClaimLynkOrderResult = {
+  state: LicenseState
+  license_key: string
+}
 
 export default function App() {
   const [licensed, setLicensed] = useState(false)
   const [licenseChecking, setLicenseChecking] = useState(true)
   const [licenseError, setLicenseError] = useState("")
+  const [gateTab, setGateTab] = useState<"activate" | "plans" | "claim">("activate")
+  const [trialBusy, setTrialBusy] = useState(false)
+  const [claimEmail, setClaimEmail] = useState("")
+  const [claimRefId, setClaimRefId] = useState("")
+  const [claimBusy, setClaimBusy] = useState(false)
+  const [claimedLicenseKeyNotice, setClaimedLicenseKeyNotice] = useState("")
   const [licenseRecoveryKind, setLicenseRecoveryKind] = useState<"connection" | "config" | null>(
     null
   )
@@ -269,6 +378,17 @@ export default function App() {
   const [navigatorOpen, setNavigatorOpen] = useState(false)
   const [dialog, setDialog] = useState<Account | null>(null)
   const [menu, setMenu] = useState<string | null>(null)
+  const [selectedAccountProvider, setSelectedAccountProvider] =
+    useState<AccountProviderId | null>(null)
+  const [selectedMarketAgencyId, setSelectedMarketAgencyId] =
+    useState<string | null>(null)
+  const [marketCatalog, setMarketCatalog] =
+    useState<MarketCatalogCache | null>(null)
+  const [marketSyncing, setMarketSyncing] = useState(false)
+  const [marketRefreshSeq, setMarketRefreshSeq] = useState(0)
+  const [metadataTab, setMetadataTab] = useState<MetadataSubView>("workspace")
+  const [addAccountProvider, setAddAccountProvider] =
+    useState<AccountProviderId>("google-flow")
   const [addAccountOpen, setAddAccountOpen] = useState(false)
   const [newAccountName, setNewAccountName] = useState("")
   const [addAccountError, setAddAccountError] = useState("")
@@ -336,6 +456,7 @@ export default function App() {
   }
   useEffect(() => {
     initToolJobListeners()
+    initMetadataEventListeners()
     void restoreLicenseSession()
   }, [])
   const dragSourceRef = useRef<HTMLElement | null>(null)
@@ -379,7 +500,9 @@ export default function App() {
     )
     setMenu(null)
   }
-  const handleAddAccount = () => {
+  const handleAddAccount = (providerOverride?: AccountProviderId) => {
+    const target = providerOverride ?? selectedAccountProvider ?? "google-flow"
+    setAddAccountProvider(target)
     setNewAccountName("")
     setAddAccountError("")
     setAddAccountOpen(true)
@@ -398,13 +521,30 @@ export default function App() {
       id: crypto.randomUUID(),
       name,
       email: null,
-      avatarUrl: "/google-flow.png",
-      avatar: "NF",
+      avatarUrl: addAccountProvider === "google-flow" ? "/google-flow.png" : null,
+      avatar: name.slice(0, 2).toUpperCase(),
       favorite: false,
       order: accounts.length,
+      provider: addAccountProvider,
     }
     setAccounts([...accounts, a])
+    setSelectedAccountProvider(addAccountProvider)
     setAddAccountOpen(false)
+  }
+  const openAccountSession = (acc: Account) => {
+    const provId = normalizeAccountProvider(acc.provider)
+    const meta = getAccountProviderMeta(provId)
+    setActive(acc)
+    if (provId === "google-flow") {
+      setActiveToolId(null)
+      setActiveToolUrl(null)
+      setActiveToolName(null)
+    } else {
+      setActiveToolId(`provider-${provId}`)
+      setActiveToolUrl(meta.url)
+      setActiveToolName(meta.name)
+    }
+    setView("flow")
   }
   const updateProfileAvatar = (avatar: string) => {
     const next = { ...profile, avatar }
@@ -474,6 +614,7 @@ export default function App() {
     }
   }, [active, accounts, view, fullView, navigatorOpen])
   const toolJobs = useToolJobs()
+  const metadataStore = useMetadataStore()
   const isAioMetadataTool = (tool: StudioToolDefinition) =>
     tool.id === "aio-metadata" || tool.category.toLowerCase().includes("metadata")
   const aioMetadataTool = useMemo(
@@ -484,18 +625,46 @@ export default function App() {
     () => studioTools.filter((t) => !isAioMetadataTool(t)),
     [studioTools]
   )
+  const googleFlowAccounts = useMemo(
+    () =>
+      accounts.filter(
+        (a) => normalizeAccountProvider(a.provider) === "google-flow"
+      ),
+    [accounts]
+  )
+  const aioCompatibleAccounts = useMemo(
+    () =>
+      accounts.filter((a) => {
+        const p = normalizeAccountProvider(a.provider)
+        return p === "google-flow" || p === "gemini"
+      }),
+    [accounts]
+  )
+  const activeProviderAccounts = useMemo(
+    () =>
+      selectedAccountProvider
+        ? accounts.filter(
+            (a) =>
+              normalizeAccountProvider(a.provider) === selectedAccountProvider
+          )
+        : [],
+    [accounts, selectedAccountProvider]
+  )
   const visible = useMemo(
     () =>
-      accounts.filter((a) =>
-        `${a.name} ${a.email}`.toLowerCase().includes(query.toLowerCase())
+      activeProviderAccounts.filter((a) =>
+        `${a.name} ${a.email ?? ""}`.toLowerCase().includes(query.toLowerCase())
       ),
-    [accounts, query]
+    [activeProviderAccounts, query]
   )
   const displayed = useMemo(() => {
-    if (!dragPreviewIds || view !== "accounts") return visible
-    const byId = new Map(accounts.map((account) => [account.id, account]))
+    if (!dragPreviewIds || view !== "accounts" || !selectedAccountProvider)
+      return visible
+    const byId = new Map(
+      activeProviderAccounts.map((account) => [account.id, account])
+    )
     return dragPreviewIds.map((id) => byId.get(id)).filter(Boolean) as Account[]
-  }, [accounts, dragPreviewIds, view, visible])
+  }, [activeProviderAccounts, dragPreviewIds, selectedAccountProvider, view, visible])
   const finishPointerDrag = (commit: boolean) => {
     const sourceId = dragSourceIdRef.current
     const targetId = dragTargetIdRef.current
@@ -579,7 +748,7 @@ export default function App() {
     }
   }, [accounts])
   const beginPointerDrag = (id: string, event: React.PointerEvent<HTMLElement>) => {
-    if (event.button !== 0 || view !== "accounts" || query.trim()) return
+    if (event.button !== 0 || view !== "accounts" || !selectedAccountProvider || query.trim()) return
     if ((event.target as HTMLElement).closest("button, a, input, textarea, select")) return
     const rect = event.currentTarget.getBoundingClientRect()
     event.preventDefault()
@@ -591,16 +760,62 @@ export default function App() {
     dragInsertAfterRef.current = false
     setDraggingId(id)
     setDragTargetId(null)
-    setDragPreviewIds(accounts.map((a) => a.id))
+    setDragPreviewIds(activeProviderAccounts.map((a) => a.id))
     setDragOffset({ x: event.clientX - rect.left, y: event.clientY - rect.top })
     setDragPoint({ x: event.clientX, y: event.clientY })
   }
   const activateLicense = async () => {
-    if (!key.trim() || !deviceId) { setLicenseError("Invalid License"); return }
+    if (!key.trim() || !deviceId) { setLicenseError("Masukkan License Key yang valid."); return }
     setLicenseChecking(true); setLicenseError("")
     try { const activated=await invoke<LicenseState>("activate_license", { licenseKey: key }); setLicenseState(activated); setKey(""); setLicensed(true)
       await invoke("expand_main_window"); return
     } catch (error) { setLicenseError(typeof error === "string" && error.trim() ? error : "Server Unavailable") } finally { setLicenseChecking(false) }
+  }
+  const claimFreeTrial = async () => {
+    setTrialBusy(true)
+    setLicenseError("")
+    try {
+      const activated = await invoke<LicenseState>("claim_free_trial", {
+        customerEmail: null,
+        customerName: null,
+      })
+      setLicenseState(activated)
+      setLicensed(true)
+      await invoke("expand_main_window")
+    } catch (error) {
+      const msg = typeof error === "string" && error.trim() ? error : "Gagal mengaktifkan Trial 7 Hari."
+      setLicenseError(msg)
+      if (msg.toLowerCase().includes("sudah pernah")) {
+        setGateTab("plans")
+      }
+    } finally {
+      setTrialBusy(false)
+    }
+  }
+  const claimLynkOrder = async () => {
+    if (!claimEmail.trim() || !claimRefId.trim()) {
+      setLicenseError("Masukkan Email pembelian dan Ref ID transaksi Lynk.id.")
+      return
+    }
+    setClaimBusy(true)
+    setLicenseError("")
+    try {
+      const res = await invoke<ClaimLynkOrderResult>("claim_lynk_order", {
+        email: claimEmail.trim(),
+        refId: claimRefId.trim(),
+      })
+      setLicenseState(res.state)
+      if (res.license_key) {
+        setClaimedLicenseKeyNotice(res.license_key)
+      }
+      setClaimRefId("")
+      setLicensed(true)
+      await invoke("expand_main_window")
+    } catch (error) {
+      setLicenseError(typeof error === "string" && error.trim() ? error : "Gagal mengklaim pesanan Lynk.id.")
+    } finally {
+      setClaimBusy(false)
+    }
   }
   const deactivateCurrentDevice = async () => {
     setLicenseError("")
@@ -642,9 +857,10 @@ export default function App() {
       // ignore when not in Tauri runtime
     }
   }
-  const openLicensePurchase = () => {
-    if (!LICENSE_PURCHASE_URL) return
-    return invoke("open_external_url", { url: LICENSE_PURCHASE_URL })
+  const openLicensePurchase = (targetUrl?: string) => {
+    const url = (targetUrl && targetUrl.trim()) || LICENSE_PURCHASE_URL
+    if (!url) return
+    return invoke("open_external_url", { url })
   }
   const handleLaunchTool = async (tool: StudioToolDefinition, explicitAccountId?: string) => {
     setToolNotice(null)
@@ -660,19 +876,23 @@ export default function App() {
       }
       return
     }
+    const pool = isAioMetadataTool(tool) ? aioCompatibleAccounts : googleFlowAccounts
     const preferredId = explicitAccountId ?? toolAccountMap[tool.id]
     const targetAccount =
-      accounts.find((a) => a.id === preferredId) ??
-      active ??
-      accounts.find((a) => a.favorite) ??
-      accounts[0] ??
+      pool.find((a) => a.id === preferredId) ??
+      (active && pool.some((a) => a.id === active.id) ? active : null) ??
+      pool.find((a) => a.favorite) ??
+      pool[0] ??
       null
     if (!targetAccount) {
+      const neededProv: AccountProviderId = "google-flow"
       setToolNotice({
         text: `Add a Google Flow account first to open ${tool.name}.`,
         isError: true,
       })
+      setSelectedAccountProvider(neededProv)
       setView("accounts")
+      handleAddAccount(neededProv)
       return
     }
     assignToolAccount(tool.id, targetAccount.id)
@@ -786,12 +1006,13 @@ export default function App() {
     }
   }
   const openToolWorkspace = (tool: StudioToolDefinition, explicitAccountId?: string) => {
+    const pool = isAioMetadataTool(tool) ? aioCompatibleAccounts : googleFlowAccounts
     const preferredId = explicitAccountId ?? toolAccountMap[tool.id]
     const targetAccount =
-      accounts.find((a) => a.id === preferredId) ??
-      active ??
-      accounts.find((a) => a.favorite) ??
-      accounts[0] ??
+      pool.find((a) => a.id === preferredId) ??
+      (active && pool.some((a) => a.id === active.id) ? active : null) ??
+      pool.find((a) => a.favorite) ??
+      pool[0] ??
       null
     if (targetAccount) {
       assignToolAccount(tool.id, targetAccount.id)
@@ -808,6 +1029,13 @@ export default function App() {
     }
     setFullView(false)
     setNavigatorOpen(false)
+    if (nextView === "accounts") {
+      setSelectedAccountProvider(null)
+      setQuery("")
+    }
+    if (nextView === "market-insight") {
+      setSelectedMarketAgencyId(null)
+    }
     if (nextView.startsWith("tool:")) {
       const toolId = nextView.slice(5)
       const matched = studioTools.find((t) => t.id === toolId)
@@ -861,43 +1089,165 @@ export default function App() {
   if (!licensed)
     return (
       <div className="gate">
-        <div className="gate-card">
+        <div className="gate-card gate-card--onboarding">
           <Brand />
-          <h1>Enter your license</h1>
-          <p>Activate StockStudio Pro with your license key.</p>
-          <input
-            autoFocus
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            placeholder="Enter your license key"
-            onKeyDown={(e) => e.key === "Enter" && activateLicense()}
-          />
-          <button className="primary wide" onClick={activateLicense}>
-            {licenseChecking ? "Activating…" : "Activate StockStudio Pro →"}
-          </button>
-          {licenseError && <p className="dialog-error">{licenseError}</p>}
-          <div className="link">
-            Don’t have a license?{" "}
-            {LICENSE_PURCHASE_URL ? (
-              <a
-                href={LICENSE_PURCHASE_URL}
-                onClick={(e) => {
-                  e.preventDefault()
-                  void openLicensePurchase()
-                }}
-              >
-                <u>Buy a license →</u>
-              </a>
-            ) : (
-              <span className="link-disabled" aria-disabled="true">
-                Buy a license →
-              </span>
-            )}
+          <h1>Aktifkan StockStudio Pro</h1>
+          <p>Masukkan License Key, klaim Trial Gratis 7 Hari (1x), atau beli lisensi resmi via Lynk.id.</p>
+
+          <div className="gate-tabs" role="tablist" aria-label="Metode Aktivasi">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={gateTab === "activate"}
+              className={`gate-tab ${gateTab === "activate" ? "is-active" : ""}`}
+              onClick={() => {
+                setLicenseError("")
+                setGateTab("activate")
+              }}
+            >
+              License Key
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={gateTab === "plans"}
+              className={`gate-tab ${gateTab === "plans" ? "is-active" : ""}`}
+              onClick={() => {
+                setLicenseError("")
+                setGateTab("plans")
+              }}
+            >
+              Paket &amp; Harga
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={gateTab === "claim"}
+              className={`gate-tab ${gateTab === "claim" ? "is-active" : ""}`}
+              onClick={() => {
+                setLicenseError("")
+                setGateTab("claim")
+              }}
+            >
+              Klaim Lynk.id
+            </button>
           </div>
-          <small>
-            🔒 Your Google account login is handled directly in Google Flow.
-            <br />
-            We never store your login details.
+
+          {gateTab === "activate" && (
+            <div className="gate-panel">
+              <input
+                autoFocus
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                placeholder="SSPRO-XXXX-XXXX-XXXX-XXXX"
+                onKeyDown={(e) => e.key === "Enter" && void activateLicense()}
+              />
+              <button
+                type="button"
+                className="primary wide"
+                disabled={licenseChecking || trialBusy}
+                onClick={() => void activateLicense()}
+              >
+                {licenseChecking ? "Mengaktifkan…" : "Activate StockStudio Pro →"}
+              </button>
+
+              <div className="gate-divider">Baru pertama kali?</div>
+
+              <button
+                type="button"
+                className="btn-trial"
+                disabled={trialBusy || licenseChecking}
+                onClick={() => void claimFreeTrial()}
+              >
+                <span className="btn-trial-badge">Gratis</span>
+                <span>{trialBusy ? "Mengaktifkan Trial…" : "Coba Gratis 7 Hari — Full Fitur"}</span>
+              </button>
+              <p className="trial-note">
+                Berlaku 1x per perangkat (Full Fitur 100% selama 7 hari, otomatis terkunci setelah masa trial berakhir).
+              </p>
+            </div>
+          )}
+
+          {gateTab === "plans" && (
+            <div className="gate-plans-stack">
+              {plans.map((plan) => (
+                <div
+                  key={plan.id}
+                  className={`gate-plan-row ${plan.featured ? "is-featured" : ""}`}
+                >
+                  <div className="gate-plan-main">
+                    <div className="gate-plan-head">
+                      <span className="gate-plan-title">{plan.name}</span>
+                      {plan.badgePrimary && (
+                        <span className="plan-pill-best">{plan.badgePrimary}</span>
+                      )}
+                      {plan.badgeSecondary && (
+                        <span className="plan-pill-once">{plan.badgeSecondary}</span>
+                      )}
+                    </div>
+                    <div className="gate-plan-meta">
+                      {plan.monthlyEquivalent} · {plan.deviceQuota}
+                    </div>
+                    {plan.decoyCallout && (
+                      <div className="gate-plan-decoy">{plan.decoyCallout}</div>
+                    )}
+                  </div>
+                  <div className="gate-plan-right">
+                    <div className="gate-plan-price-line">
+                      {plan.originalPrice && (
+                        <span className="gate-plan-strike">{plan.originalPrice}</span>
+                      )}
+                      <span className="gate-plan-price">{plan.price}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className={
+                        plan.featured
+                          ? "btn-brand-orange btn-compact"
+                          : "btn-plan-outline"
+                      }
+                      onClick={() => void openLicensePurchase(plan.checkoutUrl)}
+                    >
+                      Beli via Lynk.id →
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {gateTab === "claim" && (
+            <div className="gate-panel">
+              <input
+                type="email"
+                value={claimEmail}
+                onChange={(e) => setClaimEmail(e.target.value)}
+                placeholder="Email pembelian di Lynk.id"
+              />
+              <input
+                value={claimRefId}
+                onChange={(e) => setClaimRefId(e.target.value)}
+                placeholder="Ref ID Transaksi Lynk.id (contoh: 13f8d23b...)"
+                onKeyDown={(e) => e.key === "Enter" && void claimLynkOrder()}
+              />
+              <button
+                type="button"
+                className="btn-brand-orange wide"
+                disabled={claimBusy}
+                onClick={() => void claimLynkOrder()}
+              >
+                {claimBusy ? "Memverifikasi Pesanan…" : "Klaim & Aktifkan Lisensi →"}
+              </button>
+              <p className="trial-note">
+                Gunakan fitur ini jika email lisensi otomatis masuk ke folder Spam. Ref ID terdapat pada bukti bayar Lynk.id Anda.
+              </p>
+            </div>
+          )}
+
+          {licenseError && <p className="dialog-error">{licenseError}</p>}
+
+          <small className="gate-footer-note">
+            🔒 Pembayaran via Lynk.id terhubung otomatis 24 jam ke server lisensi StockStudio Pro.
           </small>
         </div>
       </div>
@@ -906,12 +1256,15 @@ export default function App() {
     const currentToolId = view.slice(5)
     const currentTool = studioTools.find((t) => t.id === currentToolId) ?? null
     if (currentTool) {
+      const toolPool = isAioMetadataTool(currentTool)
+        ? aioCompatibleAccounts
+        : googleFlowAccounts
       const preferredAccountId = toolAccountMap[currentTool.id]
       const selectedToolAccount =
-        accounts.find((a) => a.id === preferredAccountId) ??
-        active ??
-        accounts.find((a) => a.favorite) ??
-        accounts[0] ??
+        toolPool.find((a) => a.id === preferredAccountId) ??
+        (active && toolPool.some((a) => a.id === active.id) ? active : null) ??
+        toolPool.find((a) => a.favorite) ??
+        toolPool[0] ??
         null
       const toolLiveSession = selectedToolAccount
         ? liveSessionsByAccount[selectedToolAccount.id] ?? null
@@ -947,7 +1300,7 @@ export default function App() {
             {selectedToolAccount ? (
               <FlowShell
                 account={selectedToolAccount}
-                accounts={accounts}
+                accounts={toolPool}
                 liveSessionIds={liveSessionIds}
                 toolId={currentTool.id}
                 targetUrl={currentTool.url}
@@ -978,8 +1331,9 @@ export default function App() {
                   void invoke("close_google_flow")
                   setFullView(false)
                   setNavigatorOpen(false)
+                  setSelectedAccountProvider("google-flow")
                   setView("accounts")
-                  handleAddAccount()
+                  handleAddAccount("google-flow")
                 }}
                 activeDownloadsCount={activeDownloadsCount}
                 onOpenDownloads={() => {
@@ -993,7 +1347,7 @@ export default function App() {
                   void invoke("close_google_flow")
                   setFullView(false)
                   setNavigatorOpen(false)
-                  setView("accounts")
+                  setView("asset-creator")
                   void refreshLiveSessions()
                 }}
               />
@@ -1002,21 +1356,22 @@ export default function App() {
                 <div className="eyebrow">STOCKSTUDIO PRO / {displayTitle.toUpperCase()}</div>
                 <h1>{displayTitle}</h1>
                 <p>
-                  Add at least one Google account on the Dashboard to launch {displayTitle} in an
+                  Add at least one Google Flow account to launch {displayTitle} in an
                   isolated WebView2 session inside StockStudio Pro.
                 </p>
                 <div className="dialog-actions">
-                  <button className="secondary" onClick={() => setView("accounts")}>
-                    ‹ Back to Dashboard
+                  <button className="secondary" onClick={() => setView("asset-creator")}>
+                    ‹ Back
                   </button>
                   <button
                     className="primary"
                     onClick={() => {
+                      setSelectedAccountProvider("google-flow")
                       setView("accounts")
-                      handleAddAccount()
+                      handleAddAccount("google-flow")
                     }}
                   >
-                    ＋ Add Account
+                    ＋ Add Google Flow Account
                   </button>
                 </div>
               </div>
@@ -1026,7 +1381,11 @@ export default function App() {
       )
     }
   }
-  if (view === "flow" && active)
+  if (view === "flow" && active) {
+    const activeProvId = normalizeAccountProvider(active.provider)
+    const peerAccounts = accounts.filter(
+      (a) => normalizeAccountProvider(a.provider) === activeProvId
+    )
     return (
       <div className={`app ${fullView ? "full" : ""}`}>
         {!fullView && (
@@ -1049,7 +1408,7 @@ export default function App() {
         <main className="content flow-content">
           <FlowShell
             account={active}
-            accounts={accounts}
+            accounts={peerAccounts}
             liveSessionIds={liveSessionIds}
             toolId={activeToolId}
             targetUrl={activeToolUrl}
@@ -1061,19 +1420,32 @@ export default function App() {
               setFullView((current) => !current)
             }}
             onToggleNavigator={() => setNavigatorOpen((current) => !current)}
-            onSelectAccount={(account) => {
+            onSelectAccount={(candidate) => {
               setNavigatorOpen(false)
-              if (activeToolId) {
-                assignToolAccount(activeToolId, account.id)
+              const candProv = normalizeAccountProvider(candidate.provider)
+              const candMeta = getAccountProviderMeta(candProv)
+              if (candProv === "google-flow") {
+                if (activeToolId && !activeToolId.startsWith("provider-")) {
+                  assignToolAccount(activeToolId, candidate.id)
+                } else {
+                  setActiveToolId(null)
+                  setActiveToolUrl(null)
+                  setActiveToolName(null)
+                }
+              } else {
+                setActiveToolId(`provider-${candProv}`)
+                setActiveToolUrl(candMeta.url)
+                setActiveToolName(candMeta.name)
               }
-              if (account.id !== active.id) setActive(account)
+              if (candidate.id !== active.id) setActive(candidate)
             }}
             onAddAccount={() => {
               void invoke("close_google_flow")
               setFullView(false)
               setNavigatorOpen(false)
+              setSelectedAccountProvider(activeProvId)
               setView("accounts")
-              handleAddAccount()
+              handleAddAccount(activeProvId)
             }}
             activeDownloadsCount={activeDownloadsCount}
             onOpenDownloads={() => {
@@ -1090,6 +1462,7 @@ export default function App() {
               setActiveToolId(null)
               setActiveToolUrl(null)
               setActiveToolName(null)
+              setSelectedAccountProvider(activeProvId)
               setView("accounts")
               void refreshLiveSessions()
             }}
@@ -1097,6 +1470,7 @@ export default function App() {
         </main>
       </div>
     )
+  }
   return (
     <div className="app">
       <Sidebar
@@ -1125,11 +1499,23 @@ export default function App() {
                 ? "ASSET CREATOR"
                 : view === "mastering" ||
                   view === "converter" ||
+                  view === "auto-trace" ||
                   view === "upscaler" ||
                   view === "remove-bg"
                 ? "MASTERING"
                 : view === "accounts"
-                ? "ACCOUNTS"
+                ? selectedAccountProvider
+                  ? `ACCOUNTS / ${getAccountProviderMeta(selectedAccountProvider).name.toUpperCase()}`
+                  : "ACCOUNTS"
+                : view === "market-insight"
+                ? selectedMarketAgencyId
+                  ? `MARKET INSIGHT / ${(
+                      marketCatalog?.agencies.find((a) => a.id === selectedMarketAgencyId)
+                        ?.name || selectedMarketAgencyId
+                    ).toUpperCase()}`
+                  : "MARKET INSIGHT"
+                : view === "metadata"
+                ? `METADATA / ${metadataTab.toUpperCase()}`
                 : view.toUpperCase()}
             </div>
             <h1>
@@ -1137,12 +1523,19 @@ export default function App() {
                 ? "Settings"
                 : view === "downloads"
                 ? "Downloads"
+                : view === "market-insight"
+                ? marketCatalog?.agencies.find((a) => a.id === selectedMarketAgencyId)?.name ||
+                  "Market Insight"
+                : view === "metadata"
+                ? "Metadata"
                 : view === "asset-creator"
                 ? "Asset Creator"
                 : view === "mastering"
                 ? "Mastering"
                 : view === "converter"
                 ? "Vector Optimizer"
+                : view === "auto-trace"
+                ? "Auto-Trace"
                 : view === "upscaler"
                 ? "AI Image Upscaler"
                 : view === "remove-bg"
@@ -1153,19 +1546,29 @@ export default function App() {
                 ? "Updates"
                 : view === "info"
                 ? "How to Use StockStudio Pro"
+                : selectedAccountProvider
+                ? getAccountProviderMeta(selectedAccountProvider).name
                 : "Accounts"}
             </h1>
             <p>
               {view === "settings"
                 ? "Keep StockStudio Pro personal, private, and ready to use."
                 : view === "downloads"
-                ? "Track active and completed Google Flow downloads and reveal saved files in Windows Explorer."
+                ? "Track active and completed downloads and reveal saved files in Windows Explorer."
+                : view === "market-insight"
+                ? selectedMarketAgencyId
+                  ? "Ready-to-create keyword ideas, timing verdicts, and 1-click Asset Creator shortcuts."
+                  : "Choose a microstock agency to explore validated niches and ready-to-create Asset Creator ideas."
+                : view === "metadata"
+                ? "AI-powered titles, descriptions, keywords, EXIF embedding, and 6-agency CSV exports."
                 : view === "asset-creator"
                 ? "Generate backgrounds, icons, mascots, and patterns directly in Google Flow."
                 : view === "mastering"
-                ? "Upscale images, remove backgrounds, and optimize vectors for microstock."
+                ? "Upscale images, remove backgrounds, auto-trace images, and optimize vectors for microstock."
                 : view === "converter"
                 ? "Clean, optimize, and export SVG files to microstock-ready EPS."
+                : view === "auto-trace"
+                ? "Trace raster images (.png, .jpg, .webp) into smooth, microstock-ready EPS vectors."
                 : view === "upscaler"
                 ? "Upscale images to microstock resolution (min 3000 px)."
                 : view === "remove-bg"
@@ -1175,26 +1578,14 @@ export default function App() {
                 : view === "updates"
                 ? "Keep StockStudio Pro up to date with the latest version."
                 : view === "info"
-                ? "A quick guide to managing your Google Flow accounts."
-                : "Open, reorder, and manage your isolated Google Flow accounts."}
+                ? "A quick guide to managing your isolated AI accounts."
+                : selectedAccountProvider
+                ? `Open, reorder, and manage unlimited isolated ${getAccountProviderMeta(selectedAccountProvider).name} accounts.`
+                : "Choose an AI platform to manage unlimited isolated multi-account sessions."}
             </p>
-            {view === "accounts" && (
-              <div className="account-count">
-                {accounts.length}{" "}
-                {accounts.length === 1 ? "Account" : "Accounts"}
-              </div>
-            )}
           </div>
-          {view === "accounts" && (
+          {view === "accounts" && !selectedAccountProvider && (
             <div className="header-actions">
-              <div className="search">
-                ⌕
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search accounts..."
-                />
-              </div>
               <button
                 type="button"
                 className="secondary header-downloads-btn"
@@ -1204,11 +1595,117 @@ export default function App() {
               >
                 ↓{activeDownloadsCount > 0 ? ` ${activeDownloadsCount}` : ""}
               </button>
-              <button className="primary" onClick={handleAddAccount}>
-                ＋ Add Account
+            </div>
+          )}
+          {view === "accounts" && selectedAccountProvider && (
+            <div className="mastering-nav-bar" role="tablist" aria-label="Account providers">
+              <button
+                type="button"
+                className="mastering-back-btn"
+                onClick={() => {
+                  setSelectedAccountProvider(null)
+                  setQuery("")
+                }}
+                title="Back to all providers"
+              >
+                ‹ All
+              </button>
+              {ACCOUNT_PROVIDERS.map((prov) => {
+                const count = accounts.filter(
+                  (a) => normalizeAccountProvider(a.provider) === prov.id
+                ).length
+                const hasLive = accounts.some(
+                  (a) =>
+                    normalizeAccountProvider(a.provider) === prov.id &&
+                    liveSessionIds.includes(a.id)
+                )
+                return (
+                  <button
+                    key={prov.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedAccountProvider === prov.id}
+                    className={`mastering-tab ${
+                      selectedAccountProvider === prov.id ? "is-active" : ""
+                    }`}
+                    onClick={() => {
+                      setSelectedAccountProvider(prov.id)
+                      setQuery("")
+                    }}
+                  >
+                    <ProviderBrandLogo provider={prov.id} size={16} />
+                    <span>{prov.shortName}</span>
+                    <span className="mastering-tab-count">({count})</span>
+                    {hasLive && <span className="mastering-tab-dot" />}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {view === "market-insight" && !selectedMarketAgencyId && (
+            <div className="header-actions">
+              <button
+                type="button"
+                className="secondary sync-tools-btn"
+                disabled={marketSyncing}
+                onClick={() => setMarketRefreshSeq((n) => n + 1)}
+                title="Refresh published Market Insight agencies from server"
+              >
+                <svg
+                  className={`flow-icon-svg ${marketSyncing ? "is-spinning" : ""}`}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                  <path d="M16 16h5v5" />
+                </svg>
+                <span>{marketSyncing ? "Syncing…" : "Sync Data"}</span>
               </button>
             </div>
           )}
+          {view === "market-insight" &&
+            selectedMarketAgencyId &&
+            marketCatalog &&
+            marketCatalog.agencies.length > 0 && (
+              <div className="mastering-nav-bar" role="tablist" aria-label="Market Insight agencies">
+                <button
+                  type="button"
+                  className="mastering-back-btn"
+                  onClick={() => setSelectedMarketAgencyId(null)}
+                  title="Back to all agencies"
+                >
+                  ‹ All
+                </button>
+                {marketCatalog.agencies.map((ag) => (
+                  <button
+                    key={ag.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedMarketAgencyId === ag.id}
+                    className={`mastering-tab ${
+                      selectedMarketAgencyId === ag.id ? "is-active" : ""
+                    }`}
+                    onClick={() => setSelectedMarketAgencyId(ag.id)}
+                  >
+                    {ag.logo_data_url ? (
+                      <img src={ag.logo_data_url} alt="" className="mi-tab-logo" />
+                    ) : (
+                      <span className="mi-tab-monogram">
+                        {ag.name.slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                    <span>{ag.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           {view === "asset-creator" && (
             <div className="header-actions">
               <button
@@ -1237,7 +1734,39 @@ export default function App() {
               </button>
             </div>
           )}
-          {(view === "upscaler" || view === "remove-bg" || view === "converter") && (
+          {view === "metadata" && (
+            <div className="mastering-nav-bar" role="tablist" aria-label="Metadata views">
+              {(
+                [
+                  { id: "workspace", label: "Workspace" },
+                  { id: "results", label: "Results" },
+                  { id: "logs", label: "Logs" },
+                  { id: "settings", label: "Settings" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={metadataTab === tab.id}
+                  className={`mastering-tab ${metadataTab === tab.id ? "is-active" : ""}`}
+                  onClick={() => setMetadataTab(tab.id)}
+                >
+                  <span>{tab.label}</span>
+                  {tab.id === "workspace" && metadataStore.isRunning && (
+                    <span className="mastering-tab-dot" />
+                  )}
+                  {tab.id === "results" && metadataStore.jobs.length > 0 && (
+                    <span className="mastering-tab-count">({metadataStore.jobs.length})</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+          {(view === "upscaler" ||
+            view === "remove-bg" ||
+            view === "auto-trace" ||
+            view === "converter") && (
             <div className="mastering-nav-bar" role="tablist" aria-label="Mastering tools">
               <button
                 type="button"
@@ -1270,6 +1799,16 @@ export default function App() {
               <button
                 type="button"
                 role="tab"
+                aria-selected={view === "auto-trace"}
+                className={`mastering-tab ${view === "auto-trace" ? "is-active" : ""}`}
+                onClick={() => setView("auto-trace")}
+              >
+                <span>Auto-Trace</span>
+                {toolJobs.autoTrace.running && <span className="mastering-tab-dot" />}
+              </button>
+              <button
+                type="button"
+                role="tab"
                 aria-selected={view === "converter"}
                 className={`mastering-tab ${view === "converter" ? "is-active" : ""}`}
                 onClick={() => setView("converter")}
@@ -1296,10 +1835,30 @@ export default function App() {
             accountNameById={accountNameById}
             onUpdated={setDownloads}
           />
+        ) : view === "market-insight" ? (
+          <MarketInsightPanel
+            selectedAgencyId={selectedMarketAgencyId}
+            onSelectAgency={setSelectedMarketAgencyId}
+            onCatalogLoaded={(cat, loading) => {
+              if (cat) setMarketCatalog(cat)
+              setMarketSyncing(loading)
+            }}
+            studioTools={assetCreatorTools}
+            onLaunchAssetCreatorTool={(tool, kwHint) => {
+              if (kwHint) {
+                setToolNotice({
+                  text: `Copied "${kwHint}" to clipboard — opening ${tool.name}…`,
+                })
+              }
+              void handleLaunchTool(tool)
+            }}
+            onOpenMasteringTool={(target) => setView(target)}
+            refreshSignal={marketRefreshSeq}
+          />
         ) : view === "asset-creator" ? (
           <AssetCreatorGrid
             tools={assetCreatorTools}
-            accounts={accounts}
+            accounts={googleFlowAccounts}
             toolAccountMap={toolAccountMap}
             liveSessionIds={liveSessionIds}
             onSelectToolAccount={assignToolAccount}
@@ -1310,42 +1869,91 @@ export default function App() {
             running={{
               upscaler: toolJobs.upscaler.running,
               bgRemover: toolJobs.bgRemover.running,
+              autoTrace: toolJobs.autoTrace.running,
               converter: toolJobs.converter.running,
             }}
             onOpenTool={(target) => setView(target)}
           />
         ) : view === "converter" ? (
           <ConverterPanel />
+        ) : view === "auto-trace" ? (
+          <AutoTracePanel />
         ) : view === "upscaler" ? (
           <UpscalerPanel />
         ) : view === "remove-bg" ? (
           <BgRemoverPanel />
+        ) : view === "metadata" ? (
+          <MetadataPanel activeTab={metadataTab} onChangeTab={setMetadataTab} />
         ) : view === "license" ? (
           <LicensePage
             licenseState={licenseState}
-            onBuy={() => void openLicensePurchase()}
+            claimedKeyNotice={claimedLicenseKeyNotice}
+            onDismissClaimedKey={() => setClaimedLicenseKeyNotice("")}
+            onBuy={(checkoutUrl) => void openLicensePurchase(checkoutUrl)}
+            onActivatedNewLicense={(nextState, issuedKey) => {
+              setLicenseState(nextState)
+              if (issuedKey) setClaimedLicenseKeyNotice(issuedKey)
+            }}
             onDeactivate={() => void deactivateCurrentDevice()}
           />
         ) : view === "updates" ? (
           <UpdatesPage />
         ) : view === "info" ? (
           <InfoPage />
+        ) : !selectedAccountProvider ? (
+          <AccountProvidersGrid
+            accounts={accounts}
+            liveSessionIds={liveSessionIds}
+            onSelectProvider={(prov) => {
+              setSelectedAccountProvider(prov)
+              setQuery("")
+            }}
+          />
         ) : (
           <>
+            <div className="provider-subtoolbar">
+              <div className="provider-subtoolbar-left">
+                <ProviderBrandLogo provider={selectedAccountProvider} size={28} />
+                <span className="provider-subtoolbar-title">
+                  {activeProviderAccounts.length}{" "}
+                  {activeProviderAccounts.length === 1 ? "Account" : "Accounts"}
+                </span>
+              </div>
+              <div className="header-actions">
+                <div className="search">
+                  ⌕
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={`Search ${getAccountProviderMeta(selectedAccountProvider).name} accounts...`}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="secondary header-downloads-btn"
+                  title="Download History"
+                  aria-label="Download History"
+                  onClick={() => setView("downloads")}
+                >
+                  ↓{activeDownloadsCount > 0 ? ` ${activeDownloadsCount}` : ""}
+                </button>
+                <button
+                  className="primary"
+                  onClick={() => handleAddAccount(selectedAccountProvider)}
+                >
+                  ＋ Add {getAccountProviderMeta(selectedAccountProvider).name} Account
+                </button>
+              </div>
+            </div>
             <div className="grid">
               {displayed.map((a) => (
                 <Card
                   key={a.id}
                   a={a}
+                  isLive={liveSessionIds.includes(a.id)}
                   menuOpen={menu === a.id}
                   onMenu={() => setMenu(menu === a.id ? null : a.id)}
-                  onOpen={() => {
-                    setActive(a)
-                    setActiveToolId(null)
-                    setActiveToolUrl(null)
-                    setActiveToolName(null)
-                    setView("flow")
-                  }}
+                  onOpen={() => openAccountSession(a)}
                   onDelete={() => handleDelete(a)}
                   onRename={() => handleRename(a)}
                   dragEnabled={view === "accounts" && !query.trim()}
@@ -1355,10 +1963,19 @@ export default function App() {
                 />
               ))}
               {view === "accounts" && (
-                <AddAccountCard onAdd={handleAddAccount} />
+                <AddAccountCard
+                  providerName={getAccountProviderMeta(selectedAccountProvider).name}
+                  onAdd={() => handleAddAccount(selectedAccountProvider)}
+                />
               )}
             </div>
-            {draggingId && <DragPreview account={accounts.find((a) => a.id === draggingId) || null} point={dragPoint} offset={dragOffset} />}
+            {draggingId && (
+              <DragPreview
+                account={accounts.find((a) => a.id === draggingId) || null}
+                point={dragPoint}
+                offset={dragOffset}
+              />
+            )}
           </>
         )}
         {dialog && (
@@ -1366,8 +1983,9 @@ export default function App() {
             <div className="dialog">
               <h2>Delete {dialog.name}?</h2>
               <p>
-                This removes the account card from StockStudio Pro. Your Google
-                account is not affected.
+                This removes the {getAccountProviderMeta(dialog.provider).name} account
+                card and its local WebView profile from StockStudio Pro. Your cloud
+                account itself is not affected.
               </p>
               <div className="dialog-actions">
                 <button className="secondary" onClick={() => setDialog(null)}>
@@ -1386,8 +2004,13 @@ export default function App() {
         {addAccountOpen && (
           <div className="overlay">
             <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="add-account-title">
-              <h2 id="add-account-title">Add Account</h2>
-              <p>Enter a name for this Google Flow account.</p>
+              <h2 id="add-account-title">
+                Add {getAccountProviderMeta(addAccountProvider).name} Account
+              </h2>
+              <p>
+                Enter a display name for this isolated{" "}
+                {getAccountProviderMeta(addAccountProvider).name} profile.
+              </p>
               <input
                 autoFocus
                 value={newAccountName}
@@ -1500,6 +2123,7 @@ function Sidebar({
   onInstallUpdate?: () => void
 }) {
   const toolJobs = useToolJobs()
+  const metadataStore = useMetadataStore()
   const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 60_000)
@@ -1525,16 +2149,18 @@ function Sidebar({
     return tool.name
   }
   const isUpdating = updateInstallState === "downloading" || updateInstallState === "installing"
-  const aioMetadataTool = studioTools.find(
-    (t) => t.id === "aio-metadata" || t.category.toLowerCase().includes("metadata")
-  )
-  const aioRouteKey = aioMetadataTool ? `tool:${aioMetadataTool.id}` : "tool:aio-metadata"
-  const isAssetCreatorActive =
-    view === "asset-creator" || (view.startsWith("tool:") && view !== aioRouteKey)
+  const isAssetCreatorActive = view === "asset-creator" || view.startsWith("tool:")
   const isMasteringActive =
-    view === "mastering" || view === "upscaler" || view === "remove-bg" || view === "converter"
+    view === "mastering" ||
+    view === "upscaler" ||
+    view === "remove-bg" ||
+    view === "auto-trace" ||
+    view === "converter"
   const isMasteringRunning =
-    toolJobs.upscaler.running || toolJobs.bgRemover.running || toolJobs.converter.running
+    toolJobs.upscaler.running ||
+    toolJobs.bgRemover.running ||
+    toolJobs.autoTrace.running ||
+    toolJobs.converter.running
   return (
     <aside className={collapsed ? "is-collapsed" : ""}>
       <div className="side-header-row">
@@ -1583,6 +2209,13 @@ function Sidebar({
         <SidebarIcon name="accounts" /> <span>Accounts</span>
       </button>
       <button
+        className={view === "market-insight" ? "active" : ""}
+        onClick={() => setView("market-insight")}
+        title="Market Insight"
+      >
+        <SidebarIcon name="market-insight" /> <span>Market Insight</span>
+      </button>
+      <button
         className={isAssetCreatorActive ? "active" : ""}
         onClick={() => setView("asset-creator")}
         title="Asset Creator"
@@ -1597,16 +2230,14 @@ function Sidebar({
         <SidebarIcon name="layers" /> <span>Mastering</span>
         {isMasteringRunning && <span className="side-job-dot" aria-label="Running" />}
       </button>
-      {aioMetadataTool && (
-        <button
-          className={view === aioRouteKey ? "active" : ""}
-          onClick={() => setView(aioRouteKey)}
-          title={aioMetadataTool.name}
-        >
-          <SidebarIcon name={getToolSidebarIcon(aioMetadataTool)} />{" "}
-          <span>{aioMetadataTool.name}</span>
-        </button>
-      )}
+      <button
+        className={view === "metadata" ? "active" : ""}
+        onClick={() => setView("metadata")}
+        title="Metadata"
+      >
+        <SidebarIcon name="tag" /> <span>Metadata</span>
+        {metadataStore.isRunning && <span className="side-job-dot" aria-label="Running" />}
+      </button>
       <div className="rule" />
       <button
         className={view === "license" ? "active" : ""}
@@ -1673,6 +2304,7 @@ function Sidebar({
 }
 type SidebarIconName =
   | "accounts"
+  | "market-insight"
   | "background"
   | "mascot"
   | "pattern"
@@ -1726,6 +2358,7 @@ function SidebarIcon({ name }: { name: SidebarIconName }) {
   const common = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true }
   const paths: Record<SidebarIconName, JSX.Element> = {
     accounts: <><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><rect x="14" y="14" width="6" height="6" rx="1" /></>,
+    "market-insight": <><path d="M3 3v18h18" /><path d="m19 9-5 5-4-4-3 3" /><path d="M15 9h4v4" /></>,
     background: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="m21 16-5-5-6 6-2-2-5 5" /></>,
     mascot: <><circle cx="12" cy="13" r="7" /><path d="M9 12h.01M15 12h.01" /><path d="M9.5 15.5a3.5 3.5 0 0 0 5 0" /><path d="M8 7 6.5 4.5M16 7l1.5-2.5" /></>,
     pattern: <><path d="M12 3 16.5 7.5 12 12 7.5 7.5 12 3Z" /><path d="M12 12 16.5 16.5 12 21 7.5 16.5 12 12Z" /><path d="M3 12 7.5 7.5 12 12 7.5 16.5 3 12Z" /><path d="M12 12 16.5 7.5 21 12 16.5 16.5 12 12Z" /></>,
@@ -1872,11 +2505,11 @@ function MasteringGrid({
   running,
   onOpenTool,
 }: {
-  running: { upscaler: boolean; bgRemover: boolean; converter: boolean }
-  onOpenTool: (target: "upscaler" | "remove-bg" | "converter") => void
+  running: { upscaler: boolean; bgRemover: boolean; autoTrace: boolean; converter: boolean }
+  onOpenTool: (target: "upscaler" | "remove-bg" | "auto-trace" | "converter") => void
 }) {
   const items: Array<{
-    id: "upscaler" | "remove-bg" | "converter"
+    id: "upscaler" | "remove-bg" | "auto-trace" | "converter"
     name: string
     description: string
     icon: SidebarIconName
@@ -1898,6 +2531,14 @@ function MasteringGrid({
       icon: "scissors",
       isRunning: running.bgRemover,
       cta: "Open Remove BG →",
+    },
+    {
+      id: "auto-trace",
+      name: "Auto-Trace",
+      description: "Trace PNG/JPG images into smooth, ripple-free microstock EPS vectors.",
+      icon: "wand",
+      isRunning: running.autoTrace,
+      cta: "Open Auto-Trace →",
     },
     {
       id: "converter",
@@ -1939,16 +2580,27 @@ function MasteringGrid({
 }
 function LicensePage({
   licenseState,
+  claimedKeyNotice,
+  onDismissClaimedKey,
   onBuy,
+  onActivatedNewLicense,
   onDeactivate,
 }: {
   licenseState: LicenseState | null
-  onBuy: () => void
+  claimedKeyNotice: string
+  onDismissClaimedKey: () => void
+  onBuy: (checkoutUrl?: string) => void
+  onActivatedNewLicense: (nextState: LicenseState, issuedKey?: string) => void
   onDeactivate: () => void
 }) {
   const [devicesInfo, setDevicesInfo] = useState<LicenseDevicesResponse | null>(null)
   const [devicesError, setDevicesError] = useState("")
   const [busyDeviceAction, setBusyDeviceAction] = useState(false)
+  const [upgradeKey, setUpgradeKey] = useState("")
+  const [upgradeBusy, setUpgradeBusy] = useState(false)
+  const [upgradeClaimEmail, setUpgradeClaimEmail] = useState("")
+  const [upgradeClaimRef, setUpgradeClaimRef] = useState("")
+  const [upgradeMessage, setUpgradeMessage] = useState("")
 
   const refreshDevices = async () => {
     setDevicesError("")
@@ -1975,17 +2627,119 @@ function LicensePage({
     }
   }
 
+  const handleActivateUpgradeKey = async () => {
+    if (!upgradeKey.trim()) {
+      setDevicesError("Masukkan License Key baru terlebih dahulu.")
+      return
+    }
+    setUpgradeBusy(true)
+    setDevicesError("")
+    setUpgradeMessage("")
+    try {
+      const next = await invoke<LicenseState>("activate_license", {
+        licenseKey: upgradeKey.trim(),
+      })
+      onActivatedNewLicense(next)
+      setUpgradeKey("")
+      setUpgradeMessage(`Lisensi berhasil diperbarui ke paket ${licensePlanLabel(next.plan)}.`)
+      void refreshDevices()
+    } catch (err) {
+      setDevicesError(typeof err === "string" ? err : "Gagal mengaktifkan License Key.")
+    } finally {
+      setUpgradeBusy(false)
+    }
+  }
+
+  const handleClaimOrderInline = async () => {
+    if (!upgradeClaimEmail.trim() || !upgradeClaimRef.trim()) {
+      setDevicesError("Masukkan Email pembelian dan Ref ID transaksi Lynk.id.")
+      return
+    }
+    setUpgradeBusy(true)
+    setDevicesError("")
+    setUpgradeMessage("")
+    try {
+      const res = await invoke<ClaimLynkOrderResult>("claim_lynk_order", {
+        email: upgradeClaimEmail.trim(),
+        refId: upgradeClaimRef.trim(),
+      })
+      onActivatedNewLicense(res.state, res.license_key)
+      setUpgradeClaimRef("")
+      setUpgradeMessage(`Pesanan Lynk.id berhasil diklaim (${licensePlanLabel(res.state.plan)}).`)
+      void refreshDevices()
+    } catch (err) {
+      setDevicesError(typeof err === "string" ? err : "Gagal mengklaim pesanan Lynk.id.")
+    } finally {
+      setUpgradeBusy(false)
+    }
+  }
+
   return (
     <div className="feature-page">
+      {claimedKeyNotice && (
+        <div className="claimed-key-banner">
+          <strong>Simpan License Key Resmi Anda (Hanya Ditampilkan Sekali):</strong>
+          <code>{claimedKeyNotice}</code>
+          <div className="dialog-actions">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                void navigator.clipboard?.writeText(claimedKeyNotice)
+              }}
+            >
+              Salin Key
+            </button>
+            <button type="button" className="primary" onClick={onDismissClaimedKey}>
+              Sudah Saya Simpan
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="plan-grid">
         {plans.map((plan) => (
-          <section className="plan-card" key={plan.name}>
+          <section
+            className={`plan-card ${plan.featured ? "plan-card--featured" : ""}`}
+            key={plan.id}
+          >
+            <div className="plan-card-badges">
+              {plan.badgePrimary ? (
+                <>
+                  <span className="plan-pill-best">{plan.badgePrimary}</span>
+                  {plan.badgeSecondary && (
+                    <span className="plan-pill-once">{plan.badgeSecondary}</span>
+                  )}
+                </>
+              ) : (
+                <span className="plan-pill-monthly">{plan.monthlyEquivalent}</span>
+              )}
+            </div>
             <div className="eyebrow">{plan.name.toUpperCase()}</div>
-            <s>{plan.originalPrice}</s>
-            <strong>{plan.price}</strong>
-            <p>{plan.description}.</p>
-            <button className="primary" disabled={!LICENSE_PURCHASE_URL} onClick={onBuy}>
-              Buy License
+            <div className="plan-card-price-wrap">
+              {plan.originalPrice && <s>{plan.originalPrice}</s>}
+              <strong>{plan.price}</strong>
+            </div>
+            <div className="plan-card-subprice">
+              {plan.monthlyEquivalent} · {plan.deviceQuota}
+            </div>
+            {plan.decoyCallout && (
+              <div className="plan-card-decoy-box">{plan.decoyCallout}</div>
+            )}
+            <ul className="plan-card-features">
+              {plan.features.map((feat) => (
+                <li key={feat}>
+                  <span className="plan-card-check">✓</span>
+                  <span>{feat}</span>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              className={plan.featured ? "btn-brand-orange" : "secondary"}
+              onClick={() => onBuy(plan.checkoutUrl)}
+            >
+              {plan.ctaLabel}
             </button>
           </section>
         ))}
@@ -2017,6 +2771,62 @@ function LicensePage({
               : licenseDevicesLabel(licenseState)}
           </span>
         </div>
+
+        {!licenseState?.lifetime && (
+          <div className="license-upgrade-grid">
+            <div className="license-upgrade-box">
+              <h3>Upgrade dengan License Key</h3>
+              <p>Sudah menerima License Key dari email setelah pembelian di Lynk.id? Masukkan di sini untuk langsung upgrade.</p>
+              <div className="license-upgrade-row">
+                <input
+                  value={upgradeKey}
+                  onChange={(e) => setUpgradeKey(e.target.value)}
+                  placeholder="SSPRO-XXXX-XXXX-XXXX-XXXX"
+                  onKeyDown={(e) => e.key === "Enter" && void handleActivateUpgradeKey()}
+                />
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={upgradeBusy}
+                  onClick={() => void handleActivateUpgradeKey()}
+                >
+                  Aktifkan
+                </button>
+              </div>
+            </div>
+
+            <div className="license-upgrade-box">
+              <h3>Klaim Pesanan Lynk.id (Tanpa Menunggu Email)</h3>
+              <p>Masukkan Email pembelian dan Ref ID bukti transaksi Lynk.id untuk klaim &amp; aktifkan otomatis.</p>
+              <div className="license-claim-inputs">
+                <input
+                  type="email"
+                  value={upgradeClaimEmail}
+                  onChange={(e) => setUpgradeClaimEmail(e.target.value)}
+                  placeholder="Email pembelian di Lynk.id"
+                />
+                <div className="license-upgrade-row">
+                  <input
+                    value={upgradeClaimRef}
+                    onChange={(e) => setUpgradeClaimRef(e.target.value)}
+                    placeholder="Ref ID Transaksi Lynk.id"
+                    onKeyDown={(e) => e.key === "Enter" && void handleClaimOrderInline()}
+                  />
+                  <button
+                    type="button"
+                    className="btn-brand-orange"
+                    disabled={upgradeBusy}
+                    onClick={() => void handleClaimOrderInline()}
+                  >
+                    Klaim
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {upgradeMessage && <p className="plan-card-subprice">{upgradeMessage}</p>}
         {devicesError && <p className="dialog-error">{devicesError}</p>}
         {licenseState?.activation_id && (
           <div className="dialog-actions">
@@ -2239,18 +3049,74 @@ function InfoPage() {
   )
 }
 
-function AddAccountCard({ onAdd }: { onAdd: () => void }) {
+function AccountProvidersGrid({
+  accounts,
+  liveSessionIds,
+  onSelectProvider,
+}: {
+  accounts: Account[]
+  liveSessionIds: string[]
+  onSelectProvider: (provider: AccountProviderId) => void
+}) {
+  return (
+    <div className="grid">
+      {ACCOUNT_PROVIDERS.map((prov) => {
+        const provAccounts = accounts.filter(
+          (a) => normalizeAccountProvider(a.provider) === prov.id
+        )
+        const count = provAccounts.length
+        const liveCount = provAccounts.filter((a) =>
+          liveSessionIds.includes(a.id)
+        ).length
+        return (
+          <article className="card uniform-feature-card" key={prov.id}>
+            <div className="card-top is-end">
+              {liveCount > 0 ? (
+                <span className="badge">{liveCount} LIVE</span>
+              ) : (
+                <span className={`badge ${count > 0 ? "badge-accent" : "badge-muted"}`}>
+                  {count} {count === 1 ? "ACCOUNT" : "ACCOUNTS"}
+                </span>
+              )}
+            </div>
+            <div className="avatar large provider-brand-emblem">
+              <ProviderBrandLogo provider={prov.id} size={82} />
+            </div>
+            <h2>{prov.name}</h2>
+            <p className="feature-card-desc">{prov.description}</p>
+            <button
+              type="button"
+              className="primary wide"
+              onClick={() => onSelectProvider(prov.id)}
+            >
+              Open {prov.name} →
+            </button>
+          </article>
+        )
+      })}
+    </div>
+  )
+}
+
+function AddAccountCard({
+  providerName,
+  onAdd,
+}: {
+  providerName: string
+  onAdd: () => void
+}) {
   return (
     <button className="add-card" onClick={onAdd}>
       <span>＋</span>
-      <b>Add Account</b>
-      <small>Add another Google Flow account</small>
+      <b>Add {providerName} Account</b>
+      <small>Create another isolated {providerName} session</small>
     </button>
   )
 }
 
 function Card({
   a,
+  isLive = false,
   menuOpen,
   onMenu,
   onOpen,
@@ -2262,6 +3128,7 @@ function Card({
   onPointerDown,
 }: {
   a: Account
+  isLive?: boolean
   menuOpen: boolean
   onMenu: () => void
   onOpen: () => void
@@ -2272,9 +3139,18 @@ function Card({
   isDropTarget: boolean
   onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void
 }) {
+  const provId = normalizeAccountProvider(a.provider)
+  const provMeta = getAccountProviderMeta(provId)
   return (
-    <article data-account-id={a.id} onPointerDown={onPointerDown} className={`card ${dragEnabled ? "is-draggable" : ""} ${isDragging ? "is-dragging" : ""} ${isDropTarget ? "is-drop-target" : ""}`}>
-      <div className="card-top is-end">
+    <article
+      data-account-id={a.id}
+      onPointerDown={onPointerDown}
+      className={`card ${dragEnabled ? "is-draggable" : ""} ${
+        isDragging ? "is-dragging" : ""
+      } ${isDropTarget ? "is-drop-target" : ""}`}
+    >
+      <div className={`card-top ${isLive ? "" : "is-end"}`}>
+        {isLive && <span className="badge">LIVE</span>}
         <div className="menu-wrap">
           <button className="more" onClick={onMenu}>
             •••
@@ -2290,16 +3166,16 @@ function Card({
           )}
         </div>
       </div>
-      <div className="avatar large">
-        <img
-          src={a.avatarUrl || "/google-flow.png"}
-          alt="Google Flow account"
-          draggable={false}
+      <div className="avatar large provider-brand-emblem">
+        <ProviderBrandLogo
+          provider={provId}
+          size={82}
+          customAvatarUrl={a.avatarUrl}
         />
       </div>
       <h2>{a.name}</h2>
       <button className="primary wide" onClick={onOpen}>
-        Open Google Flow <span>→</span>
+        Open {provMeta.name} <span>→</span>
       </button>
       <div className="card-links">
         <button onClick={onRename}>✎ Rename</button>
@@ -2308,15 +3184,42 @@ function Card({
     </article>
   )
 }
-function DragPreview({ account, point, offset }: { account: Account | null; point: { x: number; y: number }; offset: { x: number; y: number } }) {
+function DragPreview({
+  account,
+  point,
+  offset,
+}: {
+  account: Account | null
+  point: { x: number; y: number }
+  offset: { x: number; y: number }
+}) {
   if (!account) return null
+  const provId = normalizeAccountProvider(account.provider)
+  const provMeta = getAccountProviderMeta(provId)
   return (
     <div className="custom-drag-layer" aria-hidden="true">
-      <article className="drag-preview-card" style={{ transform: `translate3d(${point.x - offset.x}px, ${point.y - offset.y}px, 0) scale(1.04) rotate(2deg)` }}>
-        <div className="card-top is-end"><span className="more">•••</span></div>
-        <div className="avatar large"><img src={account.avatarUrl || "/google-flow.png"} alt="" /></div>
+      <article
+        className="drag-preview-card"
+        style={{
+          transform: `translate3d(${point.x - offset.x}px, ${
+            point.y - offset.y
+          }px, 0) scale(1.04) rotate(2deg)`,
+        }}
+      >
+        <div className="card-top is-end">
+          <span className="more">•••</span>
+        </div>
+        <div className="avatar large provider-brand-emblem">
+          <ProviderBrandLogo
+            provider={provId}
+            size={82}
+            customAvatarUrl={account.avatarUrl}
+          />
+        </div>
         <h2>{account.name}</h2>
-        <div className="primary wide">Open Google Flow <span>→</span></div>
+        <div className="primary wide">
+          Open {provMeta.name} <span>→</span>
+        </div>
       </article>
     </div>
   )
@@ -2495,17 +3398,24 @@ function FlowShell({
     event.stopPropagation()
     const rect = triggerRef.current?.getBoundingClientRect()
     if (!rect) return
+    const activeProv = normalizeAccountProvider(account.provider)
+    const activeProvLabel = getAccountProviderMeta(activeProv).name
     try {
       await invoke<boolean>("toggle_account_switcher_popover", {
         anchorRight: Math.max(0, Math.round(rect.right)),
         anchorBottom: Math.max(0, Math.round(rect.bottom + 6)),
-        accounts: accounts.map((candidate) => ({
-          id: candidate.id,
-          name: candidate.name,
-          avatar_url: candidate.avatarUrl || null,
-          is_active: candidate.id === account.id,
-          is_live: liveSessionIds.includes(candidate.id),
-        })),
+        accounts: accounts.map((candidate) => {
+          const candProv = normalizeAccountProvider(candidate.provider)
+          return {
+            id: candidate.id,
+            name: candidate.name,
+            avatar_url: candidate.avatarUrl || null,
+            provider: candProv,
+            provider_label: activeProvLabel,
+            is_active: candidate.id === account.id,
+            is_live: liveSessionIds.includes(candidate.id),
+          }
+        }),
       })
     } catch (error) {
       console.error("Failed to toggle account switcher popover", error)
@@ -2760,21 +3670,23 @@ function FlowShell({
               aria-expanded={navigatorOpen}
             >
               <span className="account-popover-avatar is-trigger">
-                {account.avatarUrl ? (
-                  <img src={account.avatarUrl} alt="" />
-                ) : (
-                  <span>{account.name.trim().slice(0, 2).toUpperCase() || "G"}</span>
-                )}
+                <ProviderBrandLogo
+                  provider={normalizeAccountProvider(account.provider)}
+                  size={22}
+                  customAvatarUrl={account.avatarUrl}
+                />
               </span>
               <span>{account.name}</span>
-              <span className="badge badge-accent">ACCOUNT</span>
+              <span className="badge badge-accent">
+                {getAccountProviderMeta(account.provider).shortName.toUpperCase()}
+              </span>
               <span aria-hidden="true">▾</span>
             </button>
             {navigatorOpen && (
               <div
                 className="navigator-menu account-popover-surface"
                 role="menu"
-                aria-label="Switch Google Flow account"
+                aria-label={`Switch ${getAccountProviderMeta(account.provider).name} account`}
               >
                 <div className="account-popover-list">
                   {accounts.map((candidate) => {
@@ -2790,11 +3702,11 @@ function FlowShell({
                         onClick={() => onSelectAccount(candidate)}
                       >
                         <span className={`account-popover-avatar ${isSelected ? "is-active" : ""}`}>
-                          {candidate.avatarUrl ? (
-                            <img src={candidate.avatarUrl} alt="" />
-                          ) : (
-                            <span>{candidate.name.trim().slice(0, 2).toUpperCase() || "G"}</span>
-                          )}
+                          <ProviderBrandLogo
+                            provider={normalizeAccountProvider(candidate.provider)}
+                            size={24}
+                            customAvatarUrl={candidate.avatarUrl}
+                          />
                         </span>
                         <span className="account-popover-name">{candidate.name}</span>
                         <span className="account-popover-meta">
@@ -2835,7 +3747,7 @@ function FlowShell({
                   <span className="account-popover-add-icon" aria-hidden="true">
                     ＋
                   </span>
-                  <span>Add Google Account</span>
+                  <span>Add {getAccountProviderMeta(account.provider).name} Account</span>
                 </button>
               </div>
             )}

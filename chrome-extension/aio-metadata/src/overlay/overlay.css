@@ -1,0 +1,808 @@
+/**
+ * StockStudio Pro AIO Metadata — In-Page Draggable Overlay HUD Styling
+ * StockStudio Pro Design System (Shadow DOM Scope: #111316 / #1E2024 / #FE9300)
+ */
+
+:host {
+  all: initial;
+  font-family: 'Inter', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 12px;
+  color: #A5A6A7;
+  line-height: 1.4;
+  z-index: 2147483647;
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Base Floating Container */
+.rj-hud-wrapper {
+  position: fixed;
+  pointer-events: auto;
+  user-select: none;
+  box-sizing: border-box;
+  filter: drop-shadow(0 16px 36px rgba(0, 0, 0, 0.68)) drop-shadow(0 4px 14px rgba(0, 0, 0, 0.45));
+}
+
+.rj-hud-wrapper.rj-css-ready {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+
+.rj-hud-wrapper * {
+  box-sizing: border-box;
+}
+
+/* Main HUD Card (Expanded State) */
+.rj-hud-card {
+  width: 274px;
+  background-color: #16181C;
+  border: 1px solid #2C2F36;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transform-origin: top left;
+}
+
+/* Card Expand / Collapse Animations */
+.rj-anim-expanding {
+  animation: rj-card-expand 0.2s cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.rj-anim-minimizing {
+  animation: rj-card-collapse 0.14s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes rj-card-expand {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(-4px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes rj-card-collapse {
+  0% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(0.9) translateY(-4px);
+  }
+}
+
+/* Draggable Header Bar */
+.rj-hud-header {
+  height: 40px;
+  background-color: #1E2024;
+  border-bottom: 1px solid #2C2F36;
+  padding: 0 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: grab;
+}
+
+.rj-hud-header:active {
+  cursor: grabbing;
+}
+
+.rj-hud-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rj-hud-logo {
+  width: 19px;
+  height: 19px;
+  border-radius: 4px;
+  object-fit: contain;
+  display: block;
+}
+
+.rj-hud-platform-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #FFFFFF;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
+  max-width: 146px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rj-hud-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.rj-hud-btn-icon {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: #A5A6A7;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.rj-hud-btn-icon:hover {
+  background-color: #25282E;
+  color: #FFFFFF;
+}
+
+.rj-hud-btn-icon.rj-close:hover {
+  background-color: rgba(239, 68, 68, 0.16);
+  color: #EF4444;
+}
+
+.rj-hud-icon-svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Quick Form Body */
+.rj-hud-body {
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  background-color: #111316;
+}
+
+/* Asset Counter & Progress Bar */
+.rj-hud-asset-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background-color: #1E2024;
+  border: 1px solid #2C2F36;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.rj-hud-asset-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rj-hud-asset-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #FFFFFF;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.rj-hud-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: rgba(254, 147, 0, 0.14);
+  color: #FE9300;
+  border: 1px solid rgba(254, 147, 0, 0.34);
+  transition: all 0.18s ease;
+  max-width: 140px;
+  flex-shrink: 0;
+}
+
+.rj-hud-status-badge span#rjAutomationStatusText {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 110px;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.rj-hud-status-badge.rj-running {
+  background-color: rgba(0, 211, 149, 0.16);
+  color: #00D395;
+  border-color: rgba(0, 211, 149, 0.38);
+}
+
+.rj-hud-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #FE9300;
+  display: inline-block;
+  transition: background-color 0.18s ease;
+}
+
+.rj-hud-status-badge.rj-running .rj-hud-status-dot {
+  background-color: #00D395;
+}
+
+.rj-hud-progress-track {
+  width: 100%;
+  height: 3.5px;
+  background-color: #14161A;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.rj-hud-progress-fill {
+  height: 100%;
+  background-color: #FE9300;
+  transition: width 0.25s ease;
+}
+
+/* Warning Banner for Non-Microstock Tabs */
+.rj-hud-warning-banner {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  background-color: rgba(250, 204, 21, 0.12);
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  border-radius: 8px;
+  font-size: 10.5px;
+  color: #FACC15;
+  line-height: 1.35;
+}
+
+.rj-hud-warning-banner svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  stroke: #FACC15;
+}
+
+.rj-hud-error-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 9px;
+  background-color: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.32);
+  border-radius: 8px;
+  font-size: 10.5px;
+  color: #FCA5A5;
+  line-height: 1.35;
+  max-height: 72px;
+  overflow-y: auto;
+  word-break: break-word;
+  user-select: text;
+}
+
+.rj-hud-error-banner svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  margin-top: 1px;
+  stroke: #EF4444;
+}
+
+/* Field Groups */
+.rj-hud-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rj-hud-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rj-hud-field-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: #A5A6A7;
+}
+
+.rj-hud-field-hint {
+  font-size: 10px;
+  color: #73767D;
+}
+
+/* Stepper Control */
+.rj-hud-stepper {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  background-color: #14161A;
+  border: 1px solid #2C2F36;
+  border-radius: 8px;
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.rj-hud-stepper:hover {
+  border-color: #3D414B;
+}
+
+.rj-hud-stepper:focus-within {
+  border-color: #FE9300;
+  box-shadow: 0 0 0 2px rgba(254, 147, 0, 0.2);
+}
+
+.rj-hud-stepper-btn {
+  width: 30px;
+  height: 100%;
+  background: transparent;
+  border: none;
+  color: #A5A6A7;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.rj-hud-stepper-btn:hover {
+  background-color: #25282E;
+  color: #FFFFFF;
+}
+
+.rj-hud-stepper-input {
+  flex: 1;
+  height: 100%;
+  background: transparent;
+  border: none;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: #FFFFFF;
+  outline: none;
+  -moz-appearance: textfield;
+}
+
+.rj-hud-stepper-input::-webkit-outer-spin-button,
+.rj-hud-stepper-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Text Input */
+.rj-hud-input {
+  height: 30px;
+  background-color: #14161A;
+  border: 1px solid #2C2F36;
+  border-radius: 8px;
+  padding: 0 9px;
+  font-size: 11px;
+  color: #FFFFFF;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.rj-hud-input::placeholder {
+  color: #73767D;
+}
+
+.rj-hud-input:hover {
+  border-color: #3D414B;
+}
+
+.rj-hud-input:focus {
+  border-color: #FE9300;
+  box-shadow: 0 0 0 2px rgba(254, 147, 0, 0.2);
+}
+
+/* Toggle Switch Row */
+.rj-hud-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 0;
+}
+
+.rj-hud-switch-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.rj-hud-switch-title {
+  font-size: 11px;
+  font-weight: 500;
+  color: #FFFFFF;
+}
+
+.rj-hud-switch-desc {
+  font-size: 10px;
+  color: #73767D;
+}
+
+.rj-hud-switch {
+  position: relative;
+  display: inline-block;
+  width: 34px;
+  height: 18px;
+}
+
+.rj-hud-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.rj-hud-slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #14161A;
+  border: 1px solid #2C2F36;
+  border-radius: 999px;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.rj-hud-slider:before {
+  position: absolute;
+  content: "";
+  height: 12px;
+  width: 12px;
+  left: 2px;
+  bottom: 2px;
+  background-color: #A5A6A7;
+  border-radius: 50%;
+  transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1), background-color 0.18s ease;
+}
+
+.rj-hud-switch input:checked+.rj-hud-slider {
+  background-color: #FE9300;
+  border-color: #FE9300;
+}
+
+.rj-hud-switch input:checked+.rj-hud-slider:before {
+  transform: translateX(16px);
+  background-color: #111316;
+}
+
+/* Primary Action Button Row */
+.rj-hud-actions-row {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.rj-hud-btn-action {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  border-radius: 8px;
+  border: none;
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  margin-top: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, filter 0.15s ease;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@keyframes rj-btn-appear {
+  0% {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Static Live Progress Pill (non-clickable while running) */
+.rj-hud-btn-action.rj-btn-support {
+  display: none;
+  background-color: #14161A;
+  border: 1px solid #2C2F36;
+  color: #FFFFFF;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 0 8px;
+  cursor: default;
+}
+
+.rj-hud-btn-action.rj-btn-support.rj-visible {
+  display: flex !important;
+  animation: rj-btn-appear 0.18s cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.rj-hud-btn-action.rj-btn-support svg {
+  width: 13px;
+  height: 13px;
+  stroke: #FE9300;
+  flex-shrink: 0;
+}
+
+/* Force Stop variant inside Overlay HUD */
+.rj-hud-btn-action.rj-btn-force-stop {
+  display: flex !important;
+  background-color: rgba(239, 68, 68, 0.14) !important;
+  border: 1px solid #EF4444 !important;
+  color: #F87171 !important;
+  cursor: pointer !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  font-weight: 600 !important;
+  font-size: 12px !important;
+  padding: 0 8px !important;
+}
+
+.rj-hud-btn-action.rj-btn-force-stop:hover {
+  background-color: #EF4444 !important;
+  border-color: #DC2626 !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.35);
+}
+
+.rj-hud-btn-action.rj-btn-force-stop:hover svg {
+  stroke: #FFFFFF !important;
+}
+
+.rj-hud-btn-action.rj-btn-force-stop svg {
+  stroke: #F87171 !important;
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+#rjAutomationIcon,
+#rjHudSupportProgressIcon,
+.rj-hud-icon-container {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+/* Brand Orange Primary Start CTA — Dark Ink ONLY (#111316 on #FE9300) */
+.rj-hud-btn-action.rj-btn-start {
+  background-color: #FE9300;
+  color: #111316;
+  font-weight: 600;
+}
+
+.rj-hud-btn-action.rj-btn-start svg {
+  fill: #111316;
+  stroke: #111316;
+}
+
+.rj-hud-btn-action.rj-btn-start:hover {
+  background-color: #FFAA33;
+  color: #111316;
+}
+
+.rj-hud-btn-action.rj-btn-stop {
+  background-color: #EF4444 !important;
+  border: none !important;
+  color: #FFFFFF !important;
+  font-weight: 600 !important;
+  cursor: pointer !important;
+  opacity: 1 !important;
+}
+
+.rj-hud-btn-action.rj-btn-stop:hover {
+  background-color: #F87171 !important;
+}
+
+.rj-hud-btn-action.rj-btn-stopping,
+.rj-hud-btn-action.rj-btn-stopping:disabled,
+.rj-hud-btn-action.rj-btn-stopping[disabled] {
+  background-color: #EF4444 !important;
+  border: none !important;
+  color: rgba(255, 255, 255, 0.85) !important;
+  font-weight: 600 !important;
+  cursor: not-allowed !important;
+  opacity: 0.5 !important;
+  pointer-events: none !important;
+  filter: none !important;
+  box-shadow: none !important;
+}
+
+.rj-hud-btn-action.rj-btn-stopping svg {
+  stroke: rgba(255, 255, 255, 0.85) !important;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.rj-hud-btn-action.rj-btn-locked {
+  background-color: #1E2024 !important;
+  color: #A5A6A7 !important;
+  border: 1px solid #2C2F36 !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  cursor: not-allowed !important;
+  opacity: 0.95 !important;
+  pointer-events: none !important;
+  filter: none !important;
+}
+
+.rj-hud-btn-action.rj-btn-locked svg {
+  stroke: #73767D !important;
+}
+
+.rj-hud-btn-action:disabled,
+.rj-hud-btn-action[disabled] {
+  opacity: 0.45 !important;
+  cursor: not-allowed !important;
+  pointer-events: none !important;
+  filter: grayscale(0.35);
+  box-shadow: none !important;
+}
+
+.rj-hud-stepper.disabled,
+.rj-hud-stepper:has(.rj-hud-stepper-input:disabled) {
+  opacity: 0.5;
+  background-color: #14161A;
+  border-color: #2C2F36;
+}
+
+.rj-hud-stepper-btn:disabled,
+.rj-hud-stepper-btn[disabled] {
+  opacity: 0.35 !important;
+  cursor: not-allowed !important;
+  pointer-events: none !important;
+}
+
+.rj-hud-input:disabled,
+.rj-hud-input[disabled] {
+  opacity: 0.5 !important;
+  cursor: not-allowed !important;
+  background-color: #14161A !important;
+  color: #73767D !important;
+  border-color: #2C2F36 !important;
+}
+
+.rj-hud-switch input:disabled+.rj-hud-slider {
+  opacity: 0.4 !important;
+  cursor: not-allowed !important;
+}
+
+/* Minimized Floating Pill State */
+.rj-hud-pill {
+  height: 34px;
+  padding: 0 11px;
+  background-color: #16181C;
+  border: 1px solid #2C2F36;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: grab;
+  transform-origin: top left;
+}
+
+.rj-hud-pill:active {
+  cursor: grabbing;
+}
+
+/* Pill Expand / Collapse Animations */
+.rj-pill-entering {
+  animation: rj-pill-pop-in 0.2s cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.rj-pill-exiting {
+  animation: rj-pill-pop-out 0.12s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes rj-pill-pop-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rj-pill-pop-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+.rj-hud-pill-status {
+  font-size: 11px;
+  color: #FE9300;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+@keyframes rj-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.rj-rotating,
+.rj-status-icon-spinner {
+  animation: rj-spin 0.8s linear infinite;
+  transform-origin: 50% 50%;
+  transform-box: fill-box;
+  display: block;
+  flex-shrink: 0;
+}
+
+.rj-hud-pill-status .rj-status-icon-spinner {
+  width: 13px;
+  height: 13px;
+  stroke: #FE9300;
+}
+
+.rj-hud-pill-status .rj-status-icon-ready,
+.rj-hud-pill-status .rj-status-icon-layers {
+  width: 13px;
+  height: 13px;
+  stroke: #00D395;
+}
+
+.rj-hud-pill-status .rj-status-icon-not-ready {
+  width: 13px;
+  height: 13px;
+  stroke: #FACC15;
+}
+
+/* Visibility Utilities */
+.rj-hidden {
+  display: none !important;
+}

@@ -1,13 +1,14 @@
 pub mod api;
 pub mod clipboard;
 pub mod commands;
+pub mod market_engine;
 pub mod security;
 pub mod vault;
 
 use std::sync::Mutex;
 
 use api::AdminApiClient;
-use commands::IssuanceRuntimeState;
+use commands::{IssuanceRuntimeState, MarketDraftState};
 use security::{AppSecurityState, WindowsKeyringStore};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -16,10 +17,12 @@ pub fn run() {
         AdminApiClient::new().expect("Failed to initialize HTTPS Admin API client");
     let security_state = AppSecurityState::new(Box::new(WindowsKeyringStore));
     let issuance_state = IssuanceRuntimeState::new();
+    let market_draft_state = MarketDraftState::default();
 
     tauri::Builder::default()
         .manage(Mutex::new(security_state))
         .manage(Mutex::new(issuance_state))
+        .manage(Mutex::new(market_draft_state))
         .manage(api_client)
         .invoke_handler(tauri::generate_handler![
             commands::get_session_status,
@@ -49,6 +52,19 @@ pub fn run() {
             commands::create_studio_tool,
             commands::update_studio_tool,
             commands::delete_studio_tool,
+            commands::fetch_market_catalog,
+            commands::create_market_agency,
+            commands::update_market_agency,
+            commands::delete_market_agency,
+            commands::create_market_category,
+            commands::update_market_category,
+            commands::delete_market_category,
+            commands::check_market_ollama_status,
+            commands::get_market_gemini_keys_status,
+            commands::save_market_gemini_keys,
+            commands::pick_market_csv_files,
+            commands::process_market_csv_batch,
+            commands::publish_prepared_market_batch,
         ])
         .run(tauri::generate_context!())
         .expect("error while running StockStudio Pro License Manager");

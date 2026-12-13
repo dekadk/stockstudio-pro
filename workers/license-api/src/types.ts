@@ -22,6 +22,12 @@ export interface Env {
   LICENSE_SIGNING_PRIVATE_KEY_JWK: string;
   LICENSE_SIGNING_PUBLIC_KEY_BASE64?: string;
   BILLING_WEBHOOK_SECRETS_JSON?: string;
+  LYNK_MERCHANT_KEY?: string;
+  RESEND_API_KEY?: string;
+  BREVO_API_KEY?: string;
+  EMAIL_FROM?: string;
+  EMAIL_FROM_NAME?: string;
+  APP_DOWNLOAD_URL?: string;
 }
 
 export type ProductEntitlementId = "desktop" | "vectorizer_extension";
@@ -248,6 +254,60 @@ export interface StudioToolRow {
   updated_at: string;
 }
 
+export interface MarketAgencyRow {
+  id: string;
+  name: string;
+  slug: string;
+  logo_data_url: string | null;
+  enabled: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MarketCategoryRow {
+  id: string;
+  agency_id: string;
+  name: string;
+  slug: string;
+  enabled: number;
+  sort_order: number;
+  active_batch_id: string | null;
+  keyword_count: number;
+  hidden_gem_count: number;
+  high_traffic_count: number;
+  topic_count: number;
+  ai_enriched_count: number;
+  sha256_hex: string | null;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MarketBatchRow {
+  id: string;
+  agency_id: string;
+  category_id: string;
+  source_file_count: number;
+  raw_row_count: number;
+  blocked_adult_count: number;
+  invalid_row_count: number;
+  deduplicated_count: number;
+  final_keyword_count: number;
+  chunk_count: number;
+  compressed_bytes: number;
+  sha256_hex: string;
+  ai_model_used: string | null;
+  summary_json: string;
+  published_at: string;
+}
+
+export interface MarketBatchChunkRow {
+  batch_id: string;
+  chunk_index: number;
+  payload_base64: string;
+}
+
 export interface RequestContext {
   requestId: string;
   now: Date;
@@ -255,4 +315,74 @@ export interface RequestContext {
   clientIp: string | null;
   ipHash: string;
   userAgent: string;
+}
+
+export interface TrialConsumptionRow {
+  id: string;
+  device_fingerprint: string;
+  hardware_fingerprint: string | null;
+  email_hash: string | null;
+  ip_hash: string | null;
+  license_id: string;
+  device_id: string;
+  device_name: string;
+  platform: PlatformType;
+  claimed_via: "app_self_serve" | "license_key";
+  activated_at: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface LynkProductMappingRow {
+  id: string;
+  lynk_product_uuid: string | null;
+  product_title_match: string;
+  plan_code: string;
+  plan_name: string;
+  license_type: LicenseType;
+  billing_interval: BillingInterval;
+  duration_days: number | null;
+  default_device_limit: number;
+  min_expected_amount_idr: number;
+  enabled: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type LynkOrderStatus =
+  | "issued"
+  | "ignored_non_stockstudio"
+  | "needs_review"
+  | "email_failed";
+
+export type LynkEmailDeliveryStatus =
+  | "not_sent"
+  | "sent"
+  | "failed"
+  | "skipped_no_provider";
+
+export interface LynkWebhookOrderRow {
+  id: string;
+  ref_id: string;
+  message_id: string;
+  event_name: string;
+  status: LynkOrderStatus;
+  status_reason: string | null;
+  customer_email: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  product_uuid: string | null;
+  product_title: string | null;
+  grand_total: number;
+  voucher_code: string | null;
+  plan_code: string | null;
+  license_id: string | null;
+  email_delivery_status: LynkEmailDeliveryStatus;
+  email_provider: string | null;
+  email_sent_at: string | null;
+  email_error: string | null;
+  payload_json: string;
+  occurred_at: string;
+  created_at: string;
+  updated_at: string;
 }
