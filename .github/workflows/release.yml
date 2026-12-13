@@ -21,7 +21,7 @@ permissions:
 
 env:
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-  STOCKSTUDIO_LICENSE_API_URL: ${{ vars.STOCKSTUDIO_LICENSE_API_URL || 'https://stockstudio-pro-license-api-prod.dekadk00.workers.dev' }}
+  STOCKSTUDIO_LICENSE_API_URL: ${{ vars.STOCKSTUDIO_LICENSE_API_URL || 'https://stockstudio-pro-license-production.pages.dev' }}
   STOCKSTUDIO_EXTENSION_ID: ${{ vars.STOCKSTUDIO_EXTENSION_ID || 'ejcjoljemplfeenipjehlhhclbkpialk' }}
 
 jobs:

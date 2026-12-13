@@ -12,11 +12,10 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import crypto from "node:crypto"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { createRequire } from "node:module"
 import os from "node:os"
 import path from "node:path"
+import vm from "node:vm"
 
-const require = createRequire(import.meta.url)
 const REPO_ROOT = process.cwd()
 const rawExtDir = process.env.STOCKSTUDIO_EXTENSION_DIR?.trim()
 const EXT_DIR = rawExtDir
@@ -25,7 +24,27 @@ const EXT_DIR = rawExtDir
 const PINNED_EXT_ID = "ejcjoljemplfeenipjehlhhclbkpialk"
 const NMH_EXE = path.join(REPO_ROOT, "src-tauri", "binaries", "stockstudio-nmh-x86_64-pc-windows-msvc.exe")
 
-const licenseClient = require(path.join(EXT_DIR, "background", "license-client.js"))
+function loadExtensionLicenseClient(filePath) {
+  const mod = { exports: {} }
+  const sandbox = {
+    module: mod,
+    exports: mod.exports,
+    self: {},
+    console,
+    crypto,
+    setTimeout,
+    clearTimeout,
+    queueMicrotask,
+    URL,
+    TextEncoder,
+    TextDecoder,
+  }
+  sandbox.globalThis = sandbox
+  vm.runInNewContext(readFileSync(filePath, "utf8"), sandbox, { filename: filePath })
+  return mod.exports
+}
+
+const licenseClient = loadExtensionLicenseClient(path.join(EXT_DIR, "background", "license-client.js"))
 
 // --- Helpers ---
 function readWindowsMachineGuid() {
