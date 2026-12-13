@@ -1316,8 +1316,9 @@ export default function MarketInsightPanel({
 
             {/* Slide-Over Action Brief Drawer */}
             {selectedKeyword && (
-              <aside
+              <section
                 className="mi-detail-card"
+                role="complementary"
                 aria-label="Actionable keyword brief"
               >
                 {(() => {
@@ -1531,7 +1532,7 @@ export default function MarketInsightPanel({
                     </>
                   )
                 })()}
-              </aside>
+              </section>
             )}
           </div>
         </>

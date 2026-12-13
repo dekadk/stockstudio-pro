@@ -672,7 +672,7 @@ button.mi-kpi-card:hover {
 }
 
 .mi-keywords-layout.has-drawer {
-  grid-template-columns: minmax(0, 1.32fr) minmax(330px, 0.88fr);
+  grid-template-columns: minmax(0, 1fr) clamp(340px, 28vw, 440px);
 }
 
 @media (max-width: 1120px) {
@@ -747,6 +747,8 @@ button.mi-kpi-card:hover {
 
 /* Keyword Detail Drawer */
 .mi-detail-card {
+  width: 100%;
+  min-width: 0;
   position: sticky;
   top: 16px;
   background: var(--ss-bg-card);

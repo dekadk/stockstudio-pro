@@ -1597,6 +1597,40 @@ export default function App() {
               </button>
             </div>
           )}
+          {(view === "license" || view === "settings" || view === "info") && (
+            <div className="mastering-nav-bar" role="tablist" aria-label="Account and workspace sections">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === "license"}
+                className={`mastering-tab ${view === "license" ? "is-active" : ""}`}
+                onClick={() => setView("license")}
+              >
+                <SidebarIcon name="license" />
+                <span>License</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === "settings"}
+                className={`mastering-tab ${view === "settings" ? "is-active" : ""}`}
+                onClick={() => setView("settings")}
+              >
+                <SidebarIcon name="settings" />
+                <span>Profile &amp; Settings</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === "info"}
+                className={`mastering-tab ${view === "info" ? "is-active" : ""}`}
+                onClick={() => setView("info")}
+              >
+                <SidebarIcon name="info" />
+                <span>Guide &amp; Info</span>
+              </button>
+            </div>
+          )}
           {view === "accounts" && selectedAccountProvider && (
             <div className="mastering-nav-bar" role="tablist" aria-label="Account providers">
               <button
@@ -2238,31 +2272,18 @@ function Sidebar({
         <SidebarIcon name="tag" /> <span>Metadata</span>
         {metadataStore.isRunning && <span className="side-job-dot" aria-label="Running" />}
       </button>
-      <div className="rule" />
       <button
-        className={view === "license" ? "active" : ""}
-        onClick={() => setView("license")}
-        title="License"
-      >
-        <SidebarIcon name="license" /> <span>License</span>
-      </button>
-      <button
-        className={view === "info" ? "active" : ""}
-        onClick={() => setView("info")}
-        title="Info"
-      >
-        <SidebarIcon name="info" /> <span>Info</span>
-      </button>
-      <button
-        className={view === "settings" ? "active" : ""}
-        onClick={() => setView("settings")}
-        title="Settings"
-      >
-        <SidebarIcon name="settings" /> <span>Settings</span>
-      </button>
-      <div
-        className="side-bottom"
-        title={`${licenseMeter.planDisplay} · ${licenseMeter.countdownLabel} (${licenseMeter.tooltip})`}
+        type="button"
+        className={`side-bottom side-bottom-btn ${
+          view === "license" || view === "settings" || view === "info" ? "is-active" : ""
+        }`}
+        onClick={() => {
+          if (view !== "license" && view !== "settings" && view !== "info") {
+            setView("license")
+          }
+        }}
+        title={`${licenseMeter.planDisplay} · ${licenseMeter.countdownLabel} — Klik untuk Profile, License & Info`}
+        aria-label="Buka Profile, Status Lisensi, dan Info"
       >
         <div className="side-license-row">
           <div className="avatar">
@@ -2288,6 +2309,18 @@ function Sidebar({
               </div>
               <div className="side-license-countdown">
                 <span>{licenseMeter.countdownLabel}</span>
+                <svg
+                  className="side-bottom-chevron"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M6 4l4 4-4 4" />
+                </svg>
               </div>
             </div>
           )}
@@ -2298,7 +2331,7 @@ function Sidebar({
             style={{ width: `${licenseMeter.percent}%` }}
           />
         </div>
-      </div>
+      </button>
     </aside>
   )
 }

@@ -347,14 +347,14 @@ aside button.side-collapsed-update-btn {
   margin-bottom: 4px;
 }
 
-aside.is-collapsed > button:not(.side-collapsed-update-btn) {
+aside.is-collapsed > button:not(.side-collapsed-update-btn):not(.side-bottom-btn) {
   width: 44px;
   height: 40px;
   padding: 0;
   justify-content: center;
 }
 
-aside.is-collapsed > button span:not(.side-job-dot) {
+aside.is-collapsed > button:not(.side-bottom-btn) span:not(.side-job-dot) {
   display: none;
 }
 
@@ -471,10 +471,66 @@ aside.is-collapsed .side-bottom {
   border-color: rgba(245, 158, 11, 0.35);
 }
 
+.side-bottom-btn {
+  margin-top: auto;
+  border: 1px solid transparent;
+  border-top: 1px solid var(--ss-border);
+  border-radius: 12px;
+  padding: 12px 10px 10px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--ss-transition), border-color var(--ss-transition);
+}
+
+.side-bottom-btn:hover {
+  background: var(--ss-bg-card);
+  border-color: var(--ss-border-hover);
+}
+
+.side-bottom-btn.is-active {
+  background: var(--ss-orange-soft);
+  border-color: var(--ss-orange-border);
+}
+
+aside.is-collapsed .side-bottom-btn {
+  width: 100%;
+  height: auto;
+  align-items: center;
+  padding: 10px 4px 6px;
+  gap: 8px;
+}
+
+.side-bottom-chevron {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  margin-left: auto;
+  color: var(--ss-text-muted);
+  transition: transform var(--ss-transition), color var(--ss-transition);
+}
+
+.side-bottom-btn:hover .side-bottom-chevron,
+.side-bottom-btn.is-active .side-bottom-chevron {
+  color: var(--ss-orange);
+  transform: translateX(2px);
+}
+
 .side-license-countdown {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding-right: 2px;
+  min-width: 0;
   font-size: 11px;
   font-weight: 600;
   color: var(--ss-text-secondary);
+  overflow: visible;
+}
+
+.side-license-countdown > span:first-child {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1645,6 +1701,12 @@ aside.is-collapsed .side-job-dot {
   color: var(--ss-orange);
 }
 
+.mastering-tab .sidebar-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
 .mastering-tab-dot {
   width: 6px;
   height: 6px;
@@ -2399,6 +2461,50 @@ body.is-download-toast-window {
   align-items: center;
   gap: 8px;
   flex: none;
+}
+
+/* Full-Frame Utility Screens (License, Info, Updates, Settings) */
+.feature-page,
+.settings {
+  width: 100%;
+  max-width: none;
+}
+
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  align-items: stretch;
+}
+
+.license-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
+}
+
+.info-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 1120px) {
+  .info-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .plan-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .info-steps {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
