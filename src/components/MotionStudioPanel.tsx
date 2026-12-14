@@ -16,6 +16,7 @@ import {
   extractMotionCodeFromAiResponse,
 } from "../motion/skill-prompt"
 import {
+  Cpp3dStyleRecipe,
   MotionAnnotationNote,
   MotionAspectId,
   MotionCharacterPreset,
@@ -91,6 +92,32 @@ interface MotionAiGenerateResp {
   raw_response: string
   provider_used: string
   model_used: string
+}
+
+interface Cpp3dCatalogEntry {
+  id: string
+  name: string
+  look: string
+  subjects: string[]
+  terms: string[]
+  cues: string[]
+}
+
+function catalogEntryToRecipe(entry: Cpp3dCatalogEntry): Cpp3dStyleRecipe {
+  return {
+    id: entry.id,
+    style: entry.name,
+    collection: entry.look,
+    mood: entry.terms.slice(1, 3).join(" · ") || entry.look,
+    camera: "Cinematic procedural framing",
+    movement: "Smooth harmonic seamless loop",
+    light: "Directional key + atmospheric rim",
+    form: entry.terms.join(", "),
+    surface: entry.cues[0] || entry.terms.join(", "),
+    optics: entry.cues.slice(1).join(" · ") || "Physical lighting with soft shadows",
+    timing: "Continuous periodic motion across api.progress * api.tau",
+    palette: ["#0F131A", "#FE9300", "#38BDF8", "#E2E8F0", "#94A3B8"],
+  }
 }
 
 function exportFormatLabel(fmt: MotionExportFormat): string {
@@ -232,6 +259,13 @@ export default function MotionStudioPanel({
   const [revisionNotes, setRevisionNotes] = useState<MotionAnnotationNote[]>(
     initial.revisionNotes
   )
+  const [catalogOpen, setCatalogOpen] = useState<boolean>(false)
+  const [catalogEntries, setCatalogEntries] = useState<Cpp3dCatalogEntry[]>([])
+  const [catalogQuery, setCatalogQuery] = useState<string>("")
+  const [catalogLook, setCatalogLook] = useState<string>("all")
+  const [selectedCatalogEntry, setSelectedCatalogEntry] = useState<Cpp3dCatalogEntry | null>(
+    null
+  )
 
   // Playback, Diagnostics & Export State
   const [sandboxReady, setSandboxReady] = useState(false)
@@ -348,6 +382,39 @@ export default function MotionStudioPanel({
   useEffect(() => {
     void refreshAiProviders()
   }, [refreshAiProviders])
+
+  // Lazy-load 630 official cpp-3d-styles recipes only when browser is opened
+  useEffect(() => {
+    if (!catalogOpen || catalogEntries.length > 0) return
+    void import("../motion/cpp3d-catalog.json").then((mod) => {
+      const list = (mod.default ?? mod) as unknown as Cpp3dCatalogEntry[]
+      if (Array.isArray(list)) setCatalogEntries(list)
+    })
+  }, [catalogOpen, catalogEntries.length])
+
+  const catalogLooks = useMemo(() => {
+    const s = new Set<string>()
+    for (const item of catalogEntries) {
+      if (item.look) s.add(item.look)
+    }
+    return Array.from(s).sort()
+  }, [catalogEntries])
+
+  const filteredCatalog = useMemo(() => {
+    const q = catalogQuery.trim().toLowerCase()
+    const matches = catalogEntries.filter((item) => {
+      if (catalogLook !== "all" && item.look !== catalogLook) return false
+      if (!q) return true
+      return (
+        item.id.toLowerCase().includes(q) ||
+        item.name.toLowerCase().includes(q) ||
+        item.look.toLowerCase().includes(q) ||
+        item.terms.some((t) => t.toLowerCase().includes(q)) ||
+        item.cues.some((c) => c.toLowerCase().includes(q))
+      )
+    })
+    return matches.slice(0, 40)
+  }, [catalogEntries, catalogLook, catalogQuery])
 
   // Auto-apply code from clipboard if returning from Web Account Co-Pilot Bridge!
   const tryApplyClipboardScene = useCallback(
@@ -617,13 +684,16 @@ export default function MotionStudioPanel({
   }
 
   const compileCurrentSkillPrompt = (overrideBrief?: string) => {
+    const effectiveRecipe = selectedCatalogEntry
+      ? catalogEntryToRecipe(selectedCatalogEntry)
+      : activePreset?.recipe3d ?? null
     return buildMotionSkillPrompt({
       userPrompt:
         overrideBrief ??
         (aiPrompt.trim() || activePreset?.promptHint || "Create a smooth microstock animation loop"),
       dimension,
       config,
-      recipe3d: activePreset?.recipe3d ?? null,
+      recipe3d: effectiveRecipe,
       hasReferenceImage: Boolean(refImageDataUrl),
       existingCode: activeCode,
       revisionNotes,
@@ -1527,6 +1597,89 @@ export default function MotionStudioPanel({
                   )}
                 </div>
               </div>
+
+              {/* 630 Official cpp-3d-styles AI Recipe Picker */}
+              {dimension === "3d" && (
+                <div className="ms-field">
+                  <div className="ms-btn-row">
+                    <button
+                      type="button"
+                      className={`ms-toggle-chip ${catalogOpen || selectedCatalogEntry ? "is-on" : ""}`}
+                      onClick={() => setCatalogOpen((o) => !o)}
+                    >
+                      🎨{" "}
+                      {selectedCatalogEntry
+                        ? `Resep #${selectedCatalogEntry.id}: ${selectedCatalogEntry.name}`
+                        : "Pilih dari 630 Resep cpp-3d-styles"}
+                    </button>
+                    {selectedCatalogEntry && (
+                      <button
+                        type="button"
+                        className="ms-btn-ghost"
+                        title="Reset ke resep bawaan karakter"
+                        onClick={() => setSelectedCatalogEntry(null)}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  {catalogOpen && (
+                    <div className="ms-catalog-panel">
+                      <div className="ms-btn-row">
+                        <input
+                          type="text"
+                          className="ms-select"
+                          value={catalogQuery}
+                          onChange={(e) => setCatalogQuery(e.target.value)}
+                          placeholder="Cari 630 gaya (brass, glass, clay, neon, rain…)"
+                        />
+                        <select
+                          className="ms-select"
+                          value={catalogLook}
+                          onChange={(e) => setCatalogLook(e.target.value)}
+                        >
+                          <option value="all">Semua Look ({catalogEntries.length})</option>
+                          {catalogLooks.map((lk) => (
+                            <option key={lk} value={lk}>
+                              {lk}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="ms-catalog-list">
+                        {filteredCatalog.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={`ms-catalog-item ${
+                              selectedCatalogEntry?.id === item.id ? "is-selected" : ""
+                            }`}
+                            onClick={() => {
+                              setSelectedCatalogEntry(item)
+                              setCatalogOpen(false)
+                              showToast(
+                                `Resep #${item.id} "${item.name}" dipasang ke Skill Prompt AI!`
+                              )
+                            }}
+                          >
+                            <div className="ms-catalog-item-top">
+                              <span>
+                                #{item.id} · {item.name}
+                              </span>
+                              <span className="ms-catalog-look">{item.look}</span>
+                            </div>
+                            <div className="ms-catalog-cues">
+                              {item.cues.slice(0, 2).join(" · ") || item.terms.join(", ")}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Prompt Textarea */}
               <div className="ms-field">

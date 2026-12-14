@@ -984,3 +984,72 @@
   font-size: 12px;
   outline: none;
 }
+
+/* 630 cpp-3d-styles Recipe Catalog Drawer inside AI Create */
+.ms-catalog-panel {
+  background: var(--ss-bg-input);
+  border: 1px solid var(--ss-border);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-catalog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.ms-catalog-item {
+  width: 100%;
+  text-align: left;
+  background: var(--ss-bg-card);
+  border: 1px solid var(--ss-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color var(--ss-transition), background-color var(--ss-transition);
+}
+
+.ms-catalog-item:hover {
+  border-color: var(--ss-border-hover);
+  background: var(--ss-bg-elevated);
+}
+
+.ms-catalog-item.is-selected {
+  border-color: var(--ss-orange);
+  background: var(--ss-orange-soft);
+}
+
+.ms-catalog-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ss-text-primary);
+}
+
+.ms-catalog-look {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  flex-shrink: 0;
+}
+
+.ms-catalog-cues {
+  font-size: 11px;
+  color: var(--ss-text-muted);
+  line-height: 1.35;
+}
