@@ -325,13 +325,13 @@ function buildApiObject(t: number): Record<string, unknown> {
   }
 }
 
-function renderSingleFrame(timeSec: number): boolean {
+function renderSingleFrame(timeSec: number, scaleFactor = 1): boolean {
   if (!activeModule) return false
   try {
     const api = buildApiObject(timeSec)
     if (activeDimension === "2d" && ctx2d) {
       ctx2d.save()
-      ctx2d.setTransform(1, 0, 0, 1, 0, 0)
+      ctx2d.setTransform(scaleFactor, 0, 0, scaleFactor, 0, 0)
       ctx2d.clearRect(0, 0, canvasWidth, canvasHeight)
       activeModule.renderAt(api.t as number, api)
       ctx2d.restore()
@@ -350,6 +350,78 @@ function renderSingleFrame(timeSec: number): boolean {
     postToParent({ type: "MOTION_RUNTIME_ERROR", error: message })
     return false
   }
+}
+
+let downsampleCanvas: HTMLCanvasElement | null = null
+let downsampleCtx: CanvasRenderingContext2D | null = null
+
+async function captureDeterministicFrameDataUrl(
+  timeSec: number,
+  supersample: boolean,
+  mimeType: "image/png" | "image/webp"
+): Promise<string> {
+  const canSupersample = supersample && Math.max(canvasWidth, canvasHeight) * 2 <= 4320
+  const factor = canSupersample ? 2 : 1
+
+  if (factor === 2) {
+    if (activeDimension === "2d") {
+      stageCanvas.width = canvasWidth * 2
+      stageCanvas.height = canvasHeight * 2
+    } else if (glRenderer) {
+      glRenderer.setSize(canvasWidth * 2, canvasHeight * 2, false)
+    }
+  }
+
+  const ok = renderSingleFrame(timeSec, factor)
+
+  let targetCanvas: HTMLCanvasElement = stageCanvas
+  if (ok && factor === 2) {
+    if (!downsampleCanvas) {
+      downsampleCanvas = document.createElement("canvas")
+      downsampleCtx = downsampleCanvas.getContext("2d")
+    }
+    if (downsampleCanvas && downsampleCtx) {
+      downsampleCanvas.width = canvasWidth
+      downsampleCanvas.height = canvasHeight
+      downsampleCtx.clearRect(0, 0, canvasWidth, canvasHeight)
+      downsampleCtx.imageSmoothingEnabled = true
+      downsampleCtx.imageSmoothingQuality = "high"
+      downsampleCtx.drawImage(stageCanvas, 0, 0, canvasWidth, canvasHeight)
+      targetCanvas = downsampleCanvas
+    }
+  }
+
+  if (factor === 2) {
+    if (activeDimension === "2d") {
+      stageCanvas.width = canvasWidth
+      stageCanvas.height = canvasHeight
+    } else if (glRenderer) {
+      glRenderer.setSize(canvasWidth, canvasHeight, false)
+    }
+  }
+
+  if (!ok) {
+    throw new Error("Deterministic frame render failed.")
+  }
+
+  return await new Promise<string>((resolve, reject) => {
+    targetCanvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error("Canvas toBlob returned null."))
+          return
+        }
+        const reader = new FileReader()
+        reader.onload = () => {
+          if (typeof reader.result === "string") resolve(reader.result)
+          else reject(new Error("Invalid DataURL output."))
+        }
+        reader.onerror = () => reject(new Error("Failed reading PNG frame blob."))
+        reader.readAsDataURL(blob)
+      },
+      mimeType
+    )
+  })
 }
 
 async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: "MOTION_LOAD_SCENE" }>) {
@@ -725,36 +797,29 @@ window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>)
 
     case "MOTION_CAPTURE_FRAME": {
       isPlaying = false
-      const ok = renderSingleFrame(msg.timeSec)
-      if (!ok) {
-        postToParent({
-          type: "MOTION_FRAME_CAPTURED",
-          requestId: msg.requestId,
-          frameIndex: msg.frameIndex,
-          ok: false,
-          error: "Frame render failed.",
+      void captureDeterministicFrameDataUrl(
+        msg.timeSec,
+        Boolean(msg.supersample),
+        msg.mimeType ?? "image/png"
+      )
+        .then((dataUrl) => {
+          postToParent({
+            type: "MOTION_FRAME_CAPTURED",
+            requestId: msg.requestId,
+            frameIndex: msg.frameIndex,
+            ok: true,
+            dataUrl,
+          })
         })
-        break
-      }
-      try {
-        const mime = msg.mimeType ?? "image/png"
-        const dataUrl = stageCanvas.toDataURL(mime)
-        postToParent({
-          type: "MOTION_FRAME_CAPTURED",
-          requestId: msg.requestId,
-          frameIndex: msg.frameIndex,
-          ok: true,
-          dataUrl,
+        .catch((err) => {
+          postToParent({
+            type: "MOTION_FRAME_CAPTURED",
+            requestId: msg.requestId,
+            frameIndex: msg.frameIndex,
+            ok: false,
+            error: err instanceof Error ? err.message : "Canvas capture error.",
+          })
         })
-      } catch (err) {
-        postToParent({
-          type: "MOTION_FRAME_CAPTURED",
-          requestId: msg.requestId,
-          frameIndex: msg.frameIndex,
-          ok: false,
-          error: err instanceof Error ? err.message : "Canvas capture error.",
-        })
-      }
       break
     }
   }

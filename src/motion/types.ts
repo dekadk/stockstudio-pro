@@ -164,6 +164,7 @@ export type ParentToSandboxMessage =
       requestId: string
       frameIndex: number
       timeSec: number
+      supersample?: boolean
       mimeType?: "image/png" | "image/webp"
     }
 

@@ -12,6 +12,7 @@ mod image_upscaler;
 mod license_store;
 mod market_insight;
 mod metadata;
+mod motion_exporter;
 mod webview_manager;
 
 const ACCOUNT_POPOVER_LABEL: &str = "account-switcher-popover";
@@ -613,6 +614,7 @@ pub fn run() {
         .manage(bg_remover::BgRemoverState::default())
         .manage(market_insight::MarketInsightState::default())
         .manage(metadata::MetadataState::default())
+        .manage(motion_exporter::MotionExporterState::default())
         .invoke_handler(tauri::generate_handler![
             expand_main_window,
             open_external_url,
@@ -706,7 +708,15 @@ pub fn run() {
             metadata::metadata_clear_logs,
             metadata::metadata_reset_settings,
             metadata::metadata_factory_reset,
-            metadata::metadata_open_folder
+            metadata::metadata_open_folder,
+            motion_exporter::motion_get_ffmpeg_status,
+            motion_exporter::motion_install_ffmpeg,
+            motion_exporter::motion_pick_save_path,
+            motion_exporter::motion_reveal_file,
+            motion_exporter::motion_export_start,
+            motion_exporter::motion_export_push_frame,
+            motion_exporter::motion_export_finalize,
+            motion_exporter::motion_export_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running StockStudio Pro");

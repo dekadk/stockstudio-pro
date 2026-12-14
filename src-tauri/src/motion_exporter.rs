@@ -1,0 +1,713 @@
+//! StockStudio Pro — Motion Studio Deterministic Video Exporter (Tahap 2).
+//!
+//! Streams frame-by-frame PNG renders from the isolated Motion Sandbox into FFmpeg
+//! without buffering full frame sequences in RAM:
+//! - `.mp4`       -> H.264 High Profile (`yuv420p`, BT.709, CRF 16, `+faststart`) via `image2pipe`
+//! - `.mov`       -> Apple ProRes 422 HQ (`prores_ks -profile:v 3`, `yuv422p10le`) via `image2pipe`
+//! - `.mov_alpha` -> Apple ProRes 4444 + Alpha (`prores_ks -profile:v 4`, `yuva444p10le`) via `image2pipe`
+//! - `.gif`       -> 256-color palette-generated dithered loop (`palettegen` + `paletteuse`, alpha-aware)
+
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Instant;
+
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, State};
+use uuid::Uuid;
+
+use crate::metadata::deps::{
+    install_external_tool, list_external_tools_status, resolve_tool_path, ExternalToolInfo,
+};
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionVideoFormat {
+    Mp4,
+    Mov,
+    MovAlpha,
+    Gif,
+}
+
+impl MotionVideoFormat {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "mp4" => Ok(Self::Mp4),
+            "mov" => Ok(Self::Mov),
+            "mov_alpha" => Ok(Self::MovAlpha),
+            "gif" => Ok(Self::Gif),
+            other => Err(format!("Unsupported motion export format: '{other}'")),
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Mp4 => "mp4",
+            Self::Mov | Self::MovAlpha => "mov",
+            Self::Gif => "gif",
+        }
+    }
+
+    pub fn filter_label(self) -> &'static str {
+        match self {
+            Self::Mp4 => "MP4 Video (H.264)",
+            Self::Mov => "QuickTime MOV (ProRes 422 HQ)",
+            Self::MovAlpha => "QuickTime MOV Alpha (ProRes 4444 Transparent)",
+            Self::Gif => "Animated GIF (256-Color Loop)",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MotionExportStartReq {
+    pub format: String,
+    pub output_path: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub total_frames: u32,
+    pub transparent_bg: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MotionExportSessionInfo {
+    pub session_id: String,
+    pub output_path: String,
+    pub format: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MotionExportResult {
+    pub output_path: String,
+    pub bytes: u64,
+    pub frames_encoded: u32,
+    pub elapsed_ms: u64,
+}
+
+enum ExportBackend {
+    StreamingPipe {
+        child: Child,
+        stdin: Option<ChildStdin>,
+        stderr_handle: Option<JoinHandle<String>>,
+    },
+    GifTempSequence {
+        ffmpeg_bin: PathBuf,
+        temp_dir: PathBuf,
+    },
+}
+
+struct ActiveExportSession {
+    format: MotionVideoFormat,
+    output_path: PathBuf,
+    fps: u32,
+    transparent_bg: bool,
+    frames_written: u32,
+    started_at: Instant,
+    backend: ExportBackend,
+}
+
+#[derive(Default, Clone)]
+pub struct MotionExporterState {
+    sessions: Arc<Mutex<HashMap<String, ActiveExportSession>>>,
+}
+
+fn new_silent_command(program: &Path) -> Command {
+    let mut cmd = Command::new(program);
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+/// Builds deterministic, microstock-grade FFmpeg CLI arguments for streaming pipe formats
+/// (`mp4`, `mov`, `mov_alpha`).
+pub fn build_streaming_ffmpeg_args(
+    format: MotionVideoFormat,
+    fps: u32,
+    output_path: &Path,
+) -> Vec<String> {
+    let fps_str = fps.max(1).to_string();
+    let out_str = output_path.to_string_lossy().to_string();
+
+    let mut args = vec![
+        "-y".to_string(),
+        "-hide_banner".to_string(),
+        "-loglevel".to_string(),
+        "error".to_string(),
+        "-f".to_string(),
+        "image2pipe".to_string(),
+        "-c:v".to_string(),
+        "png".to_string(),
+        "-framerate".to_string(),
+        fps_str.clone(),
+        "-i".to_string(),
+        "-".to_string(),
+    ];
+
+    match format {
+        MotionVideoFormat::Mp4 => {
+            args.extend([
+                "-vf".to_string(),
+                "scale=trunc(iw/2)*2:trunc(ih/2)*2".to_string(),
+                "-c:v".to_string(),
+                "libx264".to_string(),
+                "-profile:v".to_string(),
+                "high".to_string(),
+                "-crf".to_string(),
+                "16".to_string(),
+                "-preset".to_string(),
+                "medium".to_string(),
+                "-pix_fmt".to_string(),
+                "yuv420p".to_string(),
+                "-colorspace".to_string(),
+                "bt709".to_string(),
+                "-color_primaries".to_string(),
+                "bt709".to_string(),
+                "-color_trc".to_string(),
+                "bt709".to_string(),
+                "-r".to_string(),
+                fps_str,
+                "-movflags".to_string(),
+                "+faststart".to_string(),
+            ]);
+        }
+        MotionVideoFormat::Mov => {
+            args.extend([
+                "-c:v".to_string(),
+                "prores_ks".to_string(),
+                "-profile:v".to_string(),
+                "3".to_string(),
+                "-vendor".to_string(),
+                "apl0".to_string(),
+                "-pix_fmt".to_string(),
+                "yuv422p10le".to_string(),
+                "-r".to_string(),
+                fps_str,
+            ]);
+        }
+        MotionVideoFormat::MovAlpha => {
+            args.extend([
+                "-c:v".to_string(),
+                "prores_ks".to_string(),
+                "-profile:v".to_string(),
+                "4".to_string(),
+                "-vendor".to_string(),
+                "apl0".to_string(),
+                "-bits_per_mb".to_string(),
+                "8000".to_string(),
+                "-pix_fmt".to_string(),
+                "yuva444p10le".to_string(),
+                "-r".to_string(),
+                fps_str,
+            ]);
+        }
+        MotionVideoFormat::Gif => {}
+    }
+
+    args.push(out_str);
+    args
+}
+
+/// Builds 2-pass quality `palettegen` + `paletteuse` FFmpeg arguments for GIF sequence encoding.
+pub fn build_gif_ffmpeg_args(
+    fps: u32,
+    temp_dir: &Path,
+    transparent_bg: bool,
+    output_path: &Path,
+) -> Vec<String> {
+    let fps_str = fps.max(1).to_string();
+    let input_pattern = temp_dir
+        .join("frame_%06d.png")
+        .to_string_lossy()
+        .to_string();
+    let reserve = if transparent_bg { "1" } else { "0" };
+    let filter = format!(
+        "split[s0][s1];[s0]palettegen=max_colors=256:reserve_transparent={reserve}:stats_mode=full[p];[s1][p]paletteuse=dither=sierra2_4a:alpha_threshold=128"
+    );
+
+    vec![
+        "-y".to_string(),
+        "-hide_banner".to_string(),
+        "-loglevel".to_string(),
+        "error".to_string(),
+        "-framerate".to_string(),
+        fps_str,
+        "-i".to_string(),
+        input_pattern,
+        "-lavfi".to_string(),
+        filter,
+        "-loop".to_string(),
+        "0".to_string(),
+        output_path.to_string_lossy().to_string(),
+    ]
+}
+
+pub fn decode_png_payload(raw: &str) -> Result<Vec<u8>, String> {
+    let trimmed = raw.trim();
+    let b64 = trimmed
+        .strip_prefix("data:image/png;base64,")
+        .unwrap_or(trimmed);
+    let bytes = BASE64_STANDARD
+        .decode(b64)
+        .map_err(|e| format!("Invalid PNG base64 frame data: {e}"))?;
+    // Verify PNG magic signature `\x89PNG\r\n\x1a\n`
+    if bytes.len() < 8 || &bytes[0..8] != b"\x89PNG\r\n\x1a\n" {
+        return Err("Decoded frame buffer does not carry a valid PNG header.".to_string());
+    }
+    Ok(bytes)
+}
+
+fn spawn_stderr_collector(mut stderr: std::process::ChildStderr) -> JoinHandle<String> {
+    thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stderr.read_to_end(&mut buf);
+        let text = String::from_utf8_lossy(&buf);
+        let len = text.len();
+        if len > 4096 {
+            text[len - 4096..].to_string()
+        } else {
+            text.into_owned()
+        }
+    })
+}
+
+fn ensure_output_extension(raw_path: &str, fmt: MotionVideoFormat) -> Result<PathBuf, String> {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return Err("Output file path is required.".to_string());
+    }
+    let mut path = PathBuf::from(trimmed);
+    let expected_ext = fmt.extension();
+    let has_matching_ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|e| e.eq_ignore_ascii_case(expected_ext))
+        .unwrap_or(false);
+    if !has_matching_ext {
+        path.set_extension(expected_ext);
+    }
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Unable to create output folder: {e}"))?;
+        }
+    }
+    Ok(path)
+}
+
+fn cleanup_aborted_session(mut session: ActiveExportSession) {
+    match &mut session.backend {
+        ExportBackend::StreamingPipe {
+            child,
+            stdin,
+            stderr_handle,
+        } => {
+            drop(stdin.take());
+            let _ = child.kill();
+            let _ = child.wait();
+            if let Some(h) = stderr_handle.take() {
+                let _ = h.join();
+            }
+        }
+        ExportBackend::GifTempSequence { temp_dir, .. } => {
+            let _ = fs::remove_dir_all(temp_dir);
+        }
+    }
+    let _ = fs::remove_file(&session.output_path);
+}
+
+// -----------------------------------------------------------------------------
+// Tauri Commands
+// -----------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn motion_get_ffmpeg_status() -> Result<ExternalToolInfo, String> {
+    list_external_tools_status()
+        .into_iter()
+        .find(|t| t.id == "ffmpeg")
+        .ok_or_else(|| "FFmpeg dependency specification not found.".to_string())
+}
+
+#[tauri::command]
+pub async fn motion_install_ffmpeg(app: AppHandle) -> Result<ExternalToolInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || install_external_tool(&app, "ffmpeg"))
+        .await
+        .map_err(|e| format!("FFmpeg installer task join error: {e}"))?
+}
+
+#[tauri::command]
+pub async fn motion_pick_save_path(
+    default_name: String,
+    format: String,
+) -> Result<Option<String>, String> {
+    let fmt = MotionVideoFormat::parse(&format)?;
+    let ext = fmt.extension();
+    let label = fmt.filter_label();
+    let sanitized_stem: String = default_name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let file_name = format!(
+        "{}.{}",
+        if sanitized_stem.trim_matches('-').is_empty() {
+            "stockstudio-motion"
+        } else {
+            sanitized_stem.trim_matches('-')
+        },
+        ext
+    );
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = rfd::FileDialog::new()
+            .set_file_name(&file_name)
+            .add_filter(label, &[ext])
+            .save_file();
+        Ok(picked.map(|p| p.to_string_lossy().to_string()))
+    })
+    .await
+    .map_err(|e| format!("File dialog error: {e}"))?
+}
+
+#[tauri::command]
+pub fn motion_reveal_file(path: String) -> Result<(), String> {
+    let target = PathBuf::from(path.trim());
+    if !target.exists() {
+        return Err("Exported file no longer exists on disk.".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer.exe")
+            .arg(format!("/select,{}", target.to_string_lossy()))
+            .spawn()
+            .map_err(|e| format!("Unable to open Windows Explorer: {e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn motion_export_start(
+    state: State<'_, MotionExporterState>,
+    req: MotionExportStartReq,
+) -> Result<MotionExportSessionInfo, String> {
+    let fmt = MotionVideoFormat::parse(&req.format)?;
+    if req.width < 64 || req.height < 64 || req.width > 7680 || req.height > 7680 {
+        return Err(format!(
+            "Invalid export resolution {}×{} (supported: 64..7680).",
+            req.width, req.height
+        ));
+    }
+    if req.fps == 0 || req.fps > 120 {
+        return Err(format!("Invalid FPS '{}' (supported: 1..120).", req.fps));
+    }
+    if req.total_frames == 0 || req.total_frames > 18_000 {
+        return Err(format!(
+            "Invalid frame count '{}' (supported: 1..18000).",
+            req.total_frames
+        ));
+    }
+
+    let ffmpeg_bin = resolve_tool_path("ffmpeg").ok_or_else(|| {
+        "FFMPEG_NOT_INSTALLED: FFmpeg engine is required to encode .MP4 / .MOV / .GIF videos. Click 'Install FFmpeg Engine' to set it up automatically.".to_string()
+    })?;
+
+    let output_path = ensure_output_extension(&req.output_path, fmt)?;
+    let session_id = format!("mexp_{}", Uuid::new_v4().simple());
+
+    let backend = if fmt == MotionVideoFormat::Gif {
+        let temp_dir = std::env::temp_dir().join(format!("sspro-gif-{session_id}"));
+        fs::create_dir_all(&temp_dir)
+            .map_err(|e| format!("Unable to create temporary GIF frame folder: {e}"))?;
+        ExportBackend::GifTempSequence {
+            ffmpeg_bin,
+            temp_dir,
+        }
+    } else {
+        let args = build_streaming_ffmpeg_args(fmt, req.fps, &output_path);
+        let mut child = new_silent_command(&ffmpeg_bin)
+            .args(&args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Failed to start FFmpeg encoder process: {e}"))?;
+
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| "Failed to open FFmpeg stdin pipe.".to_string())?;
+        let stderr_handle = child.stderr.take().map(spawn_stderr_collector);
+
+        ExportBackend::StreamingPipe {
+            child,
+            stdin: Some(stdin),
+            stderr_handle,
+        }
+    };
+
+    let session = ActiveExportSession {
+        format: fmt,
+        output_path: output_path.clone(),
+        fps: req.fps,
+        transparent_bg: req.transparent_bg || fmt == MotionVideoFormat::MovAlpha,
+        frames_written: 0,
+        started_at: Instant::now(),
+        backend,
+    };
+
+    let mut guard = state
+        .sessions
+        .lock()
+        .map_err(|_| "Motion exporter state lock poisoned.".to_string())?;
+    guard.insert(session_id.clone(), session);
+
+    Ok(MotionExportSessionInfo {
+        session_id,
+        output_path: output_path.to_string_lossy().to_string(),
+        format: req.format,
+    })
+}
+
+#[tauri::command]
+pub async fn motion_export_push_frame(
+    state: State<'_, MotionExporterState>,
+    session_id: String,
+    frame_index: u32,
+    png_base64: String,
+) -> Result<(), String> {
+    let png_bytes = decode_png_payload(&png_base64)?;
+    let sessions = state.sessions.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = sessions
+            .lock()
+            .map_err(|_| "Motion exporter state lock poisoned.".to_string())?;
+        let session = guard
+            .get_mut(&session_id)
+            .ok_or_else(|| "Export session not found or already closed.".to_string())?;
+
+        match &mut session.backend {
+            ExportBackend::StreamingPipe {
+                stdin: Some(pipe), ..
+            } => {
+                pipe.write_all(&png_bytes).map_err(|e| {
+                    format!("FFmpeg pipe closed while writing frame {frame_index}: {e}")
+                })?;
+            }
+            ExportBackend::StreamingPipe { stdin: None, .. } => {
+                return Err("FFmpeg stdin pipe is already closed.".to_string());
+            }
+            ExportBackend::GifTempSequence { temp_dir, .. } => {
+                let frame_file = temp_dir.join(format!("frame_{:06}.png", session.frames_written));
+                let mut f = File::create(&frame_file)
+                    .map_err(|e| format!("Failed writing temp GIF frame: {e}"))?;
+                f.write_all(&png_bytes)
+                    .map_err(|e| format!("Failed flushing temp GIF frame: {e}"))?;
+            }
+        }
+
+        session.frames_written += 1;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Frame write task failed: {e}"))?
+}
+
+#[tauri::command]
+pub async fn motion_export_finalize(
+    state: State<'_, MotionExporterState>,
+    session_id: String,
+) -> Result<MotionExportResult, String> {
+    let session = {
+        let mut guard = state
+            .sessions
+            .lock()
+            .map_err(|_| "Motion exporter state lock poisoned.".to_string())?;
+        guard
+            .remove(&session_id)
+            .ok_or_else(|| "Export session not found.".to_string())?
+    };
+
+    tauri::async_runtime::spawn_blocking(move || {
+        if session.frames_written == 0 {
+            let fmt = session.format;
+            cleanup_aborted_session(session);
+            return Err(format!("Cannot finalize {fmt:?} export with 0 frames."));
+        }
+
+        let frames_encoded = session.frames_written;
+        let output_path = session.output_path.clone();
+        let elapsed_ms = session.started_at.elapsed().as_millis() as u64;
+
+        match session.backend {
+            ExportBackend::StreamingPipe {
+                mut child,
+                mut stdin,
+                mut stderr_handle,
+            } => {
+                if let Some(mut pipe) = stdin.take() {
+                    let _ = pipe.flush();
+                }
+                let status = child
+                    .wait()
+                    .map_err(|e| format!("Failed waiting for FFmpeg completion: {e}"))?;
+                let stderr_tail = stderr_handle
+                    .take()
+                    .and_then(|h| h.join().ok())
+                    .unwrap_or_default();
+
+                if !status.success() {
+                    let _ = fs::remove_file(&output_path);
+                    return Err(format!(
+                        "FFmpeg exited with status {}: {}",
+                        status,
+                        stderr_tail.trim()
+                    ));
+                }
+            }
+            ExportBackend::GifTempSequence {
+                ffmpeg_bin,
+                temp_dir,
+            } => {
+                let args = build_gif_ffmpeg_args(
+                    session.fps,
+                    &temp_dir,
+                    session.transparent_bg,
+                    &output_path,
+                );
+                let out = new_silent_command(&ffmpeg_bin).args(&args).output();
+                let _ = fs::remove_dir_all(&temp_dir);
+
+                let out = out.map_err(|e| format!("Failed executing FFmpeg for GIF: {e}"))?;
+                if !out.status.success() {
+                    let _ = fs::remove_file(&output_path);
+                    let err_text = String::from_utf8_lossy(&out.stderr);
+                    return Err(format!(
+                        "FFmpeg GIF encoding failed ({}): {}",
+                        out.status,
+                        err_text.trim()
+                    ));
+                }
+            }
+        }
+
+        let meta = fs::metadata(&output_path)
+            .map_err(|e| format!("Encoded file missing after FFmpeg exit: {e}"))?;
+        if meta.len() == 0 {
+            let _ = fs::remove_file(&output_path);
+            return Err("FFmpeg produced an empty 0-byte output file.".to_string());
+        }
+
+        Ok(MotionExportResult {
+            output_path: output_path.to_string_lossy().to_string(),
+            bytes: meta.len(),
+            frames_encoded,
+            elapsed_ms: elapsed_ms.max(1),
+        })
+    })
+    .await
+    .map_err(|e| format!("Finalize export task failed: {e}"))?
+}
+
+#[tauri::command]
+pub fn motion_export_cancel(
+    state: State<'_, MotionExporterState>,
+    session_id: String,
+) -> Result<(), String> {
+    let maybe_session = {
+        let mut guard = state
+            .sessions
+            .lock()
+            .map_err(|_| "Motion exporter state lock poisoned.".to_string())?;
+        guard.remove(&session_id)
+    };
+    if let Some(session) = maybe_session {
+        cleanup_aborted_session(session);
+    }
+    Ok(())
+}
+
+// -----------------------------------------------------------------------------
+// Unit Tests (Tahap 2 Verification)
+// -----------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_microstock_mp4_prores_and_alpha_prores_args() {
+        let mp4_args =
+            build_streaming_ffmpeg_args(MotionVideoFormat::Mp4, 30, Path::new("C:/out/clip.mp4"));
+        assert!(mp4_args.contains(&"libx264".to_string()));
+        assert!(mp4_args.contains(&"yuv420p".to_string()));
+        assert!(mp4_args.contains(&"bt709".to_string()));
+        assert!(mp4_args.contains(&"+faststart".to_string()));
+
+        let mov_args =
+            build_streaming_ffmpeg_args(MotionVideoFormat::Mov, 60, Path::new("C:/out/clip.mov"));
+        assert!(mov_args.contains(&"prores_ks".to_string()));
+        assert!(mov_args.contains(&"3".to_string()));
+        assert!(mov_args.contains(&"yuv422p10le".to_string()));
+
+        let alpha_args = build_streaming_ffmpeg_args(
+            MotionVideoFormat::MovAlpha,
+            30,
+            Path::new("C:/out/alpha.mov"),
+        );
+        assert!(alpha_args.contains(&"prores_ks".to_string()));
+        assert!(alpha_args.contains(&"4".to_string()));
+        assert!(alpha_args.contains(&"yuva444p10le".to_string()));
+    }
+
+    #[test]
+    fn builds_two_pass_palette_gif_args_with_alpha_reservation() {
+        let gif_args = build_gif_ffmpeg_args(
+            24,
+            Path::new("C:/temp/frames"),
+            true,
+            Path::new("C:/out/loop.gif"),
+        );
+        let filter_idx = gif_args.iter().position(|a| a == "-lavfi").unwrap();
+        let filter = &gif_args[filter_idx + 1];
+        assert!(filter.contains("palettegen=max_colors=256:reserve_transparent=1"));
+        assert!(filter.contains("paletteuse=dither=sierra2_4a"));
+    }
+
+    #[test]
+    fn validates_png_base64_signature_and_rejects_corrupt_frames() {
+        // Valid 1x1 transparent PNG signature prefix + minimal payload
+        let mut fake_png = b"\x89PNG\r\n\x1a\nIHDR".to_vec();
+        fake_png.extend_from_slice(&[0u8; 16]);
+        let encoded = format!(
+            "data:image/png;base64,{}",
+            BASE64_STANDARD.encode(&fake_png)
+        );
+        let decoded = decode_png_payload(&encoded).expect("valid PNG header should decode");
+        assert_eq!(&decoded[0..8], b"\x89PNG\r\n\x1a\n");
+
+        let bad = format!(
+            "data:image/png;base64,{}",
+            BASE64_STANDARD.encode(b"NOT_A_PNG_FILE")
+        );
+        assert!(decode_png_payload(&bad).is_err());
+    }
+}

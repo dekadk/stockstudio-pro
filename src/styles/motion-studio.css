@@ -699,3 +699,94 @@
 .ms-export-row strong {
   color: var(--ss-text-primary);
 }
+
+.ms-ffmpeg-card {
+  background: var(--ss-bg-input);
+  border: 1px solid var(--ss-border);
+  border-radius: 10px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.ms-ffmpeg-card.is-ready {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.ms-ffmpeg-card.is-missing {
+  border-color: var(--ss-orange-border);
+}
+
+.ms-ffmpeg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ms-status-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.ms-status-pill.is-ok {
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+}
+
+.ms-status-pill.is-warn {
+  background: var(--ss-orange-soft);
+  color: var(--ss-orange);
+}
+
+.ms-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ms-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.ms-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ss-orange);
+  transition: width 120ms linear;
+}
+
+.ms-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--ss-text-secondary);
+}
+
+.ms-done-card {
+  background: rgba(16, 185, 129, 0.09);
+  border: 1px solid rgba(16, 185, 129, 0.38);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ss-text-primary);
+}
+
+.ms-done-path {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  color: var(--ss-text-secondary);
+  word-break: break-all;
+}
