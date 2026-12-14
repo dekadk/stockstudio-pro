@@ -1547,6 +1547,15 @@ export default function MotionStudioPanel({
   // ---------------------------------------------------------------------------
   // VIEW 2: LIVE MOTION STUDIO WORKSPACE + AI CO-PILOT
   // ---------------------------------------------------------------------------
+  // Recipe actually driving the AI prompt (Atlas pick > catalog pick > preset default)
+  const shownRecipe: Cpp3dStyleRecipe | null =
+    atlasRecipeOverride ??
+    (selectedCatalogEntry
+      ? catalogEntryToRecipe(selectedCatalogEntry)
+      : activePreset.recipe3d ?? null)
+  const activeProjectLabel = selectedCatalogEntry
+    ? `#${selectedCatalogEntry.id} · ${selectedCatalogEntry.name}`
+    : activePreset.name
   return (
     <div className="ms-wrap">
       {toastMsg && <div className="mi-copy-toast">{toastMsg}</div>}
@@ -1589,12 +1598,17 @@ export default function MotionStudioPanel({
           <select
             className="ms-select"
             aria-label="Active motion character"
-            value={activePreset.id}
+            value={selectedCatalogEntry ? `catalog:${selectedCatalogEntry.id}` : activePreset.id}
             onChange={(e) => {
               const found = MOTION_CHARACTER_PRESETS.find((p) => p.id === e.target.value)
               if (found) openCharacter(found)
             }}
           >
+            {selectedCatalogEntry && (
+              <option value={`catalog:${selectedCatalogEntry.id}`}>
+                [3D] Atlas #{selectedCatalogEntry.id} · {selectedCatalogEntry.name}
+              </option>
+            )}
             {MOTION_CHARACTER_PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
                 [{p.dimension.toUpperCase()}] {p.name}
@@ -1915,15 +1929,15 @@ export default function MotionStudioPanel({
                   compact
                 />
                 <div className="ms-style-mini-meta">
-                  <strong>{activePreset.name}</strong>
+                  <strong>{activeProjectLabel}</strong>
                   <span>
-                    {activePreset.recipe3d
-                      ? `cpp-3d #${activePreset.recipe3d.id} · ${activePreset.recipe3d.mood}`
+                    {shownRecipe
+                      ? `cpp-3d #${shownRecipe.id} · ${shownRecipe.collection}`
                       : `${activePreset.badge} · Hover thumbnail to preview`}
                   </span>
-                  {activePreset.recipe3d && (
+                  {shownRecipe && (
                     <div className="ms-palette-strip">
-                      {activePreset.recipe3d.palette.map((hex) => (
+                      {shownRecipe.palette.map((hex) => (
                         <span
                           key={hex}
                           className="ms-palette-dot"
@@ -2332,20 +2346,20 @@ export default function MotionStudioPanel({
                 })
               )}
 
-              {activePreset.recipe3d && (
+              {shownRecipe && (
                 <div className="ms-recipe-box">
                   <div className="ms-recipe-title">
-                    cpp-3d-styles Recipe #{activePreset.recipe3d.id} ·{" "}
-                    {activePreset.recipe3d.style}
+                    cpp-3d-styles Recipe #{shownRecipe?.id} ·{" "}
+                    {shownRecipe?.style}
                   </div>
                   <div>
-                    <strong>Form:</strong> {activePreset.recipe3d.form}
+                    <strong>Form:</strong> {shownRecipe?.form}
                   </div>
                   <div>
-                    <strong>Surface:</strong> {activePreset.recipe3d.surface}
+                    <strong>Surface:</strong> {shownRecipe?.surface}
                   </div>
                   <div>
-                    <strong>Optics:</strong> {activePreset.recipe3d.optics}
+                    <strong>Optics:</strong> {shownRecipe?.optics}
                   </div>
                 </div>
               )}
