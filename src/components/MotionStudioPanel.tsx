@@ -32,7 +32,7 @@ import {
   SandboxToParentMessage,
 } from "../motion/types"
 
-type GalleryFilter = "all" | MotionDimension
+type GalleryFilter = "all" | MotionDimension | "recipes"
 type InspectorTab = "ai" | "controls" | "code" | "export"
 
 export interface MotionWebAccountItem {
@@ -103,7 +103,92 @@ interface Cpp3dCatalogEntry {
   cues: string[]
 }
 
+function hslToHex(h: number, s: number, l: number): string {
+  const sn = s / 100
+  const ln = l / 100
+  const a = sn * Math.min(ln, 1 - ln)
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12
+    const color = ln - a * Math.max(Math.min(k - 3, 9 - k, 1), -1)
+    return Math.round(255 * color)
+      .toString(16)
+      .padStart(2, "0")
+  }
+  return `#${f(0)}${f(8)}${f(4)}`
+}
+
+function hashIdToHue(id: string): number {
+  let h = 0
+  for (let i = 0; i < id.length; i++) {
+    h = (h * 31 + id.charCodeAt(i)) % 360
+  }
+  return h
+}
+
+function resolveBasePresetAndOverridesForCatalog(entry: Cpp3dCatalogEntry): {
+  basePreset: MotionCharacterPreset
+  paramOverrides: MotionParamValues
+  palette: string[]
+} {
+  const lookLower = entry.look.toLowerCase()
+  const hue = hashIdToHue(`${entry.id}:${entry.name}`)
+  const compHue = (hue + 145) % 360
+  const warmAccent = hslToHex(hue, 76, 56)
+  const coolAccent = hslToHex(compHue, 72, 58)
+  const deepTone = hslToHex((hue + 20) % 360, 28, 22)
+  const softTone = hslToHex((hue + 35) % 360, 48, 72)
+
+  let targetId = "cpp3d-brass-marquetry"
+  let paramOverrides: MotionParamValues = {
+    brassColor: warmAccent,
+    forestColor: deepTone,
+    emberColor: coolAccent,
+  }
+
+  if (lookLower.includes("glass") || lookLower.includes("light") || lookLower.includes("surreal")) {
+    targetId = "cpp3d-prismatic-glass"
+    paramOverrides = {
+      warmLight: warmAccent,
+      coolLight: coolAccent,
+      crystalTint: softTone,
+    }
+  } else if (
+    lookLower.includes("sculpt") ||
+    lookLower.includes("puppet") ||
+    lookLower.includes("painter") ||
+    lookLower.includes("natural")
+  ) {
+    targetId = "cpp3d-tactile-clay"
+    paramOverrides = {
+      terracotta: warmAccent,
+      sage: coolAccent,
+      sand: softTone,
+    }
+  } else if (
+    lookLower.includes("graphic") ||
+    lookLower.includes("scientific") ||
+    lookLower.includes("drawing")
+  ) {
+    targetId = "cpp3d-architectural-grid"
+    paramOverrides = {
+      rimOrange: warmAccent,
+      rimCyan: coolAccent,
+    }
+  }
+
+  const basePreset =
+    MOTION_CHARACTER_PRESETS.find((p) => p.id === targetId) ??
+    MOTION_CHARACTER_PRESETS.find((p) => p.dimension === "3d")!
+
+  return {
+    basePreset,
+    paramOverrides,
+    palette: [deepTone, warmAccent, coolAccent, softTone],
+  }
+}
+
 function catalogEntryToRecipe(entry: Cpp3dCatalogEntry): Cpp3dStyleRecipe {
+  const { palette } = resolveBasePresetAndOverridesForCatalog(entry)
   return {
     id: entry.id,
     style: entry.name,
@@ -116,7 +201,7 @@ function catalogEntryToRecipe(entry: Cpp3dCatalogEntry): Cpp3dStyleRecipe {
     surface: entry.cues[0] || entry.terms.join(", "),
     optics: entry.cues.slice(1).join(" · ") || "Physical lighting with soft shadows",
     timing: "Continuous periodic motion across api.progress * api.tau",
-    palette: ["#0F131A", "#FE9300", "#38BDF8", "#E2E8F0", "#94A3B8"],
+    palette,
   }
 }
 
@@ -141,10 +226,14 @@ function StylePreviewThumbnail({
   preset,
   isHovered,
   compact = false,
+  paramOverrides,
+  cacheKey,
 }: {
   preset: MotionCharacterPreset
   isHovered: boolean
   compact?: boolean
+  paramOverrides?: MotionParamValues
+  cacheKey?: string
 }) {
   const [posterUrl, setPosterUrl] = useState<string>("")
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -153,7 +242,7 @@ function StylePreviewThumbnail({
   // Capture a 100% real frame directly from `preset.starterCode` (`renderAt`)
   useEffect(() => {
     let active = true
-    void captureRealPresetPoster(preset).then((url) => {
+    void captureRealPresetPoster(preset, paramOverrides, cacheKey).then((url) => {
       if (active && url) {
         setPosterUrl(url)
       }
@@ -161,22 +250,27 @@ function StylePreviewThumbnail({
     return () => {
       active = false
     }
-  }, [preset])
+  }, [preset, paramOverrides, cacheKey])
 
   useEffect(() => {
     if (!isHovered || !canvasRef.current) {
       setLiveLoaded(false)
       return
     }
-    const controller = startDirectHoverPreview(canvasRef.current, preset, {
-      onReady: () => setLiveLoaded(true),
-      onError: () => setLiveLoaded(false),
-    })
+    const controller = startDirectHoverPreview(
+      canvasRef.current,
+      preset,
+      {
+        onReady: () => setLiveLoaded(true),
+        onError: () => setLiveLoaded(false),
+      },
+      paramOverrides
+    )
     return () => {
       controller.stop()
       setLiveLoaded(false)
     }
-  }, [isHovered, preset])
+  }, [isHovered, preset, paramOverrides])
 
   return (
     <div
@@ -259,10 +353,10 @@ export default function MotionStudioPanel({
   const [revisionNotes, setRevisionNotes] = useState<MotionAnnotationNote[]>(
     initial.revisionNotes
   )
-  const [catalogOpen, setCatalogOpen] = useState<boolean>(false)
   const [catalogEntries, setCatalogEntries] = useState<Cpp3dCatalogEntry[]>([])
   const [catalogQuery, setCatalogQuery] = useState<string>("")
   const [catalogLook, setCatalogLook] = useState<string>("all")
+  const [catalogPage, setCatalogPage] = useState<number>(0)
   const [selectedCatalogEntry, setSelectedCatalogEntry] = useState<Cpp3dCatalogEntry | null>(
     null
   )
@@ -383,14 +477,14 @@ export default function MotionStudioPanel({
     void refreshAiProviders()
   }, [refreshAiProviders])
 
-  // Lazy-load 630 official cpp-3d-styles recipes only when browser is opened
+  // Lazy-load 630 official cpp-3d-styles recipes when Recipe Library tab is opened
   useEffect(() => {
-    if (!catalogOpen || catalogEntries.length > 0) return
+    if (galleryFilter !== "recipes" || catalogEntries.length > 0) return
     void import("../motion/cpp3d-catalog.json").then((mod) => {
       const list = (mod.default ?? mod) as unknown as Cpp3dCatalogEntry[]
       if (Array.isArray(list)) setCatalogEntries(list)
     })
-  }, [catalogOpen, catalogEntries.length])
+  }, [galleryFilter, catalogEntries.length])
 
   const catalogLooks = useMemo(() => {
     const s = new Set<string>()
@@ -400,9 +494,9 @@ export default function MotionStudioPanel({
     return Array.from(s).sort()
   }, [catalogEntries])
 
-  const filteredCatalog = useMemo(() => {
+  const filteredCatalogAll = useMemo(() => {
     const q = catalogQuery.trim().toLowerCase()
-    const matches = catalogEntries.filter((item) => {
+    return catalogEntries.filter((item) => {
       if (catalogLook !== "all" && item.look !== catalogLook) return false
       if (!q) return true
       return (
@@ -413,8 +507,39 @@ export default function MotionStudioPanel({
         item.cues.some((c) => c.toLowerCase().includes(q))
       )
     })
-    return matches.slice(0, 40)
   }, [catalogEntries, catalogLook, catalogQuery])
+
+  const RECIPES_PER_PAGE = 18
+  const totalCatalogPages = Math.max(1, Math.ceil(filteredCatalogAll.length / RECIPES_PER_PAGE))
+  const pagedCatalog = useMemo(() => {
+    const safePage = Math.min(catalogPage, totalCatalogPages - 1)
+    const start = safePage * RECIPES_PER_PAGE
+    return filteredCatalogAll.slice(start, start + RECIPES_PER_PAGE)
+  }, [filteredCatalogAll, catalogPage, totalCatalogPages])
+
+  const openCatalogRecipe = useCallback((entry: Cpp3dCatalogEntry) => {
+    const { basePreset, paramOverrides } = resolveBasePresetAndOverridesForCatalog(entry)
+    setHoveredCardId(null)
+    setSandboxReady(false)
+    setSelectedCatalogEntry(entry)
+    setActivePreset(basePreset)
+    setDimension("3d")
+    setConfig({ ...basePreset.defaultConfig })
+    setCodeDraft(basePreset.starterCode)
+    setActiveCode(basePreset.starterCode)
+    setExportFormat(basePreset.recommendedExport)
+    setParamSchema([])
+    setParamValues(paramOverrides)
+    setRevisionNotes([])
+    setPinMode(false)
+    setSceneError(null)
+    setAiError(null)
+    setCheckReport(null)
+    setCurrentTime(0)
+    setCurrentFrame(0)
+    setIsPlaying(true)
+    setInspectorTab("ai")
+  }, [])
 
   // Auto-apply code from clipboard if returning from Web Account Co-Pilot Bridge!
   const tryApplyClipboardScene = useCallback(
@@ -457,6 +582,7 @@ export default function MotionStudioPanel({
   const openCharacter = useCallback((preset: MotionCharacterPreset) => {
     setHoveredCardId(null)
     setSandboxReady(false)
+    setSelectedCatalogEntry(null)
     setActivePreset(preset)
     setDimension(preset.dimension)
     setConfig({ ...preset.defaultConfig })
@@ -608,7 +734,7 @@ export default function MotionStudioPanel({
   }, [activePreset?.id, dims.height, dims.width, showToast])
 
   const filteredPresets = useMemo(() => {
-    if (galleryFilter === "all") return MOTION_CHARACTER_PRESETS
+    if (galleryFilter === "all" || galleryFilter === "recipes") return MOTION_CHARACTER_PRESETS
     return MOTION_CHARACTER_PRESETS.filter((p) => p.dimension === galleryFilter)
   }, [galleryFilter])
 
@@ -980,7 +1106,17 @@ export default function MotionStudioPanel({
               className={`ms-pill ${galleryFilter === "3d" ? "is-active" : ""}`}
               onClick={() => setGalleryFilter("3d")}
             >
-              3D Styles · cpp-3d ({count3d})
+              3D Ready ({count3d})
+            </button>
+            <button
+              type="button"
+              className={`ms-pill ${galleryFilter === "recipes" ? "is-active" : ""}`}
+              onClick={() => {
+                setGalleryFilter("recipes")
+                setCatalogPage(0)
+              }}
+            >
+              🎨 3D AI Recipes (630)
             </button>
           </div>
           <span className="ms-gallery-hint">
@@ -988,6 +1124,132 @@ export default function MotionStudioPanel({
           </span>
         </div>
 
+        {galleryFilter === "recipes" ? (
+          <>
+            <div className="ms-recipe-toolbar">
+              <div className="ms-recipe-search-row">
+                <input
+                  type="text"
+                  className="ms-recipe-search-input"
+                  value={catalogQuery}
+                  onChange={(e) => {
+                    setCatalogQuery(e.target.value)
+                    setCatalogPage(0)
+                  }}
+                  placeholder="Cari 630 gaya 3D cpp-3d-styles (contoh: brass, glass, clay, neon, rain, origami, wood…)"
+                />
+                <span className="ms-gallery-hint">
+                  Menampilkan {filteredCatalogAll.length} resep · Halaman{" "}
+                  {Math.min(catalogPage + 1, totalCatalogPages)} / {totalCatalogPages}
+                </span>
+              </div>
+
+              <div className="ms-look-pills">
+                <button
+                  type="button"
+                  className={`ms-look-pill ${catalogLook === "all" ? "is-active" : ""}`}
+                  onClick={() => {
+                    setCatalogLook("all")
+                    setCatalogPage(0)
+                  }}
+                >
+                  All Looks ({catalogEntries.length || 630})
+                </button>
+                {catalogLooks.map((lk) => (
+                  <button
+                    key={lk}
+                    type="button"
+                    className={`ms-look-pill ${catalogLook === lk ? "is-active" : ""}`}
+                    onClick={() => {
+                      setCatalogLook(lk)
+                      setCatalogPage(0)
+                    }}
+                  >
+                    {lk}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="ms-card-grid">
+              {pagedCatalog.map((entry) => {
+                const { basePreset, paramOverrides, palette } =
+                  resolveBasePresetAndOverridesForCatalog(entry)
+                return (
+                  <article
+                    className="ms-char-card"
+                    key={entry.id}
+                    onMouseEnter={() => setHoveredCardId(entry.id)}
+                    onMouseLeave={() =>
+                      setHoveredCardId((curr) => (curr === entry.id ? null : curr))
+                    }
+                  >
+                    <StylePreviewThumbnail
+                      preset={basePreset}
+                      paramOverrides={paramOverrides}
+                      cacheKey={entry.id}
+                      isHovered={hoveredCardId === entry.id}
+                    />
+
+                    <div className="ms-char-top">
+                      <span className="ms-dim-badge is-3d">#{entry.id}</span>
+                      <span className="ms-export-tag">{entry.look}</span>
+                    </div>
+
+                    <h3>{entry.name}</h3>
+                    <p>
+                      {entry.cues.slice(0, 2).join(" · ") || entry.terms.join(", ")}
+                    </p>
+
+                    <div className="ms-palette-strip">
+                      {palette.map((hex) => (
+                        <span
+                          key={hex}
+                          className="ms-palette-dot"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                      <span className="ms-palette-label">
+                        {entry.terms.slice(1, 3).join(" · ") || entry.look}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="ms-open-btn"
+                      onClick={() => openCatalogRecipe(entry)}
+                    >
+                      ✨ Gunakan Resep Ini <span>→</span>
+                    </button>
+                  </article>
+                )
+              })}
+            </div>
+
+            <div className="ms-pagination-bar">
+              <button
+                type="button"
+                className="ms-btn-ghost"
+                disabled={catalogPage <= 0}
+                onClick={() => setCatalogPage((p) => Math.max(0, p - 1))}
+              >
+                ← Sebelumnya
+              </button>
+              <span>
+                Halaman {Math.min(catalogPage + 1, totalCatalogPages)} dari {totalCatalogPages} (
+                {filteredCatalogAll.length} resep)
+              </span>
+              <button
+                type="button"
+                className="ms-btn-ghost"
+                disabled={catalogPage >= totalCatalogPages - 1}
+                onClick={() => setCatalogPage((p) => Math.min(totalCatalogPages - 1, p + 1))}
+              >
+                Berikutnya →
+              </button>
+            </div>
+          </>
+        ) : (
         <div className="ms-card-grid">
           {filteredPresets.map((preset) => (
             <article
@@ -1038,6 +1300,7 @@ export default function MotionStudioPanel({
             </article>
           ))}
         </div>
+        )}
       </div>
     )
   }
@@ -1598,85 +1861,32 @@ export default function MotionStudioPanel({
                 </div>
               </div>
 
-              {/* 630 Official cpp-3d-styles AI Recipe Picker */}
+              {/* Active 630 cpp-3d-styles Recipe Banner (Browse in Full-Frame Gallery) */}
               {dimension === "3d" && (
-                <div className="ms-field">
-                  <div className="ms-btn-row">
+                <div className="ms-btn-row">
+                  <button
+                    type="button"
+                    className={`ms-toggle-chip ${selectedCatalogEntry ? "is-on" : ""}`}
+                    onClick={() => {
+                      setIsPlaying(false)
+                      setGalleryFilter("recipes")
+                      setActivePreset(null)
+                    }}
+                  >
+                    🎨{" "}
+                    {selectedCatalogEntry
+                      ? `Resep #${selectedCatalogEntry.id}: ${selectedCatalogEntry.name} (Ganti di Galeri)`
+                      : "Jelajahi 630 Resep 3D di Galeri →"}
+                  </button>
+                  {selectedCatalogEntry && (
                     <button
                       type="button"
-                      className={`ms-toggle-chip ${catalogOpen || selectedCatalogEntry ? "is-on" : ""}`}
-                      onClick={() => setCatalogOpen((o) => !o)}
+                      className="ms-btn-ghost"
+                      title="Reset ke resep bawaan karakter"
+                      onClick={() => setSelectedCatalogEntry(null)}
                     >
-                      🎨{" "}
-                      {selectedCatalogEntry
-                        ? `Resep #${selectedCatalogEntry.id}: ${selectedCatalogEntry.name}`
-                        : "Pilih dari 630 Resep cpp-3d-styles"}
+                      ✕
                     </button>
-                    {selectedCatalogEntry && (
-                      <button
-                        type="button"
-                        className="ms-btn-ghost"
-                        title="Reset ke resep bawaan karakter"
-                        onClick={() => setSelectedCatalogEntry(null)}
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-
-                  {catalogOpen && (
-                    <div className="ms-catalog-panel">
-                      <div className="ms-btn-row">
-                        <input
-                          type="text"
-                          className="ms-select"
-                          value={catalogQuery}
-                          onChange={(e) => setCatalogQuery(e.target.value)}
-                          placeholder="Cari 630 gaya (brass, glass, clay, neon, rain…)"
-                        />
-                        <select
-                          className="ms-select"
-                          value={catalogLook}
-                          onChange={(e) => setCatalogLook(e.target.value)}
-                        >
-                          <option value="all">Semua Look ({catalogEntries.length})</option>
-                          {catalogLooks.map((lk) => (
-                            <option key={lk} value={lk}>
-                              {lk}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="ms-catalog-list">
-                        {filteredCatalog.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            className={`ms-catalog-item ${
-                              selectedCatalogEntry?.id === item.id ? "is-selected" : ""
-                            }`}
-                            onClick={() => {
-                              setSelectedCatalogEntry(item)
-                              setCatalogOpen(false)
-                              showToast(
-                                `Resep #${item.id} "${item.name}" dipasang ke Skill Prompt AI!`
-                              )
-                            }}
-                          >
-                            <div className="ms-catalog-item-top">
-                              <span>
-                                #{item.id} · {item.name}
-                              </span>
-                              <span className="ms-catalog-look">{item.look}</span>
-                            </div>
-                            <div className="ms-catalog-cues">
-                              {item.cues.slice(0, 2).join(" · ") || item.terms.join(", ")}
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
                   )}
                 </div>
               )}

@@ -178,7 +178,8 @@ export function startDirectHoverPreview(
   callbacks: {
     onReady?: () => void
     onError?: (err: string) => void
-  } = {}
+  } = {},
+  paramOverrides?: MotionParamValues
 ): HoverPreviewController {
   let stopped = false
   let rafId = 0
@@ -231,6 +232,9 @@ export function startDirectHoverPreview(
 
       const makeApi = (t: number, stateVal: unknown) => {
         const clampedT = ((t % duration) + duration) % duration
+        const effectiveParams = paramOverrides
+          ? { ...compiled.params, ...paramOverrides }
+          : compiled.params
         return {
           t: clampedT,
           progress: clampedT / duration,
@@ -242,7 +246,7 @@ export function startDirectHoverPreview(
           duration,
           seamlessLoop: true,
           transparentBg,
-          params: compiled.params,
+          params: effectiveParams,
           math: PREVIEW_MATH,
           ctx: ctx2d,
           canvas,
@@ -329,18 +333,23 @@ export function startDirectHoverPreview(
  * queue so at most 1 offscreen WebGL context is ever created, then immediately
  * disposes GPU resources and caches the resulting PNG DataURL in memory.
  */
-export function captureRealPresetPoster(preset: MotionCharacterPreset): Promise<string> {
-  const cached = realPosterCache.get(preset.id)
+export function captureRealPresetPoster(
+  preset: MotionCharacterPreset,
+  paramOverrides?: MotionParamValues,
+  cacheKey?: string
+): Promise<string> {
+  const key = cacheKey ? `${preset.id}::${cacheKey}` : preset.id
+  const cached = realPosterCache.get(key)
   if (cached) return Promise.resolve(cached)
 
-  const inFlight = realPosterPending.get(preset.id)
+  const inFlight = realPosterPending.get(key)
   if (inFlight) return inFlight
 
   const task = new Promise<string>((resolve) => {
     posterQueue = posterQueue
       .catch(() => {})
       .then(async () => {
-        const already = realPosterCache.get(preset.id)
+        const already = realPosterCache.get(key)
         if (already) {
           resolve(already)
           return
@@ -392,6 +401,10 @@ export function captureRealPresetPoster(preset: MotionCharacterPreset): Promise<
             glCamera.lookAt(0, 0, 0)
           }
 
+          const effectiveParams = paramOverrides
+            ? { ...compiled.params, ...paramOverrides }
+            : compiled.params
+
           const makeApi = (t: number, stateVal: unknown) => ({
             t,
             progress: t / duration,
@@ -403,7 +416,7 @@ export function captureRealPresetPoster(preset: MotionCharacterPreset): Promise<
             duration,
             seamlessLoop: true,
             transparentBg,
-            params: compiled.params,
+            params: effectiveParams,
             math: PREVIEW_MATH,
             ctx: ctx2d,
             canvas,
@@ -435,7 +448,7 @@ export function captureRealPresetPoster(preset: MotionCharacterPreset): Promise<
           }
 
           const dataUrl = canvas.toDataURL("image/png")
-          realPosterCache.set(preset.id, dataUrl)
+          realPosterCache.set(key, dataUrl)
           resolve(dataUrl)
         } catch {
           resolve("")
@@ -455,11 +468,11 @@ export function captureRealPresetPoster(preset: MotionCharacterPreset): Promise<
             glRenderer.dispose()
             glRenderer = null
           }
-          realPosterPending.delete(preset.id)
+          realPosterPending.delete(key)
         }
       })
   })
 
-  realPosterPending.set(preset.id, task)
+  realPosterPending.set(key, task)
   return task
 }
