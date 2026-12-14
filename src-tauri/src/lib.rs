@@ -12,6 +12,7 @@ mod image_upscaler;
 mod license_store;
 mod market_insight;
 mod metadata;
+mod motion_ai;
 mod motion_exporter;
 mod webview_manager;
 
@@ -716,7 +717,9 @@ pub fn run() {
             motion_exporter::motion_export_start,
             motion_exporter::motion_export_push_frame,
             motion_exporter::motion_export_finalize,
-            motion_exporter::motion_export_cancel
+            motion_exporter::motion_export_cancel,
+            motion_ai::motion_ai_get_providers_status,
+            motion_ai::motion_ai_generate_scene
         ])
         .run(tauri::generate_context!())
         .expect("error while running StockStudio Pro");

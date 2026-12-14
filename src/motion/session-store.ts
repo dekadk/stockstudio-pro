@@ -1,0 +1,71 @@
+// =============================================================================
+// StockStudio Pro — Persistent Motion Studio Workspace Session Store
+//
+// Preserves active preset, scene code, parameters, AI prompt, reference image,
+// and frame revision notes when jumping between Motion Studio and Web Accounts
+// (ChatGPT / Claude / Gemini Web Co-Pilot Bridge) or other sidebar tools.
+// =============================================================================
+
+import type {
+  MotionAnnotationNote,
+  MotionCharacterPreset,
+  MotionDimension,
+  MotionExportFormat,
+  MotionParamValues,
+  MotionProjectConfig,
+} from "./types"
+
+export type MotionAiMode = "api_key" | "web_account"
+
+export interface PersistedMotionSession {
+  activePreset: MotionCharacterPreset | null
+  dimension: MotionDimension
+  config: MotionProjectConfig
+  codeDraft: string
+  activeCode: string
+  paramValues: MotionParamValues
+  refImageDataUrl: string | null
+  refImageName: string
+  exportFormat: MotionExportFormat
+  aiMode: MotionAiMode
+  aiPrompt: string
+  selectedProvider: string
+  selectedModel: string
+  selectedWebAccountId: string
+  revisionNotes: MotionAnnotationNote[]
+  pendingClipboardAutoApply: boolean
+}
+
+let sessionSnapshot: PersistedMotionSession = {
+  activePreset: null,
+  dimension: "2d",
+  config: {
+    aspect: "16:9",
+    resolution: "1080p",
+    fps: 30,
+    durationSec: 6,
+    seamlessLoop: true,
+    transparentBg: false,
+  },
+  codeDraft: "",
+  activeCode: "",
+  paramValues: {},
+  refImageDataUrl: null,
+  refImageName: "",
+  exportFormat: "mp4",
+  aiMode: "web_account",
+  aiPrompt: "",
+  selectedProvider: "Gemini",
+  selectedModel: "gemini-2.5-flash",
+  selectedWebAccountId: "",
+  revisionNotes: [],
+  pendingClipboardAutoApply: false,
+}
+
+export function getMotionSession(): PersistedMotionSession {
+  return sessionSnapshot
+}
+
+export function patchMotionSession(patch: Partial<PersistedMotionSession>) {
+  sessionSnapshot = { ...sessionSnapshot, ...patch }
+}

@@ -790,3 +790,197 @@
   color: var(--ss-text-secondary);
   word-break: break-all;
 }
+
+/* Instant Poster + Single Hover-to-Play Live Style Preview */
+.ms-preview-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0d1015;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ms-preview-poster {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: opacity 120ms ease;
+}
+
+.ms-preview-poster.is-hidden {
+  opacity: 0;
+}
+
+.ms-preview-live-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  pointer-events: none;
+  background: transparent;
+}
+
+.ms-preview-pill {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  background: rgba(13, 16, 21, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: var(--ss-text-secondary);
+  pointer-events: none;
+}
+
+.ms-preview-pill.is-live {
+  background: rgba(254, 147, 0, 0.92);
+  border-color: #fe9300;
+  color: #111316;
+}
+
+/* Compact Style Preview Strip inside AI Create Tab */
+.ms-style-mini-card {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  background: var(--ss-bg-input);
+  border: 1px solid var(--ss-border);
+  border-radius: 10px;
+  padding: 8px;
+}
+
+.ms-style-mini-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11.5px;
+}
+
+.ms-style-mini-meta strong {
+  color: var(--ss-text-primary);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-style-mini-meta span {
+  color: var(--ss-text-muted);
+  font-size: 11px;
+}
+
+/* AI Mode Segmented Switch & Prompt Composer */
+.ms-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--ss-bg-input);
+  border: 1px solid var(--ss-border);
+}
+
+.ms-mode-btn {
+  height: 32px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ss-text-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  transition: all var(--ss-transition);
+}
+
+.ms-mode-btn.is-active {
+  background: var(--ss-orange);
+  color: #111316;
+}
+
+.ms-prompt-area {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  border-radius: 10px;
+  border: 1px solid var(--ss-border);
+  background: var(--ss-bg-input);
+  color: var(--ss-text-primary);
+  padding: 10px 11px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  outline: none;
+}
+
+.ms-prompt-area:focus {
+  border-color: var(--ss-orange);
+}
+
+/* Frame Annotation Pin Overlay (`motlab` style click-to-note) */
+.ms-pin-layer {
+  position: absolute;
+  inset: 14px;
+  cursor: crosshair;
+}
+
+.ms-pin-marker {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fe9300;
+  color: #111316;
+  font-size: 11px;
+  font-weight: 900;
+  border: 2px solid #111316;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.ms-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ms-note-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--ss-bg-input);
+  border: 1px solid var(--ss-border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 11.5px;
+}
+
+.ms-note-badge {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--ss-orange);
+  color: #111316;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.ms-note-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  color: var(--ss-text-primary);
+  font-size: 12px;
+  outline: none;
+}

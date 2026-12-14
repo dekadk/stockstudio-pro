@@ -349,7 +349,7 @@ fn keyring_account_for_provider(provider: &str) -> String {
     )
 }
 
-fn read_provider_keys_raw(provider: &str) -> String {
+pub(crate) fn read_provider_keys_raw(provider: &str) -> String {
     let acct = keyring_account_for_provider(provider);
     keyring::Entry::new(KEYRING_SERVICE, &acct)
         .ok()

@@ -363,6 +363,7 @@ export default function App() {
   const [activeToolId, setActiveToolId] = useState<string | null>(null)
   const [activeToolUrl, setActiveToolUrl] = useState<string | null>(null)
   const [activeToolName, setActiveToolName] = useState<string | null>(null)
+  const [motionBridgeActive, setMotionBridgeActive] = useState<boolean>(false)
   const [toolNotice, setToolNotice] = useState<{ text: string; isError?: boolean } | null>(null)
   const [toolAccountMap, setToolAccountMap] = useState<Record<string, string>>(() => {
     try {
@@ -639,6 +640,20 @@ export default function App() {
         const p = normalizeAccountProvider(a.provider)
         return p === "google-flow" || p === "gemini"
       }),
+    [accounts]
+  )
+  const motionWebAccounts = useMemo(
+    () =>
+      accounts
+        .filter((a) => {
+          const p = normalizeAccountProvider(a.provider)
+          return p === "gemini" || p === "chatgpt" || p === "claude"
+        })
+        .map((a) => ({
+          id: a.id,
+          name: a.name,
+          providerName: getAccountProviderMeta(normalizeAccountProvider(a.provider)).name,
+        })),
     [accounts]
   )
   const activeProviderAccounts = useMemo(
@@ -1456,6 +1471,18 @@ export default function App() {
               setView("downloads")
             }}
             onSessionUpdated={() => void refreshLiveSessions()}
+            motionBridgeActive={motionBridgeActive}
+            onReturnToMotionStudio={() => {
+              void invoke("close_google_flow")
+              setFullView(false)
+              setNavigatorOpen(false)
+              setActiveToolId(null)
+              setActiveToolUrl(null)
+              setActiveToolName(null)
+              setMotionBridgeActive(false)
+              setView("motion-studio")
+              void refreshLiveSessions()
+            }}
             onBack={() => {
               void invoke("close_google_flow")
               setFullView(false)
@@ -1463,8 +1490,13 @@ export default function App() {
               setActiveToolId(null)
               setActiveToolUrl(null)
               setActiveToolName(null)
-              setSelectedAccountProvider(activeProvId)
-              setView("accounts")
+              if (motionBridgeActive) {
+                setMotionBridgeActive(false)
+                setView("motion-studio")
+              } else {
+                setSelectedAccountProvider(activeProvId)
+                setView("accounts")
+              }
               void refreshLiveSessions()
             }}
           />
@@ -1906,7 +1938,20 @@ export default function App() {
             onLaunch={(tool, accountId) => void handleLaunchTool(tool, accountId)}
           />
         ) : view === "motion-studio" ? (
-          <MotionStudioPanel />
+          <MotionStudioPanel
+            webAiAccounts={motionWebAccounts}
+            onOpenWebAiAccount={(accountId) => {
+              const target = accounts.find((a) => a.id === accountId)
+              if (!target) return
+              setMotionBridgeActive(true)
+              openAccountSession(target)
+            }}
+            onAddWebAiAccount={() => {
+              setSelectedAccountProvider("gemini")
+              setView("accounts")
+              handleAddAccount("gemini")
+            }}
+          />
         ) : view === "mastering" ? (
           <MasteringGrid
             running={{
@@ -3367,6 +3412,8 @@ function FlowShell({
   activeDownloadsCount = 0,
   onOpenDownloads,
   onSessionUpdated,
+  motionBridgeActive = false,
+  onReturnToMotionStudio,
   onBack,
 }: {
   account: Account
@@ -3388,6 +3435,8 @@ function FlowShell({
   activeDownloadsCount?: number
   onOpenDownloads: () => void
   onSessionUpdated: () => void
+  motionBridgeActive?: boolean
+  onReturnToMotionStudio?: () => void
   onBack: () => void
 }) {
   const [status, setStatus] = useState("Loading Google Flow...")
@@ -3709,6 +3758,16 @@ function FlowShell({
           )}
         </div>
         <div className="flow-controls">
+          {motionBridgeActive && onReturnToMotionStudio && (
+            <button
+              type="button"
+              className="btn-brand-orange btn-compact"
+              onClick={onReturnToMotionStudio}
+              title="Ambil kode yang sudah di-Copy dari AI dan langsung jalankan di Motion Studio"
+            >
+              ⚡ Terapkan Kode ke Motion Studio →
+            </button>
+          )}
           <div className="mini-navigator" ref={menuWrapRef}>
             <button
               ref={triggerRef}

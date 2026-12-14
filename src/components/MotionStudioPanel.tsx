@@ -1,8 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
+import {
+  captureRealPresetPoster,
+  startDirectHoverPreview,
+} from "../motion/hover-preview-engine"
 import { MOTION_CHARACTER_PRESETS } from "../motion/presets"
 import {
+  getMotionSession,
+  MotionAiMode,
+  patchMotionSession,
+} from "../motion/session-store"
+import {
+  buildMotionSkillPrompt,
+  extractMotionCodeFromAiResponse,
+} from "../motion/skill-prompt"
+import {
+  MotionAnnotationNote,
   MotionAspectId,
   MotionCharacterPreset,
   MotionCheckReport,
@@ -18,7 +32,13 @@ import {
 } from "../motion/types"
 
 type GalleryFilter = "all" | MotionDimension
-type InspectorTab = "controls" | "code" | "export"
+type InspectorTab = "ai" | "controls" | "code" | "export"
+
+export interface MotionWebAccountItem {
+  id: string
+  name: string
+  providerName: string
+}
 
 interface ExternalToolInfo {
   id: string
@@ -52,6 +72,27 @@ interface MotionExportResult {
   elapsed_ms: number
 }
 
+interface MotionAiProviderStatus {
+  id: string
+  name: string
+  key_count: number
+  default_model: string
+}
+
+interface MotionAiBootstrap {
+  active_provider: string
+  active_model: string
+  custom_base_url: string
+  providers: MotionAiProviderStatus[]
+}
+
+interface MotionAiGenerateResp {
+  code: string
+  raw_response: string
+  provider_used: string
+  model_used: string
+}
+
 function exportFormatLabel(fmt: MotionExportFormat): string {
   switch (fmt) {
     case "mp4":
@@ -65,28 +106,134 @@ function exportFormatLabel(fmt: MotionExportFormat): string {
   }
 }
 
-export default function MotionStudioPanel() {
+// -----------------------------------------------------------------------------
+// Instant Poster + Single-Active Hover-to-Play Style Preview Component
+// -----------------------------------------------------------------------------
+
+function StylePreviewThumbnail({
+  preset,
+  isHovered,
+  compact = false,
+}: {
+  preset: MotionCharacterPreset
+  isHovered: boolean
+  compact?: boolean
+}) {
+  const [posterUrl, setPosterUrl] = useState<string>("")
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const [liveLoaded, setLiveLoaded] = useState(false)
+
+  // Capture a 100% real frame directly from `preset.starterCode` (`renderAt`)
+  useEffect(() => {
+    let active = true
+    void captureRealPresetPoster(preset).then((url) => {
+      if (active && url) {
+        setPosterUrl(url)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [preset])
+
+  useEffect(() => {
+    if (!isHovered || !canvasRef.current) {
+      setLiveLoaded(false)
+      return
+    }
+    const controller = startDirectHoverPreview(canvasRef.current, preset, {
+      onReady: () => setLiveLoaded(true),
+      onError: () => setLiveLoaded(false),
+    })
+    return () => {
+      controller.stop()
+      setLiveLoaded(false)
+    }
+  }, [isHovered, preset])
+
+  return (
+    <div
+      className={`ms-preview-thumb ${
+        preset.defaultConfig.transparentBg ? "is-checker" : ""
+      }`}
+    >
+      {posterUrl && (
+        <img
+          src={posterUrl}
+          alt={`${preset.name} style preview`}
+          className={`ms-preview-poster ${isHovered && liveLoaded ? "is-hidden" : ""}`}
+        />
+      )}
+      {isHovered && (
+        <canvas
+          ref={canvasRef}
+          className="ms-preview-live-canvas"
+          aria-label={`${preset.name} live preview`}
+        />
+      )}
+      {!compact && (
+        <span className={`ms-preview-pill ${isHovered && liveLoaded ? "is-live" : ""}`}>
+          {isHovered ? (liveLoaded ? "● LIVE PREVIEW" : "STARTING…") : "HOVER TO PLAY"}
+        </span>
+      )}
+    </div>
+  )
+}
+
+// -----------------------------------------------------------------------------
+// Main Motion Studio Panel
+// -----------------------------------------------------------------------------
+
+export default function MotionStudioPanel({
+  webAiAccounts = [],
+  onOpenWebAiAccount,
+  onAddWebAiAccount,
+}: {
+  webAiAccounts?: MotionWebAccountItem[]
+  onOpenWebAiAccount?: (accountId: string) => void
+  onAddWebAiAccount?: () => void
+}) {
+  const initial = useMemo(() => getMotionSession(), [])
+
   const [galleryFilter, setGalleryFilter] = useState<GalleryFilter>("all")
-  const [activePreset, setActivePreset] = useState<MotionCharacterPreset | null>(null)
+  const [hoveredCardId, setHoveredCardId] = useState<string | null>(null)
+  const [miniPreviewHovered, setMiniPreviewHovered] = useState(false)
 
-  // Active workspace project state
-  const [dimension, setDimension] = useState<MotionDimension>("2d")
-  const [config, setConfig] = useState<MotionProjectConfig>({
-    aspect: "16:9",
-    resolution: "1080p",
-    fps: 30,
-    durationSec: 6,
-    seamlessLoop: true,
-    transparentBg: false,
-  })
-  const [codeDraft, setCodeDraft] = useState<string>("")
-  const [activeCode, setActiveCode] = useState<string>("")
+  const [activePreset, setActivePreset] = useState<MotionCharacterPreset | null>(
+    initial.activePreset
+  )
+  const [dimension, setDimension] = useState<MotionDimension>(initial.dimension)
+  const [config, setConfig] = useState<MotionProjectConfig>(initial.config)
+  const [codeDraft, setCodeDraft] = useState<string>(initial.codeDraft)
+  const [activeCode, setActiveCode] = useState<string>(initial.activeCode)
   const [paramSchema, setParamSchema] = useState<MotionParamControl[]>([])
-  const [paramValues, setParamValues] = useState<MotionParamValues>({})
-  const [refImageDataUrl, setRefImageDataUrl] = useState<string | null>(null)
-  const [refImageName, setRefImageName] = useState<string>("")
+  const [paramValues, setParamValues] = useState<MotionParamValues>(initial.paramValues)
+  const [refImageDataUrl, setRefImageDataUrl] = useState<string | null>(
+    initial.refImageDataUrl
+  )
+  const [refImageName, setRefImageName] = useState<string>(initial.refImageName)
 
-  // Playback & diagnostics state
+  // AI Co-Pilot & Revision Notes State
+  const [aiMode, setAiMode] = useState<MotionAiMode>(initial.aiMode)
+  const [aiPrompt, setAiPrompt] = useState<string>(initial.aiPrompt)
+  const [aiProviders, setAiProviders] = useState<MotionAiProviderStatus[]>([])
+  const [selectedProvider, setSelectedProvider] = useState<string>(
+    initial.selectedProvider
+  )
+  const [selectedModel, setSelectedModel] = useState<string>(initial.selectedModel)
+  const [inlineApiKey, setInlineApiKey] = useState<string>("")
+  const [savingApiKey, setSavingApiKey] = useState(false)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState<string | null>(null)
+  const [selectedWebAccountId, setSelectedWebAccountId] = useState<string>(
+    initial.selectedWebAccountId || webAiAccounts[0]?.id || ""
+  )
+  const [pinMode, setPinMode] = useState<boolean>(false)
+  const [revisionNotes, setRevisionNotes] = useState<MotionAnnotationNote[]>(
+    initial.revisionNotes
+  )
+
+  // Playback, Diagnostics & Export State
   const [sandboxReady, setSandboxReady] = useState(false)
   const [isPlaying, setIsPlaying] = useState(true)
   const [currentTime, setCurrentTime] = useState(0)
@@ -94,8 +241,10 @@ export default function MotionStudioPanel() {
   const [sceneError, setSceneError] = useState<string | null>(null)
   const [checkReport, setCheckReport] = useState<MotionCheckReport | null>(null)
   const [checking, setChecking] = useState(false)
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("controls")
-  const [exportFormat, setExportFormat] = useState<MotionExportFormat>("mp4")
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("ai")
+  const [exportFormat, setExportFormat] = useState<MotionExportFormat>(
+    initial.exportFormat
+  )
   const [supersample, setSupersample] = useState<boolean>(true)
   const [ffmpegInfo, setFfmpegInfo] = useState<ExternalToolInfo | null>(null)
   const [ffmpegInstalling, setFfmpegInstalling] = useState(false)
@@ -109,7 +258,9 @@ export default function MotionStudioPanel() {
     total: number
     stage: string
   } | null>(null)
-  const [lastExportResult, setLastExportResult] = useState<MotionExportResult | null>(null)
+  const [lastExportResult, setLastExportResult] = useState<MotionExportResult | null>(
+    null
+  )
   const [exportError, setExportError] = useState<string | null>(null)
   const [toastMsg, setToastMsg] = useState<string | null>(null)
 
@@ -120,13 +271,55 @@ export default function MotionStudioPanel() {
     Map<string, { resolve: (dataUrl: string) => void; reject: (err: Error) => void }>
   >(new Map())
   const cancelExportRef = useRef(false)
-  const activeSessionIdRef = useRef<string | null>(null)
+
+  // Keep session store synchronized so jumping to Web Account and back never loses work
+  useEffect(() => {
+    patchMotionSession({
+      activePreset,
+      dimension,
+      config,
+      codeDraft,
+      activeCode,
+      paramValues,
+      refImageDataUrl,
+      refImageName,
+      exportFormat,
+      aiMode,
+      aiPrompt,
+      selectedProvider,
+      selectedModel,
+      selectedWebAccountId,
+      revisionNotes,
+    })
+  }, [
+    activePreset,
+    dimension,
+    config,
+    codeDraft,
+    activeCode,
+    paramValues,
+    refImageDataUrl,
+    refImageName,
+    exportFormat,
+    aiMode,
+    aiPrompt,
+    selectedProvider,
+    selectedModel,
+    selectedWebAccountId,
+    revisionNotes,
+  ])
+
+  useEffect(() => {
+    if (!selectedWebAccountId && webAiAccounts.length > 0) {
+      setSelectedWebAccountId(webAiAccounts[0].id)
+    }
+  }, [selectedWebAccountId, webAiAccounts])
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg)
     window.setTimeout(() => {
       setToastMsg((curr) => (curr === msg ? null : curr))
-    }, 2800)
+    }, 3000)
   }, [])
 
   const postToSandbox = useCallback((msg: ParentToSandboxMessage) => {
@@ -135,7 +328,67 @@ export default function MotionStudioPanel() {
     win.postMessage(msg, "*")
   }, [])
 
+  // Load saved AI provider keyring status
+  const refreshAiProviders = useCallback(async () => {
+    try {
+      const boot = await invoke<MotionAiBootstrap>("motion_ai_get_providers_status")
+      setAiProviders(boot.providers)
+      if (!getMotionSession().selectedProvider && boot.active_provider) {
+        setSelectedProvider(boot.active_provider)
+      }
+      const hasAnyApiKey = boot.providers.some((p) => p.key_count > 0)
+      if (hasAnyApiKey && webAiAccounts.length === 0) {
+        setAiMode("api_key")
+      }
+    } catch {
+      // Browser preview fallback
+    }
+  }, [webAiAccounts.length])
+
+  useEffect(() => {
+    void refreshAiProviders()
+  }, [refreshAiProviders])
+
+  // Auto-apply code from clipboard if returning from Web Account Co-Pilot Bridge!
+  const tryApplyClipboardScene = useCallback(
+    async (silentIfNoCode = false) => {
+      try {
+        const raw = await navigator.clipboard.readText()
+        const extracted = extractMotionCodeFromAiResponse(raw)
+        if (!extracted) {
+          if (!silentIfNoCode) {
+            showToast(
+              "Belum ditemukan fungsi `renderAt(t, api)` di clipboard. Klik 'Copy code' pada jawaban AI terlebih dahulu."
+            )
+          }
+          return false
+        }
+        setCodeDraft(extracted)
+        setActiveCode(extracted)
+        setCheckReport(null)
+        setAiError(null)
+        setInspectorTab("controls")
+        showToast("⚡ Kode animasi AI berhasil diterapkan ke Motion Studio!")
+        return true
+      } catch {
+        if (!silentIfNoCode) {
+          showToast("Gagal membaca clipboard otomatis — tempel manual di tab Scene Code.")
+        }
+        return false
+      }
+    },
+    [showToast]
+  )
+
+  useEffect(() => {
+    if (getMotionSession().pendingClipboardAutoApply && activePreset) {
+      patchMotionSession({ pendingClipboardAutoApply: false })
+      void tryApplyClipboardScene(true)
+    }
+  }, [activePreset, tryApplyClipboardScene])
+
   const openCharacter = useCallback((preset: MotionCharacterPreset) => {
+    setHoveredCardId(null)
     setSandboxReady(false)
     setActivePreset(preset)
     setDimension(preset.dimension)
@@ -145,15 +398,17 @@ export default function MotionStudioPanel() {
     setExportFormat(preset.recommendedExport)
     setParamSchema([])
     setParamValues({})
+    setRevisionNotes([])
+    setPinMode(false)
     setSceneError(null)
+    setAiError(null)
     setCheckReport(null)
     setCurrentTime(0)
     setCurrentFrame(0)
     setIsPlaying(true)
-    setInspectorTab("controls")
+    setInspectorTab("ai")
   }, [])
 
-  // Push scene into isolated sandbox whenever ready or core scene definition changes
   const dims = useMemo(
     () => resolveCanvasDimensions(config.aspect, config.resolution),
     [config.aspect, config.resolution]
@@ -177,7 +432,6 @@ export default function MotionStudioPanel() {
       params: paramValues,
       referenceImageDataUrl: refImageDataUrl,
     })
-    // Intentionally exclude paramValues from full reload; live param updates use MOTION_UPDATE_PARAMS
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     activePreset,
@@ -190,7 +444,6 @@ export default function MotionStudioPanel() {
     postToSandbox,
   ])
 
-  // Live reactive parameter & timeline config updates without recreating WebGL context
   useEffect(() => {
     if (!activePreset || !sandboxReady) return
     postToSandbox({
@@ -212,7 +465,6 @@ export default function MotionStudioPanel() {
     postToSandbox,
   ])
 
-  // Listen to messages from isolated sandbox iframe
   useEffect(() => {
     const onMessage = (event: MessageEvent<SandboxToParentMessage>) => {
       if (iframeRef.current && event.source !== iframeRef.current.contentWindow) {
@@ -334,14 +586,129 @@ export default function MotionStudioPanel() {
     })
   }
 
-  // Probe FFmpeg engine status & listen to on-demand installer progress
+  // ---------------------------------------------------------------------------
+  // AI Generation (Direct API Key Mode + Free Web Account Bridge Mode)
+  // ---------------------------------------------------------------------------
+
+  const activeProviderMeta = useMemo(
+    () =>
+      aiProviders.find(
+        (p) => p.name.toLowerCase() === selectedProvider.toLowerCase() || p.id === selectedProvider.toLowerCase()
+      ) ?? null,
+    [aiProviders, selectedProvider]
+  )
+
+  const handleSaveInlineApiKey = async () => {
+    if (!inlineApiKey.trim()) return
+    setSavingApiKey(true)
+    try {
+      await invoke("metadata_save_provider_keys", {
+        provider: selectedProvider,
+        keysText: inlineApiKey.trim(),
+      })
+      setInlineApiKey("")
+      await refreshAiProviders()
+      showToast(`API Key ${selectedProvider} tersimpan aman di Windows Keyring!`)
+    } catch (err) {
+      setAiError(typeof err === "string" ? err : "Gagal menyimpan API Key.")
+    } finally {
+      setSavingApiKey(false)
+    }
+  }
+
+  const compileCurrentSkillPrompt = (overrideBrief?: string) => {
+    return buildMotionSkillPrompt({
+      userPrompt:
+        overrideBrief ??
+        (aiPrompt.trim() || activePreset?.promptHint || "Create a smooth microstock animation loop"),
+      dimension,
+      config,
+      recipe3d: activePreset?.recipe3d ?? null,
+      hasReferenceImage: Boolean(refImageDataUrl),
+      existingCode: activeCode,
+      revisionNotes,
+      runtimeError: sceneError,
+      checkReport,
+    })
+  }
+
+  const handleGenerateViaApiKey = async (overrideBrief?: string) => {
+    if (aiBusy) return
+    setAiBusy(true)
+    setAiError(null)
+    try {
+      const compiledSkillPrompt = compileCurrentSkillPrompt(overrideBrief)
+      const res = await invoke<MotionAiGenerateResp>("motion_ai_generate_scene", {
+        req: {
+          provider: selectedProvider,
+          model: selectedModel,
+          inline_api_key: inlineApiKey.trim() || null,
+          compiled_skill_prompt: compiledSkillPrompt,
+          reference_image_data_url: refImageDataUrl,
+        },
+      })
+      setCodeDraft(res.code)
+      setActiveCode(res.code)
+      setRevisionNotes([])
+      setPinMode(false)
+      setCheckReport(null)
+      showToast(`✨ Generated via ${res.provider_used} (${res.model_used})!`)
+      setInspectorTab("controls")
+    } catch (err) {
+      setAiError(typeof err === "string" ? err : "AI generation failed.")
+    } finally {
+      setAiBusy(false)
+    }
+  }
+
+  const handleLaunchWebAccountBridge = async (overrideBrief?: string) => {
+    setAiError(null)
+    const compiled = compileCurrentSkillPrompt(overrideBrief)
+    try {
+      await navigator.clipboard.writeText(compiled)
+    } catch {
+      setAiError("Gagal menyalin Skill Prompt ke clipboard.")
+      return
+    }
+
+    if (!selectedWebAccountId || !onOpenWebAiAccount) {
+      showToast("Skill Prompt tersalin ke clipboard! Tempel (Ctrl+V) di ChatGPT/Claude/Gemini Anda.")
+      return
+    }
+
+    patchMotionSession({ pendingClipboardAutoApply: true })
+    showToast("Prompt Skill tersalin! Tekan Ctrl+V di AI lalu klik 'Copy code' & kembali ke Motion Studio.")
+    onOpenWebAiAccount(selectedWebAccountId)
+  }
+
+  const handleStagePinClick = (ev: React.MouseEvent<HTMLDivElement>) => {
+    if (!pinMode) return
+    const rect = ev.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const xNorm = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width))
+    const yNorm = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height))
+    setIsPlaying(false)
+    postToSandbox({ type: "MOTION_PLAY_STATE", playing: false })
+    const newNote: MotionAnnotationNote = {
+      id: `pin_${Date.now()}`,
+      timeSec: currentTime,
+      xNorm,
+      yNorm,
+      note: "",
+    }
+    setRevisionNotes((prev) => [...prev, newNote])
+    setInspectorTab("ai")
+  }
+
+  // ---------------------------------------------------------------------------
+  // FFmpeg & Video Export Handlers
+  // ---------------------------------------------------------------------------
+
   const refreshFfmpegStatus = useCallback(async () => {
     try {
       const info = await invoke<ExternalToolInfo>("motion_get_ffmpeg_status")
       setFfmpegInfo(info)
-    } catch {
-      // Non-Tauri browser preview fallback
-    }
+    } catch {}
   }, [])
 
   useEffect(() => {
@@ -451,14 +818,12 @@ export default function MotionStudioPanel() {
         },
       })
       sessionId = session.session_id
-      activeSessionIdRef.current = sessionId
 
       const useSsaa = supersample && Math.max(dims.width, dims.height) <= 2160
       for (let f = 0; f < totalFrames; f++) {
         if (cancelExportRef.current) {
           await invoke("motion_export_cancel", { sessionId })
           sessionId = null
-          activeSessionIdRef.current = null
           showToast("Video export canceled.")
           return
         }
@@ -493,7 +858,6 @@ export default function MotionStudioPanel() {
         sessionId,
       })
       sessionId = null
-      activeSessionIdRef.current = null
       setLastExportResult(res)
       showToast(`Export complete (${(res.bytes / (1024 * 1024)).toFixed(2)} MB)!`)
     } catch (err) {
@@ -502,8 +866,8 @@ export default function MotionStudioPanel() {
           await invoke("motion_export_cancel", { sessionId })
         } catch {}
       }
-      activeSessionIdRef.current = null
-      const msg = typeof err === "string" ? err : err instanceof Error ? err.message : "Export failed."
+      const msg =
+        typeof err === "string" ? err : err instanceof Error ? err.message : "Export failed."
       setExportError(msg)
       void refreshFfmpegStatus()
     } finally {
@@ -516,28 +880,8 @@ export default function MotionStudioPanel() {
     }
   }
 
-  const handleCancelRender = () => {
-    cancelExportRef.current = true
-  }
-
-  const handlePasteCodeFromClipboard = async () => {
-    try {
-      const text = await navigator.clipboard.readText()
-      if (!text || !text.trim()) {
-        showToast("Clipboard kosong.")
-        return
-      }
-      setCodeDraft(text)
-      setActiveCode(text)
-      setCheckReport(null)
-      showToast("Scene code dari clipboard langsung dijalankan!")
-    } catch {
-      showToast("Tidak dapat membaca clipboard secara otomatis — gunakan Ctrl+V di editor.")
-    }
-  }
-
   // ---------------------------------------------------------------------------
-  // VIEW 1: CHARACTER GALLERY (ASSET-CREATOR-STYLE)
+  // VIEW 1: CHARACTER GALLERY WITH INSTANT POSTER + HOVER LIVE MOTION PREVIEW
   // ---------------------------------------------------------------------------
   if (!activePreset) {
     const count2d = MOTION_CHARACTER_PRESETS.filter((p) => p.dimension === "2d").length
@@ -552,7 +896,7 @@ export default function MotionStudioPanel() {
               className={`ms-pill ${galleryFilter === "all" ? "is-active" : ""}`}
               onClick={() => setGalleryFilter("all")}
             >
-              All Characters ({MOTION_CHARACTER_PRESETS.length})
+              All Styles ({MOTION_CHARACTER_PRESETS.length})
             </button>
             <button
               type="button"
@@ -570,13 +914,25 @@ export default function MotionStudioPanel() {
             </button>
           </div>
           <span className="ms-gallery-hint">
-            Deterministic Code-to-Video Engine · 1080p &amp; 4K · .MP4 / .MOV Alpha / .GIF
+            Hover kartu untuk melihat Live Motion Preview · Klik untuk berkreasi dengan AI
           </span>
         </div>
 
         <div className="ms-card-grid">
           {filteredPresets.map((preset) => (
-            <article className="ms-char-card" key={preset.id}>
+            <article
+              className="ms-char-card"
+              key={preset.id}
+              onMouseEnter={() => setHoveredCardId(preset.id)}
+              onMouseLeave={() =>
+                setHoveredCardId((curr) => (curr === preset.id ? null : curr))
+              }
+            >
+              <StylePreviewThumbnail
+                preset={preset}
+                isHovered={hoveredCardId === preset.id}
+              />
+
               <div className="ms-char-top">
                 <span className={`ms-dim-badge ${preset.dimension === "3d" ? "is-3d" : ""}`}>
                   {preset.badge}
@@ -607,7 +963,7 @@ export default function MotionStudioPanel() {
                 className="ms-open-btn"
                 onClick={() => openCharacter(preset)}
               >
-                Open Character Studio <span>→</span>
+                Create with This Style <span>→</span>
               </button>
             </article>
           ))}
@@ -617,11 +973,31 @@ export default function MotionStudioPanel() {
   }
 
   // ---------------------------------------------------------------------------
-  // VIEW 2: LIVE MOTION STUDIO WORKSPACE
+  // VIEW 2: LIVE MOTION STUDIO WORKSPACE + AI CO-PILOT
   // ---------------------------------------------------------------------------
   return (
     <div className="ms-wrap">
       {toastMsg && <div className="mi-copy-toast">{toastMsg}</div>}
+
+      {/* Hidden shared file input for Reference Image */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="ms-hidden-input"
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          if (!f) return
+          const reader = new FileReader()
+          reader.onload = () => {
+            if (typeof reader.result === "string") {
+              setRefImageDataUrl(reader.result)
+              setRefImageName(f.name)
+            }
+          }
+          reader.readAsDataURL(f)
+        }}
+      />
 
       {/* Top Studio Configuration Bar */}
       <div className="ms-studio-toolbar">
@@ -634,7 +1010,7 @@ export default function MotionStudioPanel() {
               setActivePreset(null)
             }}
           >
-            ← Characters
+            ← Styles
           </button>
 
           <select
@@ -659,8 +1035,8 @@ export default function MotionStudioPanel() {
             value={dimension}
             onChange={(e) => setDimension(e.target.value as MotionDimension)}
           >
-            <option value="2d">Engine: 2D Canvas</option>
-            <option value="3d">Engine: 3D WebGL2 (Three.js)</option>
+            <option value="2d">2D Canvas</option>
+            <option value="3d">3D WebGL2</option>
           </select>
         </div>
 
@@ -673,9 +1049,9 @@ export default function MotionStudioPanel() {
               setConfig((c) => ({ ...c, aspect: e.target.value as MotionAspectId }))
             }
           >
-            <option value="16:9">16:9 Landscape</option>
-            <option value="9:16">9:16 Vertical</option>
-            <option value="1:1">1:1 Square</option>
+            <option value="16:9">16:9</option>
+            <option value="9:16">9:16</option>
+            <option value="1:1">1:1</option>
           </select>
 
           <select
@@ -686,9 +1062,9 @@ export default function MotionStudioPanel() {
               setConfig((c) => ({ ...c, resolution: e.target.value as MotionResolutionId }))
             }
           >
-            <option value="720p">720p Preview</option>
-            <option value="1080p">1080p Full HD</option>
-            <option value="4k">4K UHD (3840×2160)</option>
+            <option value="720p">720p</option>
+            <option value="1080p">1080p</option>
+            <option value="4k">4K UHD</option>
           </select>
 
           <select
@@ -712,13 +1088,13 @@ export default function MotionStudioPanel() {
               setConfig((c) => ({ ...c, durationSec: Number(e.target.value) }))
             }
           >
-            <option value={3}>3 sec</option>
-            <option value={4}>4 sec</option>
-            <option value={5}>5 sec</option>
-            <option value={6}>6 sec</option>
-            <option value={8}>8 sec</option>
-            <option value={10}>10 sec</option>
-            <option value={12}>12 sec</option>
+            <option value={3}>3s</option>
+            <option value={4}>4s</option>
+            <option value={5}>5s</option>
+            <option value={6}>6s</option>
+            <option value={8}>8s</option>
+            <option value={10}>10s</option>
+            <option value={12}>12s</option>
           </select>
 
           <button
@@ -739,11 +1115,20 @@ export default function MotionStudioPanel() {
 
           <button
             type="button"
+            className={`ms-toggle-chip ${pinMode ? "is-on" : ""}`}
+            onClick={() => setPinMode((p) => !p)}
+            title="Klik di atas frame video untuk menandai titik revisi AI (gaya motlab)"
+          >
+            📌 Pin Note ({revisionNotes.length})
+          </button>
+
+          <button
+            type="button"
             className="ms-check-btn"
             onClick={triggerMotionCheck}
             disabled={checking}
           >
-            {checking ? "Checking…" : "✓ Motion Check"}
+            {checking ? "Checking…" : "✓ Check"}
           </button>
         </div>
       </div>
@@ -755,17 +1140,69 @@ export default function MotionStudioPanel() {
             <iframe
               ref={iframeRef}
               className="ms-sandbox-iframe"
-              sandbox="allow-scripts"
+              sandbox="allow-scripts allow-same-origin"
               src="/motion-sandbox.html"
               title="Isolated Motion Studio Canvas Sandbox"
+              onLoad={() => postToSandbox({ type: "MOTION_PING" })}
             />
+
+            {(pinMode || revisionNotes.length > 0) && (
+              <div
+                className="ms-pin-layer"
+                onClick={handleStagePinClick}
+                title={pinMode ? "Klik pada posisi yang ingin direvisi AI" : undefined}
+              >
+                {revisionNotes.map((n, idx) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className="ms-pin-marker"
+                    style={{
+                      left: `${n.xNorm * 100}%`,
+                      top: `${n.yNorm * 100}%`,
+                    }}
+                    title={`#${idx + 1} @ ${n.timeSec.toFixed(2)}s: ${n.note || "(isi catatan di panel kanan)"}`}
+                    onClick={(ev) => {
+                      ev.stopPropagation()
+                      seekTo(n.timeSec, false)
+                      setInspectorTab("ai")
+                    }}
+                  >
+                    {idx + 1}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="ms-hud-badge">
               {dimension.toUpperCase()} · {dims.width}×{dims.height} · {config.fps}fps
               {config.transparentBg ? " · ALPHA" : ""}
+              {pinMode ? " · 📌 CLICK FRAME TO PIN NOTE" : ""}
             </div>
+
             {sceneError && (
               <div className="ms-error-overlay" role="alert">
-                <strong>Scene Runtime Error:</strong> {sceneError}
+                <div>
+                  <strong>Scene Runtime Error:</strong> {sceneError}
+                </div>
+                <div className="ms-btn-row">
+                  <button
+                    type="button"
+                    className="ms-btn-orange"
+                    onClick={() => {
+                      setInspectorTab("ai")
+                      if (aiMode === "api_key") {
+                        void handleGenerateViaApiKey("Fix the runtime error in the current scene.")
+                      } else {
+                        void handleLaunchWebAccountBridge(
+                          "Fix the runtime error in the current scene."
+                        )
+                      }
+                    }}
+                  >
+                    🔧 Auto-Fix Error with AI
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -823,12 +1260,11 @@ export default function MotionStudioPanel() {
             </div>
           </div>
 
-          {/* motlab-style Motion Check Diagnostics */}
           {checkReport && (
             <div className="ms-check-report">
               <div className="ms-check-head">
                 <span>
-                  Motion Check ({checkReport.sampledFrames} frames sampled ·{" "}
+                  Motion Check ({checkReport.sampledFrames} frames ·{" "}
                   {Math.round(checkReport.movingRatio * 100)}% active motion)
                 </span>
                 <button
@@ -850,9 +1286,18 @@ export default function MotionStudioPanel() {
           )}
         </div>
 
-        {/* Right Inspector Dock */}
+        {/* Right Inspector Dock (4 Tabs: AI Create, Controls, Code, Export) */}
         <section className="ms-inspector-card" aria-label="Motion scene inspector">
           <div className="ms-inspector-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={inspectorTab === "ai"}
+              className={`ms-itab ${inspectorTab === "ai" ? "is-active" : ""}`}
+              onClick={() => setInspectorTab("ai")}
+            >
+              ✨ AI Create
+            </button>
             <button
               type="button"
               role="tab"
@@ -869,7 +1314,7 @@ export default function MotionStudioPanel() {
               className={`ms-itab ${inspectorTab === "code" ? "is-active" : ""}`}
               onClick={() => setInspectorTab("code")}
             >
-              Scene Code
+              Code
             </button>
             <button
               type="button"
@@ -882,9 +1327,168 @@ export default function MotionStudioPanel() {
             </button>
           </div>
 
-          {inspectorTab === "controls" && (
+          {/* TAB 1: AI CODE-TO-VIDEO CO-PILOT */}
+          {inspectorTab === "ai" && (
             <div className="ms-control-list">
-              {/* Reference Image Slot (accessible in scene via api.refImage / api.refTexture) */}
+              {/* Visual Style Preview Card (Hover to animate!) */}
+              <div
+                className="ms-style-mini-card"
+                onMouseEnter={() => setMiniPreviewHovered(true)}
+                onMouseLeave={() => setMiniPreviewHovered(false)}
+              >
+                <StylePreviewThumbnail
+                  preset={activePreset}
+                  isHovered={miniPreviewHovered}
+                  compact
+                />
+                <div className="ms-style-mini-meta">
+                  <strong>{activePreset.name}</strong>
+                  <span>
+                    {activePreset.recipe3d
+                      ? `cpp-3d #${activePreset.recipe3d.id} · ${activePreset.recipe3d.mood}`
+                      : `${activePreset.badge} · Hover thumbnail to preview`}
+                  </span>
+                  {activePreset.recipe3d && (
+                    <div className="ms-palette-strip">
+                      {activePreset.recipe3d.palette.map((hex) => (
+                        <span
+                          key={hex}
+                          className="ms-palette-dot"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Dual Engine Selector: Free Web AI Accounts vs Direct API Key */}
+              <div className="ms-mode-switch" role="tablist" aria-label="AI connection mode">
+                <button
+                  type="button"
+                  className={`ms-mode-btn ${aiMode === "web_account" ? "is-active" : ""}`}
+                  onClick={() => setAiMode("web_account")}
+                >
+                  🌐 Akun Web Gratis
+                </button>
+                <button
+                  type="button"
+                  className={`ms-mode-btn ${aiMode === "api_key" ? "is-active" : ""}`}
+                  onClick={() => setAiMode("api_key")}
+                >
+                  🔑 API Key (1-Klik)
+                </button>
+              </div>
+
+              {aiMode === "web_account" ? (
+                <div className="ms-field">
+                  <div className="ms-field-top">
+                    <span>Akun AI Web (ChatGPT / Claude / Gemini)</span>
+                  </div>
+                  {webAiAccounts.length > 0 ? (
+                    <select
+                      className="ms-select"
+                      value={selectedWebAccountId}
+                      onChange={(e) => setSelectedWebAccountId(e.target.value)}
+                    >
+                      {webAiAccounts.map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          [{acc.providerName}] {acc.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="ms-recipe-box">
+                      <span>
+                        Belum ada akun ChatGPT / Claude / Gemini di menu Accounts. Anda tetap bisa
+                        menyalin Skill Prompt otomatis atau tambah akun gratis sekarang:
+                      </span>
+                      {onAddWebAiAccount && (
+                        <button
+                          type="button"
+                          className="ms-btn-ghost"
+                          onClick={onAddWebAiAccount}
+                        >
+                          ＋ Tambah Akun AI Gratis
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="ms-btn-row">
+                    <select
+                      className="ms-select"
+                      value={selectedProvider}
+                      onChange={(e) => {
+                        const prov = e.target.value
+                        setSelectedProvider(prov)
+                        const meta = aiProviders.find((p) => p.name === prov)
+                        if (meta) setSelectedModel(meta.default_model)
+                      }}
+                    >
+                      {(aiProviders.length > 0
+                        ? aiProviders
+                        : [
+                            {
+                              id: "gemini",
+                              name: "Gemini",
+                              key_count: 0,
+                              default_model: "gemini-2.5-flash",
+                            },
+                            {
+                              id: "openai",
+                              name: "OpenAI",
+                              key_count: 0,
+                              default_model: "gpt-4o",
+                            },
+                            {
+                              id: "openrouter",
+                              name: "OpenRouter",
+                              key_count: 0,
+                              default_model: "google/gemini-2.5-flash",
+                            },
+                          ]
+                      ).map((p) => (
+                        <option key={p.id} value={p.name}>
+                          {p.name} ({p.key_count > 0 ? `${p.key_count} key` : "belum ada key"})
+                        </option>
+                      ))}
+                    </select>
+
+                    <input
+                      type="text"
+                      className="ms-select"
+                      value={selectedModel}
+                      onChange={(e) => setSelectedModel(e.target.value)}
+                      placeholder="Model ID (e.g. gemini-2.5-flash)"
+                    />
+                  </div>
+
+                  {(!activeProviderMeta || activeProviderMeta.key_count === 0) && (
+                    <div className="ms-btn-row">
+                      <input
+                        type="password"
+                        className="ms-select"
+                        value={inlineApiKey}
+                        onChange={(e) => setInlineApiKey(e.target.value)}
+                        placeholder={`Masukkan ${selectedProvider} API Key…`}
+                      />
+                      <button
+                        type="button"
+                        className="ms-btn-ghost"
+                        disabled={savingApiKey || !inlineApiKey.trim()}
+                        onClick={() => void handleSaveInlineApiKey()}
+                      >
+                        Simpan Key
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* Reference Image Attachment */}
               <div className="ms-ref-box">
                 <div className="ms-ref-info">
                   {refImageDataUrl && (
@@ -896,34 +1500,18 @@ export default function MotionStudioPanel() {
                   )}
                   <div className="ms-ref-text">
                     <strong>Reference Image</strong>
-                    <span>{refImageName || "Optional asset / style reference"}</span>
+                    <span>
+                      {refImageName || "Upload gambar untuk ditiru gaya/asetnya"}
+                    </span>
                   </div>
                 </div>
                 <div className="ms-ref-actions">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    className="ms-hidden-input"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0]
-                      if (!f) return
-                      const reader = new FileReader()
-                      reader.onload = () => {
-                        if (typeof reader.result === "string") {
-                          setRefImageDataUrl(reader.result)
-                          setRefImageName(f.name)
-                        }
-                      }
-                      reader.readAsDataURL(f)
-                    }}
-                  />
                   <button
                     type="button"
                     className="ms-btn-ghost"
                     onClick={() => fileInputRef.current?.click()}
                   >
-                    {refImageDataUrl ? "Replace" : "Upload"}
+                    {refImageDataUrl ? "Ganti" : "Upload"}
                   </button>
                   {refImageDataUrl && (
                     <button
@@ -940,9 +1528,118 @@ export default function MotionStudioPanel() {
                 </div>
               </div>
 
+              {/* Prompt Textarea */}
+              <div className="ms-field">
+                <div className="ms-field-top">
+                  <span>Ide Animasi / Instruksi Revisi</span>
+                </div>
+                <textarea
+                  className="ms-prompt-area"
+                  value={aiPrompt}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  placeholder={`Contoh: ${activePreset.promptHint}`}
+                />
+              </div>
+
+              {/* motlab Frame Revision Pins */}
+              {revisionNotes.length > 0 && (
+                <div className="ms-notes-list">
+                  <div className="ms-field-top">
+                    <span>Catatan Titik Revisi Frame ({revisionNotes.length})</span>
+                    <button
+                      type="button"
+                      className="mi-icon-action"
+                      onClick={() => setRevisionNotes([])}
+                      title="Hapus semua pin"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  {revisionNotes.map((n, idx) => (
+                    <div className="ms-note-row" key={n.id}>
+                      <span className="ms-note-badge">
+                        #{idx + 1} @{n.timeSec.toFixed(1)}s
+                      </span>
+                      <input
+                        type="text"
+                        className="ms-note-input"
+                        placeholder="Tulis perubahan di titik ini…"
+                        value={n.note}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setRevisionNotes((prev) =>
+                            prev.map((item) =>
+                              item.id === n.id ? { ...item, note: val } : item
+                            )
+                          )
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="mi-icon-action"
+                        onClick={() =>
+                          setRevisionNotes((prev) =>
+                            prev.filter((item) => item.id !== n.id)
+                          )
+                        }
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {aiError && (
+                <div className="ms-recipe-box" role="alert">
+                  <div className="ms-finding is-error">
+                    <span>✕</span>
+                    <span>{aiError}</span>
+                  </div>
+                </div>
+              )}
+
+              {aiMode === "web_account" ? (
+                <div className="ms-control-list">
+                  <button
+                    type="button"
+                    className="ms-btn-orange"
+                    onClick={() => void handleLaunchWebAccountBridge()}
+                  >
+                    🚀 Kirim Prompt ke Akun AI Gratis →
+                  </button>
+                  <button
+                    type="button"
+                    className="ms-btn-ghost"
+                    onClick={() => void tryApplyClipboardScene(false)}
+                  >
+                    ⚡ Terapkan Kode AI dari Clipboard
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="ms-btn-orange"
+                  disabled={aiBusy}
+                  onClick={() => void handleGenerateViaApiKey()}
+                >
+                  {aiBusy
+                    ? "✨ AI Sedang Menulis Scene…"
+                    : revisionNotes.length > 0
+                    ? `✨ Revisi Scene (${revisionNotes.length} Catatan)`
+                    : "✨ Generate Animasi (1-Klik)"}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* TAB 2: QUICK PARAMETER CONTROLS */}
+          {inspectorTab === "controls" && (
+            <div className="ms-control-list">
               {paramSchema.length === 0 ? (
                 <p className="ms-empty-note">
-                  Export <code>const params = [...]</code> inside your scene code to auto-generate sliders and color pickers here.
+                  Export <code>const params = [...]</code> inside your scene code to
+                  auto-generate sliders and color pickers here.
                 </p>
               ) : (
                 paramSchema.map((ctrl) => {
@@ -1028,11 +1725,11 @@ export default function MotionStudioPanel() {
                 })
               )}
 
-              {/* cpp-3d-styles Recipe Reference Card */}
               {activePreset.recipe3d && (
                 <div className="ms-recipe-box">
                   <div className="ms-recipe-title">
-                    cpp-3d-styles Recipe #{activePreset.recipe3d.id} · {activePreset.recipe3d.style}
+                    cpp-3d-styles Recipe #{activePreset.recipe3d.id} ·{" "}
+                    {activePreset.recipe3d.style}
                   </div>
                   <div>
                     <strong>Form:</strong> {activePreset.recipe3d.form}
@@ -1043,21 +1740,12 @@ export default function MotionStudioPanel() {
                   <div>
                     <strong>Optics:</strong> {activePreset.recipe3d.optics}
                   </div>
-                  <div className="ms-palette-strip">
-                    {activePreset.recipe3d.palette.map((hex) => (
-                      <span
-                        key={hex}
-                        className="ms-palette-dot"
-                        style={{ backgroundColor: hex }}
-                        title={hex}
-                      />
-                    ))}
-                  </div>
                 </div>
               )}
             </div>
           )}
 
+          {/* TAB 3: RAW SCENE CODE EDITOR */}
           {inspectorTab === "code" && (
             <div className="ms-control-list">
               <div className="ms-btn-row">
@@ -1070,15 +1758,14 @@ export default function MotionStudioPanel() {
                     showToast("Scene compiled & applied!")
                   }}
                 >
-                  ▶ Apply &amp; Run Scene
+                  ▶ Apply &amp; Run
                 </button>
                 <button
                   type="button"
                   className="ms-btn-ghost"
-                  onClick={() => void handlePasteCodeFromClipboard()}
-                  title="Paste & run renderAt(t) code directly from clipboard"
+                  onClick={() => void tryApplyClipboardScene(false)}
                 >
-                  📋 Paste &amp; Run
+                  📋 Paste AI Code
                 </button>
                 <button
                   type="button"
@@ -1103,9 +1790,9 @@ export default function MotionStudioPanel() {
             </div>
           )}
 
+          {/* TAB 4: DETERMINISTIC VIDEO EXPORT */}
           {inspectorTab === "export" && (
             <div className="ms-control-list">
-              {/* FFmpeg On-Demand Engine Status */}
               <div
                 className={`ms-ffmpeg-card ${
                   ffmpegInfo?.installed ? "is-ready" : "is-missing"
@@ -1127,8 +1814,9 @@ export default function MotionStudioPanel() {
                 {!ffmpegInfo?.installed && (
                   <>
                     <span>
-                      Unduh otomatis FFmpeg resmi terverifikasi SHA-256 ke folder lokal aplikasi
-                      (cukup 1×, mendukung H.264, ProRes 4444 Alpha, &amp; GIF Palette).
+                      Unduh otomatis FFmpeg resmi terverifikasi SHA-256 ke folder lokal
+                      aplikasi (cukup 1×, mendukung H.264, ProRes 4444 Alpha, &amp; GIF
+                      Palette).
                     </span>
                     {ffmpegInstallProgress && (
                       <div className="ms-progress-wrap">
@@ -1287,7 +1975,9 @@ export default function MotionStudioPanel() {
                   <button
                     type="button"
                     className="ms-btn-ghost"
-                    onClick={handleCancelRender}
+                    onClick={() => {
+                      cancelExportRef.current = true
+                    }}
                   >
                     ✕ Cancel Video Render
                   </button>

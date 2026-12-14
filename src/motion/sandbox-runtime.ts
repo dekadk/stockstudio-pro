@@ -17,6 +17,16 @@ import type {
   SandboxToParentMessage,
 } from "./types"
 
+// Scrub any Tauri IPC globals before any dynamic scene module runs
+try {
+  const g = globalThis as unknown as Record<string, unknown>
+  delete g.__TAURI__
+  delete g.__TAURI_INTERNALS__
+  delete g.__TAURI_IPC__
+} catch {
+  // Ignore non-configurable properties
+}
+
 // Expose THREE on sandbox global so both `api.THREE` and `THREE.*` work seamlessly
 ;(globalThis as unknown as Record<string, unknown>).THREE = THREE
 
@@ -745,6 +755,10 @@ window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>)
   if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return
 
   switch (msg.type) {
+    case "MOTION_PING":
+      postToParent({ type: "MOTION_SANDBOX_READY" })
+      break
+
     case "MOTION_LOAD_SCENE":
       void compileAndInitScene(msg)
       break

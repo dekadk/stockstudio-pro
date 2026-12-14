@@ -123,6 +123,9 @@ export function resolveCanvasDimensions(
 
 export type ParentToSandboxMessage =
   | {
+      type: "MOTION_PING"
+    }
+  | {
       type: "MOTION_LOAD_SCENE"
       requestId: string
       dimension: MotionDimension
