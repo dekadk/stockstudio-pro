@@ -32,6 +32,7 @@ import UpscalerPanel from "./components/UpscalerPanel"
 import BgRemoverPanel from "./components/BgRemoverPanel"
 import MarketInsightPanel, { type MarketCatalogCache } from "./components/MarketInsightPanel"
 import MetadataPanel from "./components/MetadataPanel"
+import MotionStudioPanel from "./components/MotionStudioPanel"
 import ProviderBrandLogo from "./components/ProviderBrandLogo"
 import brandLogoOrange from "./assets/branding/iconssoren.svg"
 import brandLogoWhite from "./assets/branding/iconssputih.svg"
@@ -1497,6 +1498,8 @@ export default function App() {
                 ? "SETTINGS"
                 : view === "asset-creator"
                 ? "ASSET CREATOR"
+                : view === "motion-studio"
+                ? "MOTION STUDIO"
                 : view === "mastering" ||
                   view === "converter" ||
                   view === "auto-trace" ||
@@ -1530,6 +1533,8 @@ export default function App() {
                 ? "Metadata"
                 : view === "asset-creator"
                 ? "Asset Creator"
+                : view === "motion-studio"
+                ? "Motion Studio"
                 : view === "mastering"
                 ? "Mastering"
                 : view === "converter"
@@ -1563,6 +1568,8 @@ export default function App() {
                 ? "AI-powered titles, descriptions, keywords, EXIF embedding, and 6-agency CSV exports."
                 : view === "asset-creator"
                 ? "Generate backgrounds, icons, mascots, and patterns directly in Google Flow."
+                : view === "motion-studio"
+                ? "Code-to-Video 2D & 3D motion graphics studio powered by motlab & cpp-3d-styles recipes."
                 : view === "mastering"
                 ? "Upscale images, remove backgrounds, auto-trace images, and optimize vectors for microstock."
                 : view === "converter"
@@ -1898,6 +1905,8 @@ export default function App() {
             onSelectToolAccount={assignToolAccount}
             onLaunch={(tool, accountId) => void handleLaunchTool(tool, accountId)}
           />
+        ) : view === "motion-studio" ? (
+          <MotionStudioPanel />
         ) : view === "mastering" ? (
           <MasteringGrid
             running={{
@@ -2255,6 +2264,13 @@ function Sidebar({
         title="Asset Creator"
       >
         <SidebarIcon name="sparkles" /> <span>Asset Creator</span>
+      </button>
+      <button
+        className={view === "motion-studio" ? "active" : ""}
+        onClick={() => setView("motion-studio")}
+        title="Motion Studio"
+      >
+        <SidebarIcon name="video" /> <span>Motion Studio</span>
       </button>
       <button
         className={isMasteringActive ? "active" : ""}

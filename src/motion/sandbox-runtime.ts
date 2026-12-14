@@ -1,0 +1,765 @@
+// =============================================================================
+// StockStudio Pro — Isolated Motion Sandbox Runtime (`motion-sandbox.html`)
+//
+// Runs inside `<iframe sandbox="allow-scripts">` (opaque `null` origin: zero
+// access to Tauri IPC, parent DOM, or localStorage). Executes deterministic
+// `renderAt(t, api)` scenes in 2D Canvas or 3D WebGL2 (Three.js + GLSL).
+// =============================================================================
+
+import * as THREE from "three"
+import type {
+  MotionCheckFinding,
+  MotionCheckReport,
+  MotionDimension,
+  MotionParamControl,
+  MotionParamValues,
+  ParentToSandboxMessage,
+  SandboxToParentMessage,
+} from "./types"
+
+// Expose THREE on sandbox global so both `api.THREE` and `THREE.*` work seamlessly
+;(globalThis as unknown as Record<string, unknown>).THREE = THREE
+
+function postToParent(msg: SandboxToParentMessage) {
+  window.parent.postMessage(msg, "*")
+}
+
+// -----------------------------------------------------------------------------
+// Deterministic Procedural Math, Easing & Multi-Octave Noise (`cpp-3d-styles`)
+// -----------------------------------------------------------------------------
+
+function fract(x: number): number {
+  return x - Math.floor(x)
+}
+
+function hash3(x: number, y: number, z: number): number {
+  const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123
+  return fract(h)
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0 || 1e-6), 0, 1)
+  return t * t * (3 - 2 * t)
+}
+
+function remap(v: number, inMin: number, inMax: number, outMin: number, outMax: number): number {
+  const t = clamp((v - inMin) / (inMax - inMin || 1e-6), 0, 1)
+  return lerp(outMin, outMax, t)
+}
+
+function easeOutCubic(x: number): number {
+  const t = clamp(x, 0, 1)
+  return 1 - Math.pow(1 - t, 3)
+}
+
+function easeInOutCubic(x: number): number {
+  const t = clamp(x, 0, 1)
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+}
+
+function easeOutQuint(x: number): number {
+  const t = clamp(x, 0, 1)
+  return 1 - Math.pow(1 - t, 5)
+}
+
+function easeInOutQuint(x: number): number {
+  const t = clamp(x, 0, 1)
+  return t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2
+}
+
+function easeOutBack(x: number): number {
+  const t = clamp(x, 0, 1)
+  const c1 = 1.70158
+  const c3 = c1 + 1
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2)
+}
+
+function spring(x: number, damping = 6, freq = 10): number {
+  const t = clamp(x, 0, 1)
+  return 1 - Math.exp(-damping * t) * Math.cos(freq * t)
+}
+
+function noise3D(x: number, y: number, z: number): number {
+  const ix = Math.floor(x)
+  const iy = Math.floor(y)
+  const iz = Math.floor(z)
+  const fx = x - ix
+  const fy = y - iy
+  const fz = z - iz
+  const ux = fx * fx * (3 - 2 * fx)
+  const uy = fy * fy * (3 - 2 * fy)
+  const uz = fz * fz * (3 - 2 * fz)
+
+  const n000 = hash3(ix, iy, iz)
+  const n100 = hash3(ix + 1, iy, iz)
+  const n010 = hash3(ix, iy + 1, iz)
+  const n110 = hash3(ix + 1, iy + 1, iz)
+  const n001 = hash3(ix, iy, iz + 1)
+  const n101 = hash3(ix + 1, iy, iz + 1)
+  const n011 = hash3(ix, iy + 1, iz + 1)
+  const n111 = hash3(ix + 1, iy + 1, iz + 1)
+
+  const nx00 = lerp(n000, n100, ux)
+  const nx10 = lerp(n010, n110, ux)
+  const nx01 = lerp(n001, n101, ux)
+  const nx11 = lerp(n011, n111, ux)
+  const nxy0 = lerp(nx00, nx10, uy)
+  const nxy1 = lerp(nx01, nx11, uy)
+  return lerp(nxy0, nxy1, uz) * 2 - 1
+}
+
+function noise2D(x: number, y: number): number {
+  return noise3D(x, y, 0)
+}
+
+function fbm3D(x: number, y: number, z: number, octaves = 4): number {
+  let value = 0
+  let amp = 0.5
+  let freq = 1
+  for (let i = 0; i < octaves; i++) {
+    value += amp * noise3D(x * freq, y * freq, z * freq)
+    freq *= 2.02
+    amp *= 0.5
+  }
+  return value
+}
+
+const MATH_HELPERS = {
+  clamp,
+  lerp,
+  smoothstep,
+  remap,
+  easeOutCubic,
+  easeInOutCubic,
+  easeOutQuint,
+  easeInOutQuint,
+  easeOutBack,
+  spring,
+  noise2D,
+  noise3D,
+  fbm3D,
+}
+
+// -----------------------------------------------------------------------------
+// Active Scene Runtime State
+// -----------------------------------------------------------------------------
+
+interface CompiledSceneModule {
+  params: MotionParamControl[]
+  setup?: (api: Record<string, unknown>) => unknown
+  renderAt: (t: number, api: Record<string, unknown>) => void
+}
+
+let stageCanvas = document.getElementById("stage-canvas") as HTMLCanvasElement
+let activeDimension: MotionDimension = "2d"
+let canvasWidth = 1920
+let canvasHeight = 1080
+let fps = 30
+let durationSec = 6
+let seamlessLoop = true
+let transparentBg = false
+let paramValues: MotionParamValues = {}
+
+let ctx2d: CanvasRenderingContext2D | null = null
+let glRenderer: THREE.WebGLRenderer | null = null
+let glScene: THREE.Scene | null = null
+let glCamera: THREE.PerspectiveCamera | null = null
+let userState: unknown = undefined
+
+let refImageEl: HTMLImageElement | null = null
+let refTexture: THREE.Texture | null = null
+
+let activeModule: CompiledSceneModule | null = null
+let isPlaying = true
+let currentTimeSec = 0
+let lastPerfNow = 0
+let rafHandle = 0
+let lastReportedTickMs = 0
+let activeBlobUrl: string | null = null
+
+function recreateCanvasElement(): HTMLCanvasElement {
+  const wrap = document.getElementById("stage-wrap")!
+  const fresh = document.createElement("canvas")
+  fresh.id = "stage-canvas"
+  fresh.width = canvasWidth
+  fresh.height = canvasHeight
+  wrap.replaceChildren(fresh)
+  stageCanvas = fresh
+  return fresh
+}
+
+function disposeThreeResources() {
+  if (refTexture) {
+    refTexture.dispose()
+    refTexture = null
+  }
+  if (glScene) {
+    glScene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh
+      if (mesh.geometry) mesh.geometry.dispose()
+      if (mesh.material) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+        for (const m of mats) m.dispose()
+      }
+    })
+  }
+  if (glRenderer) {
+    glRenderer.dispose()
+    glRenderer = null
+  }
+  glScene = null
+  glCamera = null
+}
+
+async function loadReferenceImage(dataUrl: string | null): Promise<void> {
+  refImageEl = null
+  if (refTexture) {
+    refTexture.dispose()
+    refTexture = null
+  }
+  if (!dataUrl) return
+
+  await new Promise<void>((resolve) => {
+    const img = new Image()
+    img.onload = () => {
+      refImageEl = img
+      const tex = new THREE.Texture(img)
+      tex.colorSpace = THREE.SRGBColorSpace
+      tex.needsUpdate = true
+      refTexture = tex
+      resolve()
+    }
+    img.onerror = () => resolve()
+    img.src = dataUrl
+  })
+}
+
+function normalizeSourceToEsm(rawCode: string): string {
+  const trimmed = rawCode.trim()
+  // Strip markdown ```js / ```ts code fences if user pasted raw LLM markdown
+  const unfenced = trimmed
+    .replace(/^```(?:javascript|js|typescript|ts)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+
+  // Inject `THREE` preamble so top-level code inside Blob module has direct access to `THREE`
+  const header = `const THREE = globalThis.THREE;\n`
+  if (/\bexport\s+/.test(unfenced)) {
+    return header + unfenced
+  }
+  return (
+    header +
+    unfenced +
+    `\nexport const params = typeof __params !== "undefined" ? __params : (typeof SCENE_PARAMS !== "undefined" ? SCENE_PARAMS : undefined);` +
+    `\nexport const __autoSetup = typeof setup === "function" ? setup : undefined;` +
+    `\nexport const __autoRenderAt = typeof renderAt === "function" ? renderAt : undefined;\n`
+  )
+}
+
+function sanitizeDiscoveredParams(raw: unknown): MotionParamControl[] {
+  if (!Array.isArray(raw)) return []
+  const out: MotionParamControl[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue
+    const rec = item as Record<string, unknown>
+    const key = typeof rec.key === "string" ? rec.key.trim() : ""
+    const label = typeof rec.label === "string" ? rec.label.trim() : key
+    const type = rec.type
+    if (!key) continue
+    if (type === "number") {
+      const def = typeof rec.default === "number" ? rec.default : 0
+      const min = typeof rec.min === "number" ? rec.min : 0
+      const max = typeof rec.max === "number" ? rec.max : 100
+      const step = typeof rec.step === "number" ? rec.step : undefined
+      out.push({ key, label, type: "number", default: def, min, max, step })
+    } else if (type === "color") {
+      const def = typeof rec.default === "string" ? rec.default : "#FE9300"
+      out.push({ key, label, type: "color", default: def })
+    } else if (type === "text") {
+      const def = typeof rec.default === "string" ? rec.default : ""
+      out.push({ key, label, type: "text", default: def })
+    } else if (type === "boolean") {
+      const def = typeof rec.default === "boolean" ? rec.default : false
+      out.push({ key, label, type: "boolean", default: def })
+    }
+  }
+  return out
+}
+
+function buildApiObject(t: number): Record<string, unknown> {
+  const safeDur = Math.max(0.1, durationSec)
+  const clampedT = seamlessLoop
+    ? ((t % safeDur) + safeDur) % safeDur
+    : clamp(t, 0, safeDur)
+  const progress = clampedT / safeDur
+
+  return {
+    t: clampedT,
+    progress,
+    tau: Math.PI * 2,
+    width: canvasWidth,
+    height: canvasHeight,
+    aspect: canvasWidth / Math.max(1, canvasHeight),
+    fps,
+    duration: safeDur,
+    seamlessLoop,
+    transparentBg,
+    params: paramValues,
+    math: MATH_HELPERS,
+    ctx: ctx2d,
+    canvas: stageCanvas,
+    THREE,
+    renderer: glRenderer,
+    scene: glScene,
+    camera: glCamera,
+    state: userState,
+    refImage: refImageEl,
+    refTexture,
+  }
+}
+
+function renderSingleFrame(timeSec: number): boolean {
+  if (!activeModule) return false
+  try {
+    const api = buildApiObject(timeSec)
+    if (activeDimension === "2d" && ctx2d) {
+      ctx2d.save()
+      ctx2d.setTransform(1, 0, 0, 1, 0, 0)
+      ctx2d.clearRect(0, 0, canvasWidth, canvasHeight)
+      activeModule.renderAt(api.t as number, api)
+      ctx2d.restore()
+    } else if (activeDimension === "3d" && glRenderer && glScene && glCamera) {
+      if (transparentBg) {
+        glScene.background = null
+        glRenderer.setClearColor(0x000000, 0)
+      }
+      activeModule.renderAt(api.t as number, api)
+      glRenderer.render(glScene, glCamera)
+    }
+    return true
+  } catch (err) {
+    isPlaying = false
+    const message = err instanceof Error ? err.message : String(err)
+    postToParent({ type: "MOTION_RUNTIME_ERROR", error: message })
+    return false
+  }
+}
+
+async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: "MOTION_LOAD_SCENE" }>) {
+  isPlaying = false
+  disposeThreeResources()
+  ctx2d = null
+  userState = undefined
+  activeModule = null
+
+  activeDimension = msg.dimension
+  canvasWidth = Math.max(64, Math.round(msg.width))
+  canvasHeight = Math.max(64, Math.round(msg.height))
+  fps = Math.max(1, msg.fps)
+  durationSec = Math.max(0.5, msg.durationSec)
+  seamlessLoop = msg.seamlessLoop
+  transparentBg = msg.transparentBg
+
+  recreateCanvasElement()
+  await loadReferenceImage(msg.referenceImageDataUrl)
+
+  if (activeDimension === "2d") {
+    ctx2d = stageCanvas.getContext("2d", { alpha: true, willReadFrequently: false })
+    if (!ctx2d) {
+      postToParent({
+        type: "MOTION_SCENE_LOADED",
+        requestId: msg.requestId,
+        ok: false,
+        error: "Unable to initialize 2D Canvas context.",
+        discoveredParams: [],
+      })
+      return
+    }
+  } else {
+    try {
+      glRenderer = new THREE.WebGLRenderer({
+        canvas: stageCanvas,
+        alpha: true,
+        antialias: true,
+        preserveDrawingBuffer: true,
+        powerPreference: "high-performance",
+      })
+      glRenderer.setSize(canvasWidth, canvasHeight, false)
+      glRenderer.setPixelRatio(1)
+      glRenderer.shadowMap.enabled = true
+      glRenderer.shadowMap.type = THREE.PCFSoftShadowMap
+      glRenderer.toneMapping = THREE.ACESFilmicToneMapping
+      glRenderer.toneMappingExposure = 1.08
+      glRenderer.outputColorSpace = THREE.SRGBColorSpace
+
+      glScene = new THREE.Scene()
+      glCamera = new THREE.PerspectiveCamera(45, canvasWidth / canvasHeight, 0.1, 200)
+      glCamera.position.set(0, 2.2, 6.5)
+      glCamera.lookAt(0, 0, 0)
+    } catch (err) {
+      postToParent({
+        type: "MOTION_SCENE_LOADED",
+        requestId: msg.requestId,
+        ok: false,
+        error: err instanceof Error ? err.message : "WebGL2 initialization failed.",
+        discoveredParams: [],
+      })
+      return
+    }
+  }
+
+  if (activeBlobUrl) {
+    URL.revokeObjectURL(activeBlobUrl)
+    activeBlobUrl = null
+  }
+
+  try {
+    const esmSource = normalizeSourceToEsm(msg.code)
+    const blob = new Blob([esmSource], { type: "text/javascript" })
+    activeBlobUrl = URL.createObjectURL(blob)
+    const mod = await import(/* @vite-ignore */ activeBlobUrl)
+
+    const discoveredParams = sanitizeDiscoveredParams(mod.params)
+    const mergedParams: MotionParamValues = {}
+    for (const p of discoveredParams) {
+      mergedParams[p.key] = p.default
+    }
+    for (const [k, v] of Object.entries(msg.params || {})) {
+      if (v !== undefined) mergedParams[k] = v
+    }
+    paramValues = mergedParams
+
+    const setupFn =
+      typeof mod.setup === "function"
+        ? mod.setup
+        : typeof mod.__autoSetup === "function"
+        ? mod.__autoSetup
+        : undefined
+    const renderFn =
+      typeof mod.renderAt === "function"
+        ? mod.renderAt
+        : typeof mod.__autoRenderAt === "function"
+        ? mod.__autoRenderAt
+        : typeof mod.default === "function"
+        ? mod.default
+        : null
+
+    if (!renderFn) {
+      throw new Error(
+        "Scene code must define `export function renderAt(t, api) { ... }` (or `function renderAt(t, api)`)."
+      )
+    }
+
+    activeModule = {
+      params: discoveredParams,
+      setup: setupFn,
+      renderAt: renderFn,
+    }
+
+    if (activeModule.setup) {
+      const setupApi = buildApiObject(0)
+      const returnedState = activeModule.setup(setupApi)
+      if (returnedState !== undefined) {
+        userState = returnedState
+      }
+    }
+
+    currentTimeSec = 0
+    const okFirstFrame = renderSingleFrame(0)
+    if (!okFirstFrame) return
+
+    isPlaying = true
+    lastPerfNow = performance.now()
+
+    postToParent({
+      type: "MOTION_SCENE_LOADED",
+      requestId: msg.requestId,
+      ok: true,
+      discoveredParams,
+    })
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    postToParent({
+      type: "MOTION_SCENE_LOADED",
+      requestId: msg.requestId,
+      ok: false,
+      error: message,
+      discoveredParams: [],
+    })
+  }
+}
+
+// -----------------------------------------------------------------------------
+// `motlab check` Equivalent — Automated Frame Motion & Seamless Loop Inspector
+// -----------------------------------------------------------------------------
+
+function runMotionHealthCheck(sampleCount = 16): MotionCheckReport {
+  const findings: MotionCheckFinding[] = []
+  if (!activeModule) {
+    return {
+      ok: false,
+      sampledFrames: 0,
+      movingRatio: 0,
+      loopDeltaPercent: null,
+      findings: [{ level: "error", message: "No active compiled scene to inspect." }],
+    }
+  }
+
+  const probeW = 48
+  const probeH = 27
+  const probeCanvas = document.createElement("canvas")
+  probeCanvas.width = probeW
+  probeCanvas.height = probeH
+  const probeCtx = probeCanvas.getContext("2d", { willReadFrequently: true })!
+
+  const wasPlaying = isPlaying
+  const savedTime = currentTimeSec
+  isPlaying = false
+
+  const frames: Uint8ClampedArray[] = []
+  const n = Math.max(6, Math.min(32, sampleCount))
+  const frameStep = durationSec / n
+  let nonEmptyFrames = 0
+
+  for (let i = 0; i < n; i++) {
+    const t = i * frameStep
+    if (!renderSingleFrame(t)) {
+      return {
+        ok: false,
+        sampledFrames: i,
+        movingRatio: 0,
+        loopDeltaPercent: null,
+        findings: [{ level: "error", message: `Runtime error at t = ${t.toFixed(2)}s.` }],
+      }
+    }
+    probeCtx.clearRect(0, 0, probeW, probeH)
+    probeCtx.drawImage(stageCanvas, 0, 0, probeW, probeH)
+    const data = new Uint8ClampedArray(probeCtx.getImageData(0, 0, probeW, probeH).data)
+    frames.push(data)
+
+    let visiblePixels = 0
+    for (let p = 3; p < data.length; p += 4) {
+      if (data[p] > 8) visiblePixels++
+    }
+    if (visiblePixels > 8) nonEmptyFrames++
+  }
+
+  // Also sample final frame (`duration - 1/fps`) for seamless loop delta check
+  let loopDeltaPercent: number | null = null
+  if (seamlessLoop && frames.length > 0) {
+    const endT = Math.max(0, durationSec - 1 / Math.max(1, fps))
+    if (renderSingleFrame(endT)) {
+      probeCtx.clearRect(0, 0, probeW, probeH)
+      probeCtx.drawImage(stageCanvas, 0, 0, probeW, probeH)
+      const endData = probeCtx.getImageData(0, 0, probeW, probeH).data
+      const startData = frames[0]
+      let diffSum = 0
+      for (let p = 0; p < startData.length; p++) {
+        diffSum += Math.abs(startData[p] - endData[p])
+      }
+      loopDeltaPercent = Number(((diffSum / (startData.length * 255)) * 100).toFixed(2))
+    }
+  }
+
+  let movingPairs = 0
+  for (let i = 1; i < frames.length; i++) {
+    const prev = frames[i - 1]
+    const curr = frames[i]
+    let diff = 0
+    for (let p = 0; p < curr.length; p++) {
+      diff += Math.abs(curr[p] - prev[p])
+    }
+    const avgChannelDiff = diff / curr.length
+    if (avgChannelDiff > 0.35) movingPairs++
+  }
+
+  const movingRatio = frames.length > 1 ? movingPairs / (frames.length - 1) : 0
+
+  if (nonEmptyFrames === 0) {
+    findings.push({
+      level: "error",
+      message: "Canvas appears completely blank across all sampled timestamps.",
+    })
+  } else {
+    findings.push({
+      level: "pass",
+      message: `Rendered ${n} deterministic timestamps (${canvasWidth}×${canvasHeight}) with zero errors.`,
+    })
+  }
+
+  if (movingRatio < 0.25) {
+    findings.push({
+      level: "warn",
+      message: `Low motion activity (${Math.round(movingRatio * 100)}% active intervals) — scene may contain static holds.`,
+    })
+  } else {
+    findings.push({
+      level: "pass",
+      message: `Smooth continuous motion verified (${Math.round(movingRatio * 100)}% active intervals).`,
+    })
+  }
+
+  if (loopDeltaPercent !== null) {
+    if (loopDeltaPercent <= 4.5) {
+      findings.push({
+        level: "pass",
+        message: `Seamless loop boundary verified (start/end delta ${loopDeltaPercent}%).`,
+      })
+    } else {
+      findings.push({
+        level: "warn",
+        message: `Loop jump detected at seam (start/end delta ${loopDeltaPercent}%). Use \`api.progress * api.tau\` for periodic loops.`,
+      })
+    }
+  }
+
+  // Restore user playback state
+  currentTimeSec = savedTime
+  renderSingleFrame(currentTimeSec)
+  isPlaying = wasPlaying
+  lastPerfNow = performance.now()
+
+  return {
+    ok: nonEmptyFrames > 0,
+    sampledFrames: n,
+    movingRatio,
+    loopDeltaPercent,
+    findings,
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Animation Loop & PostMessage Listener
+// -----------------------------------------------------------------------------
+
+function tick(now: number) {
+  rafHandle = requestAnimationFrame(tick)
+  if (!isPlaying || !activeModule) return
+
+  const dt = Math.min(0.1, Math.max(0, (now - lastPerfNow) / 1000))
+  lastPerfNow = now
+  currentTimeSec += dt
+
+  if (currentTimeSec >= durationSec) {
+    if (seamlessLoop) {
+      currentTimeSec = currentTimeSec % durationSec
+    } else {
+      currentTimeSec = durationSec
+      isPlaying = false
+    }
+  }
+
+  renderSingleFrame(currentTimeSec)
+
+  if (now - lastReportedTickMs >= 50 || !isPlaying) {
+    lastReportedTickMs = now
+    postToParent({
+      type: "MOTION_TIME_TICK",
+      timeSec: currentTimeSec,
+      frameIndex: Math.floor(currentTimeSec * fps),
+    })
+  }
+}
+
+window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>) => {
+  const msg = event.data
+  if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return
+
+  switch (msg.type) {
+    case "MOTION_LOAD_SCENE":
+      void compileAndInitScene(msg)
+      break
+
+    case "MOTION_UPDATE_PARAMS":
+      paramValues = { ...paramValues, ...msg.params }
+      transparentBg = msg.transparentBg
+      durationSec = Math.max(0.5, msg.durationSec)
+      fps = Math.max(1, msg.fps)
+      seamlessLoop = msg.seamlessLoop
+      if (!isPlaying) {
+        renderSingleFrame(currentTimeSec)
+      }
+      break
+
+    case "MOTION_SEEK":
+      isPlaying = msg.playing
+      currentTimeSec = clamp(msg.timeSec, 0, durationSec)
+      lastPerfNow = performance.now()
+      renderSingleFrame(currentTimeSec)
+      postToParent({
+        type: "MOTION_TIME_TICK",
+        timeSec: currentTimeSec,
+        frameIndex: Math.floor(currentTimeSec * fps),
+      })
+      break
+
+    case "MOTION_PLAY_STATE":
+      if (typeof msg.timeSec === "number") {
+        currentTimeSec = clamp(msg.timeSec, 0, durationSec)
+      } else if (msg.playing && !seamlessLoop && currentTimeSec >= durationSec) {
+        currentTimeSec = 0
+      }
+      isPlaying = msg.playing
+      lastPerfNow = performance.now()
+      if (!isPlaying) {
+        renderSingleFrame(currentTimeSec)
+      }
+      break
+
+    case "MOTION_RUN_CHECK": {
+      const report = runMotionHealthCheck(msg.samples ?? 16)
+      postToParent({
+        type: "MOTION_CHECK_RESULT",
+        requestId: msg.requestId,
+        report,
+      })
+      break
+    }
+
+    case "MOTION_CAPTURE_FRAME": {
+      isPlaying = false
+      const ok = renderSingleFrame(msg.timeSec)
+      if (!ok) {
+        postToParent({
+          type: "MOTION_FRAME_CAPTURED",
+          requestId: msg.requestId,
+          frameIndex: msg.frameIndex,
+          ok: false,
+          error: "Frame render failed.",
+        })
+        break
+      }
+      try {
+        const mime = msg.mimeType ?? "image/png"
+        const dataUrl = stageCanvas.toDataURL(mime)
+        postToParent({
+          type: "MOTION_FRAME_CAPTURED",
+          requestId: msg.requestId,
+          frameIndex: msg.frameIndex,
+          ok: true,
+          dataUrl,
+        })
+      } catch (err) {
+        postToParent({
+          type: "MOTION_FRAME_CAPTURED",
+          requestId: msg.requestId,
+          frameIndex: msg.frameIndex,
+          ok: false,
+          error: err instanceof Error ? err.message : "Canvas capture error.",
+        })
+      }
+      break
+    }
+  }
+})
+
+rafHandle = requestAnimationFrame(tick)
+void rafHandle
+postToParent({ type: "MOTION_SANDBOX_READY" })

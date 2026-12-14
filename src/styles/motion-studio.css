@@ -1,0 +1,701 @@
+/* =============================================================================
+   StockStudio Pro — Motion Studio Styles (Phase 1: 2D/3D Sandbox & Timeline)
+   Aligned with DESIGN.md: #111316 / #1E2024 surfaces, #FE9300 Brand Orange
+   paired strictly with #111316 dark ink on solid fills, full-frame zero void.
+   ============================================================================= */
+
+.ms-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ms-gallery-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--ss-bg-card);
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius-card);
+  padding: 12px 16px;
+}
+
+.ms-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ms-pill {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--ss-radius-pill);
+  border: 1px solid var(--ss-border);
+  background: var(--ss-bg-input);
+  color: var(--ss-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all var(--ss-transition);
+}
+
+.ms-pill:hover {
+  border-color: var(--ss-border-hover);
+  color: var(--ss-text-primary);
+}
+
+.ms-pill.is-active {
+  background: var(--ss-orange);
+  border-color: var(--ss-orange);
+  color: #111316;
+  font-weight: 700;
+}
+
+.ms-gallery-hint {
+  font-size: 12px;
+  color: var(--ss-text-muted);
+}
+
+/* Character Cards Grid */
+.ms-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 18px;
+  width: 100%;
+}
+
+.ms-char-card {
+  background: var(--ss-bg-card);
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius-card);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: border-color var(--ss-transition), transform var(--ss-transition);
+}
+
+.ms-char-card:hover {
+  border-color: var(--ss-orange-border);
+  transform: translateY(-2px);
+}
+
+.ms-char-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ms-dim-badge {
+  padding: 3px 9px;
+  border-radius: var(--ss-radius-pill);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--ss-orange-soft);
+  border: 1px solid var(--ss-orange-border);
+  color: var(--ss-orange);
+}
+
+.ms-dim-badge.is-3d {
+  background: rgba(56, 189, 248, 0.13);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
+}
+
+.ms-export-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ss-text-muted);
+  background: var(--ss-bg-input);
+  border: 1px solid var(--ss-border);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.ms-char-card h3 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: var(--ss-text-primary);
+}
+
+.ms-char-card p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ss-text-secondary);
+  flex: 1;
+}
+
+.ms-palette-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-palette-dot {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.ms-palette-label {
+  font-size: 11px;
+  color: var(--ss-text-muted);
+  margin-left: 4px;
+}
+
+.ms-open-btn {
+  height: 38px;
+  width: 100%;
+  border-radius: var(--ss-radius-control);
+  background: var(--ss-bg-elevated);
+  border: 1px solid var(--ss-border);
+  color: var(--ss-text-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all var(--ss-transition);
+}
+
+.ms-char-card:hover .ms-open-btn {
+  background: var(--ss-orange);
+  border-color: var(--ss-orange);
+  color: #111316;
+}
+
+/* Studio Workspace Top Bar */
+.ms-studio-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--ss-bg-card);
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius-card);
+  padding: 10px 14px;
+}
+
+.ms-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ms-select {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--ss-radius-control);
+  background: var(--ss-bg-input);
+  border: 1px solid var(--ss-border);
+  color: var(--ss-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+
+.ms-select:focus {
+  border-color: var(--ss-orange);
+}
+
+.ms-toggle-chip {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: var(--ss-radius-control);
+  background: var(--ss-bg-input);
+  border: 1px solid var(--ss-border);
+  color: var(--ss-text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all var(--ss-transition);
+}
+
+.ms-toggle-chip.is-on {
+  background: var(--ss-orange-soft);
+  border-color: var(--ss-orange-border);
+  color: var(--ss-orange);
+}
+
+.ms-check-btn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--ss-radius-control);
+  background: var(--ss-bg-elevated);
+  border: 1px solid var(--ss-border);
+  color: var(--ss-text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-check-btn:hover {
+  border-color: var(--ss-orange-border);
+  color: var(--ss-orange);
+}
+
+/* Full-Frame Split Workspace (Stage Left + Inspector Right) */
+.ms-workspace-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(350px, 29vw, 440px);
+  gap: 16px;
+  align-items: start;
+  width: 100%;
+}
+
+@media (max-width: 1120px) {
+  .ms-workspace-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ms-stage-card {
+  background: var(--ss-bg-card);
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.ms-viewport-shell {
+  position: relative;
+  width: 100%;
+  height: clamp(340px, 54vh, 560px);
+  background: #0b0d10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  overflow: hidden;
+}
+
+.ms-viewport-shell.is-checker {
+  background-color: #15181e;
+  background-image:
+    linear-gradient(45deg, #20242d 25%, transparent 25%),
+    linear-gradient(-45deg, #20242d 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #20242d 75%),
+    linear-gradient(-45deg, transparent 75%, #20242d 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+.ms-sandbox-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: transparent;
+}
+
+.ms-hud-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: rgba(15, 17, 21, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--ss-text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.ms-error-overlay {
+  position: absolute;
+  inset: auto 14px 14px 14px;
+  background: rgba(127, 29, 29, 0.94);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  border-radius: 10px;
+  padding: 11px 14px;
+  color: #fecaca;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+/* Transport & Frame Timeline */
+.ms-timeline-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 16px;
+  background: var(--ss-bg-input);
+  border-top: 1px solid var(--ss-border);
+}
+
+.ms-transport-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ms-transport-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms-tbtn {
+  height: 32px;
+  min-width: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--ss-bg-elevated);
+  border: 1px solid var(--ss-border);
+  color: var(--ss-text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.ms-tbtn:hover {
+  border-color: var(--ss-border-hover);
+}
+
+.ms-tbtn.is-play {
+  background: var(--ss-orange);
+  border-color: var(--ss-orange);
+  color: #111316;
+  padding: 0 14px;
+}
+
+.ms-time-readout {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  color: var(--ss-text-secondary);
+}
+
+.ms-scrubber {
+  width: 100%;
+  accent-color: #fe9300;
+  cursor: pointer;
+}
+
+/* Motion Check Diagnostics Strip */
+.ms-check-report {
+  margin: 0 16px 14px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--ss-bg-card);
+  border: 1px solid var(--ss-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.ms-check-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  color: var(--ss-text-primary);
+}
+
+.ms-finding {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  line-height: 1.4;
+}
+
+.ms-finding.is-pass {
+  color: #86efac;
+}
+
+.ms-finding.is-warn {
+  color: #fcd34d;
+}
+
+.ms-finding.is-error {
+  color: #fca5a5;
+}
+
+/* Right Inspector Dock */
+.ms-inspector-card {
+  background: var(--ss-bg-card);
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius-card);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ms-inspector-tabs {
+  display: flex;
+  background: var(--ss-bg-input);
+  border: 1px solid var(--ss-border);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.ms-itab {
+  flex: 1;
+  height: 32px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ss-text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  transition: all var(--ss-transition);
+}
+
+.ms-itab:hover:not(.is-active) {
+  color: var(--ss-text-primary);
+}
+
+.ms-itab.is-active {
+  background: var(--ss-orange-soft);
+  color: var(--ss-orange);
+}
+
+.ms-control-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ms-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ms-field-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ss-text-primary);
+}
+
+.ms-field-val {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  color: var(--ss-text-muted);
+}
+
+.ms-field input[type="text"] {
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--ss-border);
+  background: var(--ss-bg-input);
+  color: var(--ss-text-primary);
+  padding: 0 10px;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.ms-field input[type="text"]:focus {
+  border-color: var(--ss-orange);
+}
+
+.ms-color-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ms-color-row input[type="color"] {
+  width: 36px;
+  height: 32px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--ss-border);
+  background: var(--ss-bg-input);
+  cursor: pointer;
+}
+
+.ms-recipe-box {
+  background: var(--ss-bg-input);
+  border: 1px solid var(--ss-border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--ss-text-secondary);
+}
+
+.ms-recipe-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ss-orange);
+}
+
+.ms-code-editor {
+  width: 100%;
+  min-height: 330px;
+  resize: vertical;
+  border-radius: 10px;
+  border: 1px solid var(--ss-border);
+  background: #0d1015;
+  color: #e2e8f0;
+  padding: 12px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  outline: none;
+}
+
+.ms-code-editor:focus {
+  border-color: var(--ss-orange);
+}
+
+.ms-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ms-btn-orange {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--ss-orange);
+  color: #111316;
+  font-size: 12.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+}
+
+.ms-btn-orange:hover {
+  opacity: 0.92;
+}
+
+.ms-btn-ghost {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--ss-bg-elevated);
+  border: 1px solid var(--ss-border);
+  color: var(--ss-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ms-btn-ghost:hover {
+  border-color: var(--ss-border-hover);
+}
+
+.ms-ref-box {
+  background: var(--ss-bg-input);
+  border: 1px dashed var(--ss-border);
+  border-radius: 10px;
+  padding: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.ms-ref-thumb {
+  width: 42px;
+  height: 42px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid var(--ss-border);
+}
+
+.ms-ref-info {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.ms-ref-text {
+  min-width: 0;
+}
+
+.ms-ref-text strong {
+  display: block;
+  color: var(--ss-text-primary);
+  font-size: 12px;
+}
+
+.ms-ref-text span {
+  color: var(--ss-text-muted);
+  font-size: 11px;
+}
+
+.ms-ref-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.ms-hidden-input {
+  display: none;
+}
+
+.ms-empty-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ss-text-muted);
+}
+
+.ms-export-summary {
+  background: var(--ss-bg-input);
+  border: 1px solid var(--ss-border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.ms-export-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ss-text-secondary);
+}
+
+.ms-export-row strong {
+  color: var(--ss-text-primary);
+}

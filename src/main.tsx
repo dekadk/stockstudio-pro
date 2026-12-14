@@ -14,6 +14,7 @@ import "./styles/updater.css"
 import "./styles/design-system.css"
 import "./styles/market-insight.css"
 import "./styles/metadata.css"
+import "./styles/motion-studio.css"
 
 const popoverMode =
   typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("popover") : null
