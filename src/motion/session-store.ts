@@ -6,6 +6,7 @@
 // (ChatGPT / Claude / Gemini Web Co-Pilot Bridge) or other sidebar tools.
 // =============================================================================
 
+import type { MotionHubCardId } from "./hub-cards"
 import type {
   MotionAnnotationNote,
   MotionCharacterPreset,
@@ -16,8 +17,11 @@ import type {
 } from "./types"
 
 export type MotionAiMode = "api_key" | "web_account"
+export type ThreeDSubView = "atlas" | "templates"
 
 export interface PersistedMotionSession {
+  activeHubCard: MotionHubCardId | null
+  threeDSubView: ThreeDSubView
   activePreset: MotionCharacterPreset | null
   dimension: MotionDimension
   config: MotionProjectConfig
@@ -37,6 +41,8 @@ export interface PersistedMotionSession {
 }
 
 let sessionSnapshot: PersistedMotionSession = {
+  activeHubCard: null,
+  threeDSubView: "atlas",
   activePreset: null,
   dimension: "2d",
   config: {

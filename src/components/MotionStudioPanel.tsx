@@ -5,11 +5,17 @@ import {
   captureRealPresetPoster,
   startDirectHoverPreview,
 } from "../motion/hover-preview-engine"
+import {
+  CPP_3D_STYLES_ATLAS_URL,
+  MOTION_STUDIO_HUB_CARDS,
+  MotionHubCardId,
+} from "../motion/hub-cards"
 import { MOTION_CHARACTER_PRESETS } from "../motion/presets"
 import {
   getMotionSession,
   MotionAiMode,
   patchMotionSession,
+  ThreeDSubView,
 } from "../motion/session-store"
 import {
   buildMotionSkillPrompt,
@@ -316,6 +322,13 @@ export default function MotionStudioPanel({
 }) {
   const initial = useMemo(() => getMotionSession(), [])
 
+  const [activeHubCard, setActiveHubCard] = useState<MotionHubCardId | null>(
+    initial.activeHubCard
+  )
+  const [threeDSubView, setThreeDSubView] = useState<ThreeDSubView>(
+    initial.threeDSubView
+  )
+  const [atlasPickInput, setAtlasPickInput] = useState<string>("")
   const [galleryFilter, setGalleryFilter] = useState<GalleryFilter>("all")
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null)
   const [miniPreviewHovered, setMiniPreviewHovered] = useState(false)
@@ -403,6 +416,8 @@ export default function MotionStudioPanel({
   // Keep session store synchronized so jumping to Web Account and back never loses work
   useEffect(() => {
     patchMotionSession({
+      activeHubCard,
+      threeDSubView,
       activePreset,
       dimension,
       config,
@@ -420,6 +435,8 @@ export default function MotionStudioPanel({
       revisionNotes,
     })
   }, [
+    activeHubCard,
+    threeDSubView,
     activePreset,
     dimension,
     config,
@@ -477,14 +494,16 @@ export default function MotionStudioPanel({
     void refreshAiProviders()
   }, [refreshAiProviders])
 
-  // Lazy-load 630 official cpp-3d-styles recipes when Recipe Library tab is opened
+  // Lazy-load 630 official cpp-3d-styles recipes when 3D Style card is opened
   useEffect(() => {
-    if (galleryFilter !== "recipes" || catalogEntries.length > 0) return
+    if ((activeHubCard !== "3d-style" && galleryFilter !== "recipes") || catalogEntries.length > 0) {
+      return
+    }
     void import("../motion/cpp3d-catalog.json").then((mod) => {
       const list = (mod.default ?? mod) as unknown as Cpp3dCatalogEntry[]
       if (Array.isArray(list)) setCatalogEntries(list)
     })
-  }, [galleryFilter, catalogEntries.length])
+  }, [activeHubCard, galleryFilter, catalogEntries.length])
 
   const catalogLooks = useMemo(() => {
     const s = new Set<string>()
@@ -1077,181 +1096,244 @@ export default function MotionStudioPanel({
   }
 
   // ---------------------------------------------------------------------------
-  // VIEW 1: CHARACTER GALLERY WITH INSTANT POSTER + HOVER LIVE MOTION PREVIEW
+  // VIEW 0: MOTION STUDIO MODULAR HUB CARDS (3D STYLE & 2D STYLE)
+  // ---------------------------------------------------------------------------
+  const handlePickFromAtlasInput = () => {
+    const raw = atlasPickInput.trim().replace(/^#/, "")
+    if (!raw) {
+      showToast("Ketik ID atau nama style dari Atlas (contoh: 01a, 07a, 158b).")
+      return
+    }
+    const lower = raw.toLowerCase()
+    const exactId =
+      catalogEntries.find((e) => e.id.toLowerCase() === lower) ??
+      catalogEntries.find((e) => `${e.id} - ${e.name}`.toLowerCase() === lower) ??
+      catalogEntries.find(
+        (e) =>
+          e.id.toLowerCase().startsWith(lower) ||
+          e.name.toLowerCase().includes(lower) ||
+          e.terms.some((t) => t.toLowerCase().includes(lower))
+      )
+    if (!exactId) {
+      showToast(`Style "${raw}" tidak ditemukan di katalog 630 cpp-3d-styles.`)
+      return
+    }
+    openCatalogRecipe(exactId)
+    showToast(`Resep #${exactId.id} (${exactId.name}) siap digunakan di 3D Studio!`)
+  }
+
+  if (!activePreset && !activeHubCard) {
+    return (
+      <div className="grid">
+        {MOTION_STUDIO_HUB_CARDS.map((card) => (
+          <article className="card uniform-feature-card" key={card.id}>
+            <div className="card-top is-end">
+              <span className="badge badge-accent">{card.badge}</span>
+            </div>
+            <div className="avatar large feature-emblem">
+              {card.iconKind === "cube-3d" ? (
+                <svg
+                  className="sidebar-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+                  <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+                  <line x1="12" y1="22.08" x2="12" y2="12" />
+                </svg>
+              ) : (
+                <svg
+                  className="sidebar-icon"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                  <polyline points="2 17 12 22 22 17" />
+                  <polyline points="2 12 12 17 22 12" />
+                </svg>
+              )}
+            </div>
+            <h2>{card.name}</h2>
+            <p className="feature-card-desc">{card.description}</p>
+            <button
+              type="button"
+              className="primary wide"
+              onClick={() => {
+                setActiveHubCard(card.id)
+                if (card.id === "2d-style") {
+                  setGalleryFilter("2d")
+                } else {
+                  setThreeDSubView("atlas")
+                }
+              }}
+            >
+              {card.cta}
+            </button>
+          </article>
+        ))}
+      </div>
+    )
+  }
+
+  // ---------------------------------------------------------------------------
+  // VIEW 1A: 3D STYLE CARD -> INTERACTIVE 630 ATLAS (GLOBE / BUBBLES / DRIFT)
+  // ---------------------------------------------------------------------------
+  if (!activePreset && activeHubCard === "3d-style") {
+    const presets3d = MOTION_CHARACTER_PRESETS.filter((p) => p.dimension === "3d")
+
+    return (
+      <div className="ms-wrap">
+        {toastMsg && <div className="mi-copy-toast">{toastMsg}</div>}
+
+        <div className="ms-gallery-bar">
+          <div className="ms-filter-pills">
+            <button
+              type="button"
+              className="ms-check-btn"
+              onClick={() => setActiveHubCard(null)}
+            >
+              ‹ Motion Studio
+            </button>
+            <button
+              type="button"
+              className={`ms-pill ${threeDSubView === "atlas" ? "is-active" : ""}`}
+              onClick={() => setThreeDSubView("atlas")}
+            >
+              🌐 Interactive 3D Atlas (630 Styles)
+            </button>
+            <button
+              type="button"
+              className={`ms-pill ${threeDSubView === "templates" ? "is-active" : ""}`}
+              onClick={() => setThreeDSubView("templates")}
+            >
+              🧊 3D Starter Templates ({presets3d.length})
+            </button>
+          </div>
+
+          <div className="ms-atlas-picker-row">
+            <input
+              type="text"
+              list="cpp3d-atlas-datalist"
+              className="ms-atlas-id-input"
+              value={atlasPickInput}
+              onChange={(e) => setAtlasPickInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handlePickFromAtlasInput()
+              }}
+              placeholder="Pilih/ketik style dari Atlas (contoh: 01a, 07a, claymation)…"
+            />
+            <datalist id="cpp3d-atlas-datalist">
+              {catalogEntries.map((item) => (
+                <option key={item.id} value={`${item.id} - ${item.name}`}>
+                  {item.look} · {item.terms.slice(0, 3).join(", ")}
+                </option>
+              ))}
+            </datalist>
+            <button
+              type="button"
+              className="ms-btn-orange"
+              onClick={handlePickFromAtlasInput}
+            >
+              ✨ Gunakan Style Ini →
+            </button>
+          </div>
+        </div>
+
+        {threeDSubView === "atlas" ? (
+          <div className="ms-atlas-stage">
+            <iframe
+              className="ms-atlas-iframe"
+              src={CPP_3D_STYLES_ATLAS_URL}
+              title="C++ 3D Styles Interactive Atlas (630 Styles)"
+              allow="fullscreen"
+            />
+          </div>
+        ) : (
+          <div className="ms-card-grid">
+            {presets3d.map((preset) => (
+              <article
+                className="ms-char-card"
+                key={preset.id}
+                onMouseEnter={() => setHoveredCardId(preset.id)}
+                onMouseLeave={() =>
+                  setHoveredCardId((curr) => (curr === preset.id ? null : curr))
+                }
+              >
+                <StylePreviewThumbnail
+                  preset={preset}
+                  isHovered={hoveredCardId === preset.id}
+                />
+                <div className="ms-char-top">
+                  <span className="ms-dim-badge is-3d">{preset.badge}</span>
+                  <span className="ms-export-tag">
+                    {exportFormatLabel(preset.recommendedExport)}
+                  </span>
+                </div>
+                <h3>{preset.name}</h3>
+                <p>{preset.description}</p>
+                {preset.recipe3d && (
+                  <div className="ms-palette-strip">
+                    {preset.recipe3d.palette.map((hex) => (
+                      <span
+                        key={hex}
+                        className="ms-palette-dot"
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                    <span className="ms-palette-label">
+                      {preset.recipe3d.collection} · {preset.recipe3d.mood}
+                    </span>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="ms-open-btn"
+                  onClick={() => openCharacter(preset)}
+                >
+                  Open 3D Template <span>→</span>
+                </button>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // ---------------------------------------------------------------------------
+  // VIEW 1B: 2D STYLE CARD -> 2D / FLAT MOTION TEMPLATES GALLERY
   // ---------------------------------------------------------------------------
   if (!activePreset) {
-    const count2d = MOTION_CHARACTER_PRESETS.filter((p) => p.dimension === "2d").length
-    const count3d = MOTION_CHARACTER_PRESETS.filter((p) => p.dimension === "3d").length
+    const presets2d = MOTION_CHARACTER_PRESETS.filter((p) => p.dimension === "2d")
 
     return (
       <div className="ms-wrap">
         <div className="ms-gallery-bar">
-          <div className="ms-filter-pills" role="tablist" aria-label="Motion character categories">
+          <div className="ms-filter-pills">
             <button
               type="button"
-              className={`ms-pill ${galleryFilter === "all" ? "is-active" : ""}`}
-              onClick={() => setGalleryFilter("all")}
+              className="ms-check-btn"
+              onClick={() => setActiveHubCard(null)}
             >
-              All Styles ({MOTION_CHARACTER_PRESETS.length})
+              ‹ Motion Studio
             </button>
-            <button
-              type="button"
-              className={`ms-pill ${galleryFilter === "2d" ? "is-active" : ""}`}
-              onClick={() => setGalleryFilter("2d")}
-            >
-              2D / Flat Motion ({count2d})
-            </button>
-            <button
-              type="button"
-              className={`ms-pill ${galleryFilter === "3d" ? "is-active" : ""}`}
-              onClick={() => setGalleryFilter("3d")}
-            >
-              3D Ready ({count3d})
-            </button>
-            <button
-              type="button"
-              className={`ms-pill ${galleryFilter === "recipes" ? "is-active" : ""}`}
-              onClick={() => {
-                setGalleryFilter("recipes")
-                setCatalogPage(0)
-              }}
-            >
-              🎨 3D AI Recipes (630)
-            </button>
+            <span className="ms-pill is-active">
+              2D / Flat Motion ({presets2d.length})
+            </span>
           </div>
           <span className="ms-gallery-hint">
             Hover kartu untuk melihat Live Motion Preview · Klik untuk berkreasi dengan AI
           </span>
         </div>
 
-        {galleryFilter === "recipes" ? (
-          <>
-            <div className="ms-recipe-toolbar">
-              <div className="ms-recipe-search-row">
-                <input
-                  type="text"
-                  className="ms-recipe-search-input"
-                  value={catalogQuery}
-                  onChange={(e) => {
-                    setCatalogQuery(e.target.value)
-                    setCatalogPage(0)
-                  }}
-                  placeholder="Cari 630 gaya 3D cpp-3d-styles (contoh: brass, glass, clay, neon, rain, origami, wood…)"
-                />
-                <span className="ms-gallery-hint">
-                  Menampilkan {filteredCatalogAll.length} resep · Halaman{" "}
-                  {Math.min(catalogPage + 1, totalCatalogPages)} / {totalCatalogPages}
-                </span>
-              </div>
-
-              <div className="ms-look-pills">
-                <button
-                  type="button"
-                  className={`ms-look-pill ${catalogLook === "all" ? "is-active" : ""}`}
-                  onClick={() => {
-                    setCatalogLook("all")
-                    setCatalogPage(0)
-                  }}
-                >
-                  All Looks ({catalogEntries.length || 630})
-                </button>
-                {catalogLooks.map((lk) => (
-                  <button
-                    key={lk}
-                    type="button"
-                    className={`ms-look-pill ${catalogLook === lk ? "is-active" : ""}`}
-                    onClick={() => {
-                      setCatalogLook(lk)
-                      setCatalogPage(0)
-                    }}
-                  >
-                    {lk}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="ms-card-grid">
-              {pagedCatalog.map((entry) => {
-                const { basePreset, paramOverrides, palette } =
-                  resolveBasePresetAndOverridesForCatalog(entry)
-                return (
-                  <article
-                    className="ms-char-card"
-                    key={entry.id}
-                    onMouseEnter={() => setHoveredCardId(entry.id)}
-                    onMouseLeave={() =>
-                      setHoveredCardId((curr) => (curr === entry.id ? null : curr))
-                    }
-                  >
-                    <StylePreviewThumbnail
-                      preset={basePreset}
-                      paramOverrides={paramOverrides}
-                      cacheKey={entry.id}
-                      isHovered={hoveredCardId === entry.id}
-                    />
-
-                    <div className="ms-char-top">
-                      <span className="ms-dim-badge is-3d">#{entry.id}</span>
-                      <span className="ms-export-tag">{entry.look}</span>
-                    </div>
-
-                    <h3>{entry.name}</h3>
-                    <p>
-                      {entry.cues.slice(0, 2).join(" · ") || entry.terms.join(", ")}
-                    </p>
-
-                    <div className="ms-palette-strip">
-                      {palette.map((hex) => (
-                        <span
-                          key={hex}
-                          className="ms-palette-dot"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                      <span className="ms-palette-label">
-                        {entry.terms.slice(1, 3).join(" · ") || entry.look}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      className="ms-open-btn"
-                      onClick={() => openCatalogRecipe(entry)}
-                    >
-                      ✨ Gunakan Resep Ini <span>→</span>
-                    </button>
-                  </article>
-                )
-              })}
-            </div>
-
-            <div className="ms-pagination-bar">
-              <button
-                type="button"
-                className="ms-btn-ghost"
-                disabled={catalogPage <= 0}
-                onClick={() => setCatalogPage((p) => Math.max(0, p - 1))}
-              >
-                ← Sebelumnya
-              </button>
-              <span>
-                Halaman {Math.min(catalogPage + 1, totalCatalogPages)} dari {totalCatalogPages} (
-                {filteredCatalogAll.length} resep)
-              </span>
-              <button
-                type="button"
-                className="ms-btn-ghost"
-                disabled={catalogPage >= totalCatalogPages - 1}
-                onClick={() => setCatalogPage((p) => Math.min(totalCatalogPages - 1, p + 1))}
-              >
-                Berikutnya →
-              </button>
-            </div>
-          </>
-        ) : (
         <div className="ms-card-grid">
-          {filteredPresets.map((preset) => (
+          {presets2d.map((preset) => (
             <article
               className="ms-char-card"
               key={preset.id}
@@ -1266,41 +1348,25 @@ export default function MotionStudioPanel({
               />
 
               <div className="ms-char-top">
-                <span className={`ms-dim-badge ${preset.dimension === "3d" ? "is-3d" : ""}`}>
-                  {preset.badge}
+                <span className="ms-dim-badge">{preset.badge}</span>
+                <span className="ms-export-tag">
+                  {exportFormatLabel(preset.recommendedExport)}
                 </span>
-                <span className="ms-export-tag">{exportFormatLabel(preset.recommendedExport)}</span>
               </div>
 
               <h3>{preset.name}</h3>
               <p>{preset.description}</p>
-
-              {preset.recipe3d && (
-                <div className="ms-palette-strip" title={`Recipe: ${preset.recipe3d.style}`}>
-                  {preset.recipe3d.palette.map((hex) => (
-                    <span
-                      key={hex}
-                      className="ms-palette-dot"
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
-                  <span className="ms-palette-label">
-                    {preset.recipe3d.collection} · {preset.recipe3d.mood}
-                  </span>
-                </div>
-              )}
 
               <button
                 type="button"
                 className="ms-open-btn"
                 onClick={() => openCharacter(preset)}
               >
-                Create with This Style <span>→</span>
+                Create with 2D Style <span>→</span>
               </button>
             </article>
           ))}
         </div>
-        )}
       </div>
     )
   }
@@ -1340,10 +1406,11 @@ export default function MotionStudioPanel({
             className="ms-check-btn"
             onClick={() => {
               setIsPlaying(false)
+              setActiveHubCard(dimension === "3d" ? "3d-style" : "2d-style")
               setActivePreset(null)
             }}
           >
-            ← Styles
+            ‹ {dimension === "3d" ? "3D Style" : "2D Style"}
           </button>
 
           <select
@@ -1861,7 +1928,7 @@ export default function MotionStudioPanel({
                 </div>
               </div>
 
-              {/* Active 630 cpp-3d-styles Recipe Banner (Browse in Full-Frame Gallery) */}
+              {/* Active 630 cpp-3d-styles Recipe Banner -> Jump back to Interactive 3D Atlas */}
               {dimension === "3d" && (
                 <div className="ms-btn-row">
                   <button
@@ -1869,14 +1936,15 @@ export default function MotionStudioPanel({
                     className={`ms-toggle-chip ${selectedCatalogEntry ? "is-on" : ""}`}
                     onClick={() => {
                       setIsPlaying(false)
-                      setGalleryFilter("recipes")
+                      setActiveHubCard("3d-style")
+                      setThreeDSubView("atlas")
                       setActivePreset(null)
                     }}
                   >
-                    🎨{" "}
+                    🌐{" "}
                     {selectedCatalogEntry
-                      ? `Resep #${selectedCatalogEntry.id}: ${selectedCatalogEntry.name} (Ganti di Galeri)`
-                      : "Jelajahi 630 Resep 3D di Galeri →"}
+                      ? `Style #${selectedCatalogEntry.id}: ${selectedCatalogEntry.name} (Ganti di 3D Atlas)`
+                      : "Buka 3D Style Atlas (630 Styles) →"}
                   </button>
                   {selectedCatalogEntry && (
                     <button
