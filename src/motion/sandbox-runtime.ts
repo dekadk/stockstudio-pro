@@ -27,8 +27,54 @@ try {
   // Ignore non-configurable properties
 }
 
+// -----------------------------------------------------------------------------
+// Three.js compatibility layer: free Web AIs (ChatGPT / Claude / Gemini) often emit
+// legacy API names (`*BufferGeometry`, `sRGBEncoding`, `RoundedBoxGeometry`) that
+// no longer exist in modern three.js. Provide them as aliases so scenes never crash.
+// -----------------------------------------------------------------------------
+function buildThreeCompat(): Record<string, unknown> {
+  const compat: Record<string, unknown> = { ...(THREE as unknown as Record<string, unknown>) }
+  for (const key of Object.keys(compat)) {
+    if (key.endsWith("Geometry") && key !== "BufferGeometry") {
+      const legacy = `${key.slice(0, -8)}BufferGeometry`
+      if (compat[legacy] === undefined) compat[legacy] = compat[key]
+    }
+  }
+  if (compat.sRGBEncoding === undefined) compat.sRGBEncoding = 3001
+  if (compat.LinearEncoding === undefined) compat.LinearEncoding = 3000
+
+  if (compat.RoundedBoxGeometry === undefined) {
+    class RoundedBoxGeometryCompat extends THREE.BoxGeometry {
+      constructor(w = 1, h = 1, d = 1, segments = 4, radius = 0.1) {
+        const s = Math.max(1, Math.floor(segments)) * 2
+        super(w, h, d, s, s, s)
+        const r = Math.max(0, Math.min(radius, Math.min(w, h, d) / 2))
+        const pos = this.attributes.position as THREE.BufferAttribute
+        const inner = new THREE.Vector3(w / 2 - r, h / 2 - r, d / 2 - r)
+        const negInner = inner.clone().negate()
+        const v = new THREE.Vector3()
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i)
+          const c = v.clone().clamp(negInner, inner)
+          const dir = v.clone().sub(c)
+          if (dir.lengthSq() > 0) {
+            dir.normalize().multiplyScalar(r)
+            v.copy(c).add(dir)
+          }
+          pos.setXYZ(i, v.x, v.y, v.z)
+        }
+        this.computeVertexNormals()
+      }
+    }
+    compat.RoundedBoxGeometry = RoundedBoxGeometryCompat
+  }
+  return compat
+}
+
+const THREE_COMPAT = buildThreeCompat()
+
 // Expose THREE on sandbox global so both `api.THREE` and `THREE.*` work seamlessly
-;(globalThis as unknown as Record<string, unknown>).THREE = THREE
+;(globalThis as unknown as Record<string, unknown>).THREE = THREE_COMPAT
 
 function postToParent(msg: SandboxToParentMessage) {
   window.parent.postMessage(msg, "*")
@@ -252,12 +298,30 @@ async function loadReferenceImage(dataUrl: string | null): Promise<void> {
   })
 }
 
+function rewriteThreeImports(src: string): string {
+  const destructure = (names: string) =>
+    `const { ${names.replace(/\s+as\s+/g, ": ")} } = THREE;`
+  return src
+    .replace(/^[ \t]*import\s+\*\s+as\s+(\w+)\s+from\s+['"]three(?:\/[^'"]*)?['"];?[ \t]*$/gm, (_m, n: string) =>
+      n === "THREE" ? "" : `const ${n} = THREE;`
+    )
+    .replace(/^[ \t]*import\s+(\w+)\s+from\s+['"]three['"];?[ \t]*$/gm, (_m, n: string) =>
+      n === "THREE" ? "" : `const ${n} = THREE;`
+    )
+    .replace(/^[ \t]*import\s*\{([^}]*)\}\s*from\s*['"]three(?:\/[^'"]*)?['"];?[ \t]*$/gm, (_m, names: string) =>
+      destructure(names)
+    )
+    .replace(/^[ \t]*import\s+[^;\n]*from\s+['"]three\/[^'"]*['"];?[ \t]*$/gm, "")
+    .replace(/^[ \t]*import\s+['"]three[^'"]*['"];?[ \t]*$/gm, "")
+    .replace(/^[ \t]*(?:const|let|var)\s+THREE\s*=\s*[^;\n]*;?[ \t]*$/gm, "")
+}
+
 function normalizeSourceToEsm(rawCode: string): string {
   const trimmed = rawCode.trim()
   // Strip markdown ```js / ```ts code fences if user pasted raw LLM markdown
-  const unfenced = trimmed
-    .replace(/^```(?:javascript|js|typescript|ts)?\s*/i, "")
-    .replace(/\s*```$/i, "")
+  const unfenced = rewriteThreeImports(
+    trimmed.replace(/^```(?:javascript|js|typescript|ts)?\s*/i, "").replace(/\s*```$/i, "")
+  )
 
   // Inject `THREE` preamble so top-level code inside Blob module has direct access to `THREE`
   const header = `const THREE = globalThis.THREE;\n`
@@ -325,7 +389,7 @@ function buildApiObject(t: number): Record<string, unknown> {
     math: MATH_HELPERS,
     ctx: ctx2d,
     canvas: stageCanvas,
-    THREE,
+    THREE: THREE_COMPAT,
     renderer: glRenderer,
     scene: glScene,
     camera: glCamera,

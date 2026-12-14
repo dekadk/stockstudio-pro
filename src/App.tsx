@@ -1472,8 +1472,13 @@ export default function App() {
             }}
             onSessionUpdated={() => void refreshLiveSessions()}
             motionBridgeActive={motionBridgeActive}
-            onReturnToMotionStudio={() => {
-              void invoke("close_google_flow")
+            onReturnToMotionStudio={async () => {
+              try {
+                await invoke("close_google_flow")
+              } catch {
+                // ignore: still return to Motion Studio
+              }
+              window.focus()
               setFullView(false)
               setNavigatorOpen(false)
               setActiveToolId(null)

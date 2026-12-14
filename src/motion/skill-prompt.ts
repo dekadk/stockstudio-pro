@@ -142,6 +142,48 @@ Return ONLY ONE clean \`\`\`javascript code block containing \`export const para
   } and \`export function renderAt(t, api) { ... }\`. Do not include prose outside the code block.`
 }
 
+export interface ParsedAtlasRecipe {
+  id: string
+  style: string
+  signature: string
+  form: string
+  surface: string
+  optics: string
+  timing: string
+  referenceScene: string
+}
+
+/**
+ * Parses the text produced by the "Copy recipe" button of the official
+ * cpp-3d-styles Atlas (a C++ oriented brief) so it can be re-targeted to the
+ * Motion Studio Three.js / WebGL2 skill prompt.
+ */
+export function parseAtlasCopiedRecipe(raw: string): ParsedAtlasRecipe | null {
+  if (!raw || typeof raw !== "string") return null
+  const head = /visual language of\s+(.+?)\s+\(C\+\+ 3D Styles #([0-9a-z]+)\)/i.exec(raw)
+  if (!head) return null
+  const pick = (label: string): string => {
+    const m = new RegExp(`^${label}\\s+[\\u2014\\u2013-]\\s+(.+)$`, "im").exec(raw)
+    return m ? m[1].trim() : ""
+  }
+  const lines = raw.split(/\r?\n/)
+  return {
+    style: head[1].trim(),
+    id: head[2].trim().toLowerCase(),
+    signature: (lines[1] ?? "").trim(),
+    form: pick("Form"),
+    surface: pick("Surface"),
+    optics: pick("Light and camera"),
+    timing: pick("Movement"),
+    referenceScene: pick("Reference scene"),
+  }
+}
+
+/** True when an AI answered in C++/Python instead of JavaScript scene code. */
+export function looksLikeNonJsAnswer(raw: string): boolean {
+  return /#include\s*[<"]|int\s+main\s*\(|std::|^\s*import\s+numpy|^\s*def\s+\w+\(/m.test(raw || "")
+}
+
 /**
  * Extracts executable scene JavaScript from an AI response (API or Web Account clipboard).
  */

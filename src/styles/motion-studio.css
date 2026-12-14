@@ -1174,3 +1174,5 @@
   display: block;
   background: #090b0f;
 }
+
+.ms-atlas-picker-row { flex-wrap: wrap; }

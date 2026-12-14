@@ -20,6 +20,8 @@ import {
 import {
   buildMotionSkillPrompt,
   extractMotionCodeFromAiResponse,
+  looksLikeNonJsAnswer,
+  parseAtlasCopiedRecipe,
 } from "../motion/skill-prompt"
 import {
   Cpp3dStyleRecipe,
@@ -371,7 +373,10 @@ export default function MotionStudioPanel({
   const [catalogLook, setCatalogLook] = useState<string>("all")
   const [catalogPage, setCatalogPage] = useState<number>(0)
   const [selectedCatalogEntry, setSelectedCatalogEntry] = useState<Cpp3dCatalogEntry | null>(
-    null
+    initial.selectedCatalogEntry
+  )
+  const [atlasRecipeOverride, setAtlasRecipeOverride] = useState<Cpp3dStyleRecipe | null>(
+    initial.atlasRecipeOverride
   )
 
   // Playback, Diagnostics & Export State
@@ -433,8 +438,12 @@ export default function MotionStudioPanel({
       selectedModel,
       selectedWebAccountId,
       revisionNotes,
+      selectedCatalogEntry,
+      atlasRecipeOverride,
     })
   }, [
+    selectedCatalogEntry,
+    atlasRecipeOverride,
     activeHubCard,
     threeDSubView,
     activePreset,
@@ -536,11 +545,13 @@ export default function MotionStudioPanel({
     return filteredCatalogAll.slice(start, start + RECIPES_PER_PAGE)
   }, [filteredCatalogAll, catalogPage, totalCatalogPages])
 
-  const openCatalogRecipe = useCallback((entry: Cpp3dCatalogEntry) => {
+  const openCatalogRecipe = useCallback(
+    (entry: Cpp3dCatalogEntry, recipeOverride: Cpp3dStyleRecipe | null = null) => {
     const { basePreset, paramOverrides } = resolveBasePresetAndOverridesForCatalog(entry)
     setHoveredCardId(null)
     setSandboxReady(false)
     setSelectedCatalogEntry(entry)
+    setAtlasRecipeOverride(recipeOverride)
     setActivePreset(basePreset)
     setDimension("3d")
     setConfig({ ...basePreset.defaultConfig })
@@ -558,35 +569,48 @@ export default function MotionStudioPanel({
     setCurrentFrame(0)
     setIsPlaying(true)
     setInspectorTab("ai")
-  }, [])
+  },
+  []
+  )
 
   // Auto-apply code from clipboard if returning from Web Account Co-Pilot Bridge!
   const tryApplyClipboardScene = useCallback(
     async (silentIfNoCode = false) => {
-      try {
-        const raw = await navigator.clipboard.readText()
-        const extracted = extractMotionCodeFromAiResponse(raw)
-        if (!extracted) {
-          if (!silentIfNoCode) {
-            showToast(
-              "Belum ditemukan fungsi `renderAt(t, api)` di clipboard. Klik 'Copy code' pada jawaban AI terlebih dahulu."
-            )
-          }
-          return false
+      // WebView2 may not hand focus back immediately after the AI window closes,
+      // so retry the clipboard read a few times before giving up.
+      let raw: string | null = null
+      for (let attempt = 0; attempt < 8 && raw === null; attempt++) {
+        try {
+          window.focus()
+          raw = await navigator.clipboard.readText()
+        } catch {
+          await new Promise((r) => window.setTimeout(r, 250))
         }
-        setCodeDraft(extracted)
-        setActiveCode(extracted)
-        setCheckReport(null)
-        setAiError(null)
-        setInspectorTab("controls")
-        showToast("⚡ Kode animasi AI berhasil diterapkan ke Motion Studio!")
-        return true
-      } catch {
-        if (!silentIfNoCode) {
-          showToast("Gagal membaca clipboard otomatis — tempel manual di tab Scene Code.")
+      }
+      if (raw === null) {
+        showToast("Gagal membaca clipboard otomatis — klik 'Paste AI Code' atau tempel manual di tab Code.")
+        return false
+      }
+      const extracted = extractMotionCodeFromAiResponse(raw)
+      if (!extracted) {
+        if (looksLikeNonJsAnswer(raw)) {
+          showToast(
+            "AI menjawab dengan C++/Python. Kirim ulang lewat tombol 'Kirim Prompt' agar AI menulis JavaScript Three.js."
+          )
+        } else if (!silentIfNoCode) {
+          showToast(
+            "Belum ditemukan fungsi `renderAt(t, api)` di clipboard. Klik 'Copy code' pada jawaban AI terlebih dahulu."
+          )
         }
         return false
       }
+      setCodeDraft(extracted)
+      setActiveCode(extracted)
+      setCheckReport(null)
+      setAiError(null)
+      setInspectorTab("controls")
+      showToast("⚡ Kode animasi AI berhasil diterapkan ke Motion Studio!")
+      return true
     },
     [showToast]
   )
@@ -602,6 +626,7 @@ export default function MotionStudioPanel({
     setHoveredCardId(null)
     setSandboxReady(false)
     setSelectedCatalogEntry(null)
+    setAtlasRecipeOverride(null)
     setActivePreset(preset)
     setDimension(preset.dimension)
     setConfig({ ...preset.defaultConfig })
@@ -829,9 +854,11 @@ export default function MotionStudioPanel({
   }
 
   const compileCurrentSkillPrompt = (overrideBrief?: string) => {
-    const effectiveRecipe = selectedCatalogEntry
-      ? catalogEntryToRecipe(selectedCatalogEntry)
-      : activePreset?.recipe3d ?? null
+    const effectiveRecipe =
+      atlasRecipeOverride ??
+      (selectedCatalogEntry
+        ? catalogEntryToRecipe(selectedCatalogEntry)
+        : activePreset?.recipe3d ?? null)
     return buildMotionSkillPrompt({
       userPrompt:
         overrideBrief ??
@@ -1122,6 +1149,136 @@ export default function MotionStudioPanel({
     showToast(`Resep #${exactId.id} (${exactId.name}) siap digunakan di 3D Studio!`)
   }
 
+  // ---------------------------------------------------------------------------
+  // Atlas bridge: "Copy recipe" (C++ brief) -> Three.js skill prompt -> Web AI -> apply
+  // ---------------------------------------------------------------------------
+  const findCatalogEntryById = (rawId: string): Cpp3dCatalogEntry | null => {
+    const lower = rawId.toLowerCase()
+    return (
+      catalogEntries.find((e) => e.id.toLowerCase() === lower) ??
+      catalogEntries.find((e) => e.id.toLowerCase() === lower.padStart(3, "0")) ??
+      null
+    )
+  }
+
+  const handleAtlasSendToWebAi = async () => {
+    let raw = ""
+    try {
+      raw = await navigator.clipboard.readText()
+    } catch {
+      raw = ""
+    }
+    const parsed = parseAtlasCopiedRecipe(raw)
+    let entry: Cpp3dCatalogEntry | null = parsed ? findCatalogEntryById(parsed.id) : null
+    if (!entry && !parsed) entry = selectedCatalogEntry
+    if (!entry && !parsed) {
+      showToast(
+        "Di Atlas: klik sebuah style → tombol 'Copy recipe', lalu klik tombol ini. (Atau pilih ID di kolom atas.)"
+      )
+      return
+    }
+    if (!entry && parsed) {
+      entry = {
+        id: parsed.id,
+        name: parsed.style,
+        look: "Atlas",
+        subjects: [],
+        terms: [parsed.style],
+        cues: [],
+      }
+    }
+    if (!entry) return
+
+    const baseRecipe = catalogEntryToRecipe(entry)
+    const recipe: Cpp3dStyleRecipe = parsed
+      ? {
+          ...baseRecipe,
+          id: parsed.id || entry.id,
+          style: parsed.style || entry.name,
+          mood: parsed.signature || baseRecipe.mood,
+          form: parsed.form || baseRecipe.form,
+          surface: parsed.surface || baseRecipe.surface,
+          optics: parsed.optics || baseRecipe.optics,
+          timing: parsed.timing || baseRecipe.timing,
+        }
+      : baseRecipe
+
+    const { basePreset, paramOverrides } = resolveBasePresetAndOverridesForCatalog(entry)
+    const skillPrompt = buildMotionSkillPrompt({
+      userPrompt:
+        aiPrompt.trim() ||
+        (parsed?.referenceScene
+          ? `Create a seamless looping animation in the "${recipe.style}" visual style (reference: ${parsed.referenceScene})`
+          : `Create a seamless looping animation in the "${recipe.style}" visual style`),
+      dimension: "3d",
+      config: basePreset.defaultConfig,
+      recipe3d: recipe,
+      hasReferenceImage: Boolean(refImageDataUrl),
+      existingCode: null,
+    })
+
+    try {
+      await navigator.clipboard.writeText(skillPrompt)
+    } catch {
+      showToast("Gagal menyalin Skill Prompt ke clipboard.")
+      return
+    }
+
+    openCatalogRecipe(entry, recipe)
+    const webId = selectedWebAccountId || webAiAccounts[0]?.id || ""
+    patchMotionSession({
+      activeHubCard: "3d-style",
+      activePreset: basePreset,
+      dimension: "3d",
+      config: { ...basePreset.defaultConfig },
+      codeDraft: basePreset.starterCode,
+      activeCode: basePreset.starterCode,
+      paramValues: paramOverrides,
+      selectedCatalogEntry: entry,
+      atlasRecipeOverride: recipe,
+      pendingClipboardAutoApply: Boolean(webId && onOpenWebAiAccount),
+    })
+
+    if (!webId || !onOpenWebAiAccount) {
+      showToast(
+        `Resep #${entry.id} diterjemahkan ke prompt Three.js & tersalin. Tempel di ChatGPT/Claude/Gemini, lalu klik 'Terapkan Kode AI'.`
+      )
+      return
+    }
+    showToast("Prompt Three.js tersalin! Tekan Ctrl+V di AI, 'Copy code', lalu klik 'Terapkan Kode'.")
+    onOpenWebAiAccount(webId)
+  }
+
+  const handleAtlasApplyClipboardCode = async () => {
+    let raw = ""
+    try {
+      raw = await navigator.clipboard.readText()
+    } catch {
+      showToast("Gagal membaca clipboard — izinkan akses clipboard lalu coba lagi.")
+      return
+    }
+    const code = extractMotionCodeFromAiResponse(raw)
+    if (!code) {
+      showToast(
+        looksLikeNonJsAnswer(raw)
+          ? "AI menjawab dengan C++/Python. Gunakan tombol 'Kirim Resep ke Web AI' agar AI menulis JavaScript Three.js."
+          : "Belum ada kode `renderAt(t, api)` di clipboard. Klik 'Copy code' pada jawaban AI dulu."
+      )
+      return
+    }
+    if (selectedCatalogEntry) {
+      openCatalogRecipe(selectedCatalogEntry, atlasRecipeOverride)
+    } else {
+      const fallback = MOTION_CHARACTER_PRESETS.find((p) => p.dimension === "3d")
+      if (!fallback) return
+      openCharacter(fallback)
+    }
+    setCodeDraft(code)
+    setActiveCode(code)
+    setInspectorTab("controls")
+    showToast("⚡ Kode AI diterapkan ke Motion Studio!")
+  }
+
   if (!activePreset && !activeHubCard) {
     return (
       <div className="grid">
@@ -1241,6 +1398,22 @@ export default function MotionStudioPanel({
               onClick={handlePickFromAtlasInput}
             >
               ✨ Gunakan Style Ini →
+            </button>
+            <button
+              type="button"
+              className="ms-btn-orange"
+              onClick={() => void handleAtlasSendToWebAi()}
+              title="Setelah klik 'Copy recipe' di Atlas: terjemahkan resep C++ menjadi prompt Three.js dan kirim ke akun AI web"
+            >
+              🚀 Kirim Resep ke Web AI
+            </button>
+            <button
+              type="button"
+              className="ms-btn-ghost"
+              onClick={() => void handleAtlasApplyClipboardCode()}
+              title="Tempel kode renderAt() hasil Web AI langsung ke Motion Studio"
+            >
+              ⚡ Terapkan Kode AI
             </button>
           </div>
         </div>
@@ -1951,7 +2124,10 @@ export default function MotionStudioPanel({
                       type="button"
                       className="ms-btn-ghost"
                       title="Reset ke resep bawaan karakter"
-                      onClick={() => setSelectedCatalogEntry(null)}
+                      onClick={() => {
+                        setSelectedCatalogEntry(null)
+                        setAtlasRecipeOverride(null)
+                      }}
                     >
                       ✕
                     </button>

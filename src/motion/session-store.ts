@@ -8,6 +8,7 @@
 
 import type { MotionHubCardId } from "./hub-cards"
 import type {
+  Cpp3dStyleRecipe,
   MotionAnnotationNote,
   MotionCharacterPreset,
   MotionDimension,
@@ -19,7 +20,18 @@ import type {
 export type MotionAiMode = "api_key" | "web_account"
 export type ThreeDSubView = "atlas" | "templates"
 
+export interface PersistedCatalogEntry {
+  id: string
+  name: string
+  look: string
+  subjects: string[]
+  terms: string[]
+  cues: string[]
+}
+
 export interface PersistedMotionSession {
+  selectedCatalogEntry: PersistedCatalogEntry | null
+  atlasRecipeOverride: Cpp3dStyleRecipe | null
   activeHubCard: MotionHubCardId | null
   threeDSubView: ThreeDSubView
   activePreset: MotionCharacterPreset | null
@@ -41,6 +53,8 @@ export interface PersistedMotionSession {
 }
 
 let sessionSnapshot: PersistedMotionSession = {
+  selectedCatalogEntry: null,
+  atlasRecipeOverride: null,
   activeHubCard: null,
   threeDSubView: "atlas",
   activePreset: null,
