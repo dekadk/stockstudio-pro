@@ -18,8 +18,6 @@ import type {
   MotionRefAsset,
 } from "./types"
 
-export type MotionAiMode = "web_account" | "api_key"
-
 export interface PersistedMotionSession {
   themePrompt: string
   styleId: string
@@ -36,9 +34,6 @@ export interface PersistedMotionSession {
   exportFormat: MotionExportFormat
   supersample: boolean
   backdropMode: MotionBackdropMode
-  aiMode: MotionAiMode
-  selectedProvider: string
-  selectedModel: string
   selectedWebAccountId: string
   annotatorTool: MotionAnnotationTool
   revisionNotes: MotionAnnotationNote[]
@@ -71,9 +66,6 @@ let sessionSnapshot: PersistedMotionSession = {
   exportFormat: "mp4",
   supersample: true,
   backdropMode: "dark",
-  aiMode: "web_account",
-  selectedProvider: "Gemini",
-  selectedModel: "gemini-2.5-flash",
   selectedWebAccountId: "",
   annotatorTool: "none",
   revisionNotes: [],

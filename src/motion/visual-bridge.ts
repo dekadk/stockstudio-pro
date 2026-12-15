@@ -270,7 +270,7 @@ export async function composeWebAiBridgeImage(opts: {
     ctx.drawImage(img, 0, 0, w, h)
     return {
       pngDataUrl: c.toDataURL("image/png"),
-      label: `Gambar Ref (${name.slice(0, 16)})`,
+      label: "Reference",
     }
   }
 
@@ -375,10 +375,10 @@ export async function composeWebAiBridgeImage(opts: {
 
   const label =
     frameImg && loadedRefs.length > 0
-      ? `Frame Revisi + ${loadedRefs.length} Ref`
+      ? `Revision + ${loadedRefs.length} Ref`
       : frameImg
-      ? `Frame Revisi (#${notes.length})`
-      : `${loadedRefs.length} Gambar Ref`
+      ? `Revision (#${notes.length})`
+      : `Reference (${loadedRefs.length})`
 
   return {
     pngDataUrl: canvas.toDataURL("image/png"),

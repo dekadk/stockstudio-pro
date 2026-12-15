@@ -323,6 +323,11 @@
   box-shadow: var(--md-focus-halo);
 }
 
+/* 3-Column Full-Width Preset Groups (Aspect Ratio & Resolution) */
+.md-shell .md-preset-group.ms2-preset-3col {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 /* Style Label Icon Button (`[⊞]` Thumbnail & Preview Pop-up Trigger) */
 .ms2-style-icon-btn {
   width: 24px;

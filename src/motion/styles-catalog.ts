@@ -10,11 +10,11 @@ import type { MotionStyleDefinition } from "./types"
 export const MOTION_STYLES: MotionStyleDefinition[] = [
   {
     id: "auto",
-    name: "Auto (Recommended — Sesuai Tema)",
+    name: "Auto (Recommended)",
     category: "Auto",
     enginePreference: "auto",
     summary:
-      "AI memilih teknik terbaik secara otomatis (2D vector tajam, 2.5D parallax, atau 3D/GLSL) berdasarkan Tema & Aset Referensi Anda.",
+      "Automatically selects the optimal 2D vector, 2.5D parallax, or 3D/GLSL motion style based on your theme and reference assets.",
     tags: ["Adaptive", "2D & 3D", "Smart Composition"],
     styleDirective:
       "AUTOMATIC DIRECTOR CHOICE: Analyze the user's theme/keyword and reference assets, then choose the strongest commercial microstock aesthetic (crisp 2D flat motion graphics, kinetic HUD/infographic, or procedural 3D/GLSL lighting) with expressive easing, rich visual hierarchy, and broadcast-grade color harmony.",
@@ -68,7 +68,7 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
     category: "2D Motion",
     enginePreference: "2d",
     summary:
-      "Animasi vektor flat tajam dengan gerakan spring/overshoot halus — cocok untuk ikon, stiker Alpha transparan, & ilustrasi bisnis.",
+      "Crisp flat vector motion with smooth spring/overshoot easing — ideal for transparent alpha icons, stickers, and commercial illustrations.",
     tags: ["2D Vector", "Spring Easing", "Alpha Ready"],
     styleDirective:
       "2D FLAT VECTOR MOTION: Crisp geometric shapes, clean rounded strokes, layered flat depth, expressive spring/overshoot easing (`easeOutBack` / `easeInOutQuint`), secondary orbital accents, and zero muddy gradients.",
@@ -114,7 +114,7 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
     category: "2D Motion",
     enginePreference: "2d",
     summary:
-      "Tipografi broadcast, lower-third, dan grafik KPI bersih dengan reveal bertahap yang mudah dibaca.",
+      "Broadcast titles, lower-thirds, and clean KPI data graphics with staged quintic reveals and readable holds.",
     tags: ["Typography", "Infographic", "Broadcast"],
     styleDirective:
       "2D KINETIC TYPOGRAPHY & DATA HUD: Crisp editorial sans-serif hierarchy, masked slide-up reveals with quintic easing, animated accent bars/counters, and generous readable hold time.",
@@ -157,7 +157,7 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
     category: "2D Motion",
     enginePreference: "2d",
     summary:
-      "Latar belakang gelombang geometris, bokeh, & gradien mengalir tanpa sambungan untuk stok video 4K.",
+      "Seamless geometric ribbon waves, soft bokeh, and flowing atmospheric gradients built for 4K stock video portfolios.",
     tags: ["Background", "Seamless Loop", "4K Ready"],
     styleDirective:
       "2D SEAMLESS ABSTRACT BACKGROUND: Layered harmonic ribbon waves, soft atmospheric glow gradients, subtle floating bokeh particles, strictly periodic over `api.progress * api.tau`.",
@@ -194,7 +194,7 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
     category: "3D & Shader",
     enginePreference: "3d",
     summary:
-      "Objek 3D matte lembut bergaya diorama studio modern dengan pencahayaan hangat dan bayangan halus.",
+      "Soft matte 3D studio diorama forms with warm directional lighting, subtle contact shadows, and smooth harmonic motion.",
     tags: ["3D Three.js", "Soft Clay", "Product Look"],
     styleDirective:
       "3D TACTILE MATTE STUDIO: Rounded sculptural Three.js forms (`MeshPhysicalMaterial` with soft matte roughness 0.55–0.75, subtle clearcoat/sheen), warm key light + cool fill light, soft contact shadows, and gentle harmonic levitation.",
@@ -241,7 +241,7 @@ export function renderAt(t, api) {
     category: "3D & Shader",
     enginePreference: "3d",
     summary:
-      "Material kaca prismatik, transmisi cahaya, dan efek shader GLSL berkilau sinematik.",
+      "Prismatic transmissive glass, crystal refraction, and cinematic WebGL2/GLSL optical shaders.",
     tags: ["3D WebGL2", "Glass & Light", "GLSL Shader"],
     styleDirective:
       "3D PRISMATIC GLASS & OPTICAL SHADER: Transmissive physical glass (`transmission: 0.92`, `ior: 1.48`, `thickness: 1.4`, `iridescence: 0.6`) or custom GLSL optical shaders with crisp specular rim highlights and smooth orbital camera choreography.",

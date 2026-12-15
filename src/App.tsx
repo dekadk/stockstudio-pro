@@ -3790,7 +3790,7 @@ function FlowShell({
                     )
                     if (ok) setBridgeCopiedStep("img")
                   }}
-                  title="Salin Gambar Referensi / Screenshot Revisi ke Clipboard lalu tekan Ctrl+V di kotak chat AI"
+                  title="Copy reference or revision image to clipboard, then press Ctrl+V in chat"
                 >
                   <img
                     src={bridgeSession.bridgeImageDataUrl}
@@ -3805,8 +3805,8 @@ function FlowShell({
                   />
                   <span>
                     {bridgeCopiedStep === "img"
-                      ? "✓ ① Gambar Siap (Ctrl+V)"
-                      : `① Copy ${bridgeSession.bridgeImageLabel || "Gambar"}`}
+                      ? `✓ ① ${bridgeSession.bridgeImageLabel || "Reference"} Copied (Ctrl+V)`
+                      : `① Copy ${bridgeSession.bridgeImageLabel || "Reference"}`}
                   </span>
                 </button>
               )}
@@ -3827,15 +3827,15 @@ function FlowShell({
                       setBridgeCopiedStep("prompt")
                     } catch {}
                   }}
-                  title="Salin Prompt Teks motlab ke Clipboard lalu tekan Ctrl+V di kotak chat AI"
+                  title="Copy motlab scene prompt to clipboard, then press Ctrl+V in chat"
                 >
                   {bridgeSession.bridgeImageDataUrl
                     ? bridgeCopiedStep === "prompt"
-                      ? "✓ ② Prompt Siap (Ctrl+V)"
-                      : "② 📝 Copy Prompt"
+                      ? "✓ ② Prompt Copied (Ctrl+V)"
+                      : "② Copy Prompt"
                     : bridgeCopiedStep === "prompt"
-                    ? "✓ 📝 Prompt Siap (Ctrl+V)"
-                    : "📝 Copy Prompt"}
+                    ? "✓ Prompt Copied (Ctrl+V)"
+                    : "Copy Prompt"}
                 </button>
               )}
 
@@ -3843,11 +3843,11 @@ function FlowShell({
                 type="button"
                 className="btn-brand-orange btn-compact"
                 onClick={onReturnToMotionStudio}
-                title="Ambil kode yang sudah di-Copy dari AI dan langsung jalankan di Motion Studio"
+                title="Apply the copied AI scene code directly in Motion Studio"
               >
                 {bridgeSession?.bridgeImageDataUrl
-                  ? "③ ⚡ Terapkan Kode →"
-                  : "⚡ Terapkan Kode ke Motion Studio →"}
+                  ? "③ Apply Code to Studio →"
+                  : "Apply Code to Studio →"}
               </button>
             </>
           )}

@@ -21,7 +21,6 @@ import {
 } from "../motion/hover-preview-engine"
 import {
   getMotionSession,
-  MotionAiMode,
   patchMotionSession,
 } from "../motion/session-store"
 import {
@@ -92,27 +91,6 @@ interface MotionExportResult {
   bytes: number
   frames_encoded: number
   elapsed_ms: number
-}
-
-interface MotionAiProviderStatus {
-  id: string
-  name: string
-  key_count: number
-  default_model: string
-}
-
-interface MotionAiBootstrap {
-  active_provider: string
-  active_model: string
-  custom_base_url: string
-  providers: MotionAiProviderStatus[]
-}
-
-interface MotionAiGenerateResp {
-  code: string
-  raw_response: string
-  provider_used: string
-  model_used: string
 }
 
 function StatusBadge({ status, label }: { status: string; label?: string }) {
@@ -284,16 +262,7 @@ export default function MotionStudioPanel({
     points: Array<{ x: number; y: number }>
   } | null>(null)
 
-  // AI Co-Pilot State (Free Web AI Default + Optional API Key)
-  const [aiMode, setAiMode] = useState<MotionAiMode>(initial.aiMode)
-  const [aiProviders, setAiProviders] = useState<MotionAiProviderStatus[]>([])
-  const [selectedProvider, setSelectedProvider] = useState<string>(
-    initial.selectedProvider
-  )
-  const [selectedModel, setSelectedModel] = useState<string>(initial.selectedModel)
-  const [inlineApiKey, setInlineApiKey] = useState<string>("")
-  const [savingApiKey, setSavingApiKey] = useState(false)
-  const [aiBusy, setAiBusy] = useState(false)
+  // AI Account State
   const [aiError, setAiError] = useState<string | null>(null)
   const [selectedWebAccountId, setSelectedWebAccountId] = useState<string>(
     initial.selectedWebAccountId || webAiAccounts[0]?.id || ""
@@ -390,9 +359,6 @@ export default function MotionStudioPanel({
       exportFormat,
       supersample,
       backdropMode,
-      aiMode,
-      selectedProvider,
-      selectedModel,
       selectedWebAccountId,
       annotatorTool,
       revisionNotes,
@@ -413,9 +379,6 @@ export default function MotionStudioPanel({
     exportFormat,
     supersample,
     backdropMode,
-    aiMode,
-    selectedProvider,
-    selectedModel,
     selectedWebAccountId,
     annotatorTool,
     revisionNotes,
@@ -510,24 +473,7 @@ export default function MotionStudioPanel({
     setIsPlaying(true)
   }
 
-  // Load saved AI provider keyring status
-  const refreshAiProviders = useCallback(async () => {
-    try {
-      const boot = await invoke<MotionAiBootstrap>("motion_ai_get_providers_status")
-      setAiProviders(boot.providers)
-      if (!getMotionSession().selectedProvider && boot.active_provider) {
-        setSelectedProvider(boot.active_provider)
-      }
-    } catch {
-      // Browser preview fallback
-    }
-  }, [])
-
-  useEffect(() => {
-    void refreshAiProviders()
-  }, [refreshAiProviders])
-
-  // Auto-apply AI code from clipboard when returning from Web AI account
+  // Auto-apply AI code from clipboard when returning from AI account session
   const tryApplyClipboardScene = useCallback(
     async (silentIfNoCode = false) => {
       let raw: string | null = null
@@ -542,7 +488,7 @@ export default function MotionStudioPanel({
       if (raw === null) {
         if (!silentIfNoCode) {
           showToast(
-            "Gagal membaca clipboard otomatis — buka '</> Code' lalu tempel manual."
+            "Unable to read clipboard automatically — open '</> Code' to paste manually."
           )
         }
         return false
@@ -551,17 +497,17 @@ export default function MotionStudioPanel({
       if (!extracted) {
         if (looksLikeNonJsAnswer(raw)) {
           showToast(
-            "Clipboard berisi kode C++/Python. Gunakan tombol 'Kirim ke AI Gratis' agar AI menulis format motlab JS."
+            "Clipboard contains C++/Python code. Click 'Generate Code' to create a valid motlab scene."
           )
         } else if (!silentIfNoCode) {
           showToast(
-            "Belum ditemukan fungsi `renderAt(t, api)` di clipboard. Klik 'Copy code' di jawaban AI terlebih dahulu."
+            "No `renderAt(t, api)` scene code found in clipboard. Click 'Copy code' in the AI response first."
           )
         }
         return false
       }
       commitNewSceneVersion(extracted)
-      showToast("⚡ Kode AI diterapkan sebagai versi baru & dicek otomatis oleh motlab check!")
+      showToast("Scene code applied as a new version and verified by motlab check.")
       return true
     },
     [commitNewSceneVersion, showToast]
@@ -769,9 +715,9 @@ export default function MotionStudioPanel({
             a.href = msg.dataUrl
             a.download = `${slugifyStem(themePrompt)}-f${msg.frameIndex}.png`
             a.click()
-            showToast(`PNG frame tersimpan (${dims.width}×${dims.height})`)
+            showToast(`Saved PNG snapshot (${dims.width}×${dims.height})`)
           } else {
-            showToast(msg.error || "Gagal mengambil snapshot frame.")
+            showToast(msg.error || "Unable to capture frame snapshot.")
           }
           break
         }
@@ -842,7 +788,7 @@ export default function MotionStudioPanel({
     setLastExportResult(null)
     setSandboxReady(false)
     setCompareSandboxReady(false)
-    showToast("Workspace di-reset untuk proyek baru.")
+    showToast("Workspace reset for a new motion scene.")
   }
 
   // ---------------------------------------------------------------------------
@@ -959,18 +905,8 @@ export default function MotionStudioPanel({
   }
 
   // ---------------------------------------------------------------------------
-  // AI Generation (Free Web Account Bridge + Optional Direct API Key)
+  // AI Code Generation via Connected AI Account
   // ---------------------------------------------------------------------------
-  const activeProviderMeta = useMemo(
-    () =>
-      aiProviders.find(
-        (p) =>
-          p.name.toLowerCase() === selectedProvider.toLowerCase() ||
-          p.id === selectedProvider.toLowerCase()
-      ) ?? null,
-    [aiProviders, selectedProvider]
-  )
-
   const compileSkillPrompt = (overrideBrief?: string) => {
     const preferredDim: "auto" | MotionDimension =
       activeCode.trim() && (revisionNotes.length > 0 || sceneError)
@@ -996,7 +932,6 @@ export default function MotionStudioPanel({
     setAiError(null)
     const compiled = compileSkillPrompt(overrideBrief)
 
-    // Capture annotated frame snapshot if user drew revision notes on an active scene
     let annotatedFrameUrl: string | null = null
     if (activeCode.trim() && revisionNotes.length > 0 && sandboxReady) {
       try {
@@ -1024,7 +959,7 @@ export default function MotionStudioPanel({
         try {
           await navigator.clipboard.writeText(compiled)
         } catch {
-          setAiError("Gagal menyalin ke clipboard.")
+          setAiError("Unable to copy prompt to clipboard.")
           return
         }
       }
@@ -1032,7 +967,7 @@ export default function MotionStudioPanel({
       try {
         await navigator.clipboard.writeText(compiled)
       } catch {
-        setAiError("Gagal menyalin prompt motlab ke clipboard.")
+        setAiError("Unable to copy motlab prompt to clipboard.")
         return
       }
     }
@@ -1040,8 +975,8 @@ export default function MotionStudioPanel({
     if (!selectedWebAccountId || !onOpenWebAiAccount) {
       showToast(
         bridgeImg
-          ? "Gambar Referensi tersalin ke clipboard! Tempel di AI Web, atau tambah Akun AI di menu Accounts."
-          : "Prompt motlab tersalin ke clipboard! Tempel (Ctrl+V) di ChatGPT/Claude/Gemini Anda."
+          ? "Reference image copied to clipboard. Paste into your AI session or add an AI Account in Accounts."
+          : "Scene prompt copied to clipboard. Paste (Ctrl+V) into your AI session, then click 'Apply Code from Clipboard'."
       )
       return
     }
@@ -1049,52 +984,10 @@ export default function MotionStudioPanel({
     patchMotionSession({ pendingClipboardAutoApply: true })
     showToast(
       bridgeImg
-        ? "① Gambar siap di-Ctrl+V ke chat AI → lalu klik '② Copy Prompt' di bar atas!"
-        : "Prompt motlab tersalin! Tekan Ctrl+V di AI, klik 'Copy code', lalu kembali ke Motion Studio."
+        ? "Step 1: Paste image (Ctrl+V) in chat → Step 2: Click 'Copy Prompt' in the top bar."
+        : "Scene prompt copied! Press Ctrl+V in chat, copy the generated code, and click 'Apply Code to Studio'."
     )
     onOpenWebAiAccount(selectedWebAccountId)
-  }
-
-  const handleSaveInlineApiKey = async () => {
-    if (!inlineApiKey.trim()) return
-    setSavingApiKey(true)
-    try {
-      await invoke("metadata_save_provider_keys", {
-        provider: selectedProvider,
-        keysText: inlineApiKey.trim(),
-      })
-      setInlineApiKey("")
-      await refreshAiProviders()
-      showToast(`API Key ${selectedProvider} tersimpan di Windows Keyring.`)
-    } catch (err) {
-      setAiError(typeof err === "string" ? err : "Gagal menyimpan API Key.")
-    } finally {
-      setSavingApiKey(false)
-    }
-  }
-
-  const handleGenerateViaApiKey = async (overrideBrief?: string) => {
-    if (aiBusy) return
-    setAiBusy(true)
-    setAiError(null)
-    try {
-      const compiledSkillPrompt = compileSkillPrompt(overrideBrief)
-      const res = await invoke<MotionAiGenerateResp>("motion_ai_generate_scene", {
-        req: {
-          provider: selectedProvider,
-          model: selectedModel,
-          inline_api_key: inlineApiKey.trim() || null,
-          compiled_skill_prompt: compiledSkillPrompt,
-          reference_image_data_url: refAssets[0]?.dataUrl ?? null,
-        },
-      })
-      commitNewSceneVersion(res.code, overrideBrief || themePrompt)
-      showToast(`✨ Scene dibuat via ${res.provider_used} (${res.model_used})!`)
-    } catch (err) {
-      setAiError(typeof err === "string" ? err : "AI generation failed.")
-    } finally {
-      setAiBusy(false)
-    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1573,13 +1466,12 @@ export default function MotionStudioPanel({
                     </svg>
                   </div>
                   <div className="md-empty-title">
-                    Tulis Tema / Keyword di kanan, lalu buat animasi dengan AI Gratis
+                    Enter a Theme / Keyword on the right, then click Generate Code
                   </div>
                   <div className="md-empty-sub">
-                    Mesin <strong>motlab</strong> merender kode animasi menjadi video tajam{" "}
-                    <strong>.MP4, .MOV ProRes 4444 Alpha, &amp; .GIF</strong> hingga{" "}
-                    <strong>4K 60fps</strong> lengkap dengan coretan revisi langsung di atas
-                    frame.
+                    Powered by <strong>motlab</strong> — renders procedural scene code into
+                    crisp <strong>.MP4, .MOV ProRes 4444 Alpha, &amp; .GIF</strong> up to{" "}
+                    <strong>4K 60fps</strong> with visual on-frame revision annotations.
                   </div>
                   <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap", justifyContent: "center" }}>
                     <button
@@ -1587,14 +1479,14 @@ export default function MotionStudioPanel({
                       className="md-btn md-btn--accent"
                       onClick={() => void handleLaunchWebAccountBridge()}
                     >
-                      🚀 Kirim Tema ke AI Gratis
+                      Generate Code →
                     </button>
                     <button
                       type="button"
                       className="md-btn"
                       onClick={() => void tryApplyClipboardScene(false)}
                     >
-                      ⚡ Terapkan Kode AI dari Clipboard
+                      Apply Code from Clipboard
                     </button>
                     <button
                       type="button"
@@ -1602,11 +1494,11 @@ export default function MotionStudioPanel({
                       onClick={() =>
                         commitNewSceneVersion(
                           selectedStyle.previewSpec.starterCode,
-                          `Contoh: ${selectedStyle.name}`
+                          `Sample: ${selectedStyle.name}`
                         )
                       }
                     >
-                      ▶ Muat Contoh Preview
+                      ▶ Load Style Sample
                     </button>
                   </div>
                 </div>
@@ -1633,7 +1525,7 @@ export default function MotionStudioPanel({
                         { id: "none", label: "Cursor" },
                         { id: "pin", label: "● Pin" },
                         { id: "box", label: "▢ Box" },
-                        { id: "pencil", label: "✎ Pensil" },
+                        { id: "pencil", label: "✎ Pencil" },
                       ] as const
                     ).map((tool) => (
                       <button
@@ -1676,7 +1568,7 @@ export default function MotionStudioPanel({
                           onLoad={() => postToCompareSandbox({ type: "MOTION_PING" })}
                         />
                         <span className="ms2-pane-tag">
-                          v{compareVersion.versionNumber} ( pembanding )
+                          v{compareVersion.versionNumber} (Compare)
                         </span>
                       </div>
                     )}
@@ -1843,16 +1735,13 @@ export default function MotionStudioPanel({
                       <button
                         type="button"
                         className="md-btn md-btn--sm md-btn--accent"
-                        onClick={() => {
-                          const fixMsg = "Fix the runtime error in the current scene."
-                          if (aiMode === "api_key") {
-                            void handleGenerateViaApiKey(fixMsg)
-                          } else {
-                            void handleLaunchWebAccountBridge(fixMsg)
-                          }
-                        }}
+                        onClick={() =>
+                          void handleLaunchWebAccountBridge(
+                            "Fix the runtime error in the current scene."
+                          )
+                        }
                       >
-                        🔧 Perbaiki Error via AI →
+                        Fix Code with AI →
                       </button>
                     </div>
                   )}
@@ -1879,17 +1768,13 @@ export default function MotionStudioPanel({
                           <button
                             type="button"
                             className="md-btn md-btn--sm md-btn--accent"
-                            onClick={() => {
-                              const fixMsg =
+                            onClick={() =>
+                              void handleLaunchWebAccountBridge(
                                 "Improve motion smoothness, easing, and resolve all motlab check warnings."
-                              if (aiMode === "api_key") {
-                                void handleGenerateViaApiKey(fixMsg)
-                              } else {
-                                void handleLaunchWebAccountBridge(fixMsg)
-                              }
-                            }}
+                              )
+                            }
                           >
-                            ✨ Perbaiki Temuan via AI
+                            Fix Findings with AI →
                           </button>
                         )}
                         <button
@@ -2032,16 +1917,16 @@ export default function MotionStudioPanel({
                     {/* THEME / KEYWORD INPUT */}
                     <div className="md-field-group">
                       <label className="md-field-label">
-                        <span>Tema / Keyword</span>
+                        <span>Theme / Keyword</span>
                         <span className="md-field-hint">
                           {hasScene && revisionNotes.length > 0
-                            ? "Mode Revisi"
-                            : "Brief Animasi"}
+                            ? "Revision Mode"
+                            : "Motion Brief"}
                         </span>
                       </label>
                       <textarea
                         className="ms2-textarea"
-                        placeholder="Contoh: Lentera emas Ramadan seamless loop, ikon roket startup transparan, atau grafik pertumbuhan bisnis…"
+                        placeholder="e.g. Golden Ramadan lantern seamless loop, transparent startup rocket icon, or business KPI chart…"
                         value={themePrompt}
                         onChange={(e) => setThemePrompt(e.target.value)}
                       />
@@ -2150,14 +2035,14 @@ export default function MotionStudioPanel({
                     {revisionNotes.length > 0 && (
                       <div className="ms2-notes-box">
                         <div className="md-field-label">
-                          <span>Catatan Coretan Frame ({revisionNotes.length})</span>
+                          <span>Frame Revision Notes ({revisionNotes.length})</span>
                           <button
                             type="button"
                             className="md-btn md-btn--sm md-btn--ghost"
                             style={{ height: 20, padding: "0 6px", fontSize: 10.5 }}
                             onClick={() => setRevisionNotes([])}
                           >
-                            Hapus Semua
+                            Clear All
                           </button>
                         </div>
                         {revisionNotes.map((n, idx) => (
@@ -2166,7 +2051,7 @@ export default function MotionStudioPanel({
                               type="button"
                               className="ms2-note-pill tabular-nums"
                               onClick={() => seekTo(n.timeSec, false)}
-                              title="Lompat ke detik catatan ini"
+                              title="Jump to this note's frame"
                             >
                               #{idx + 1}{" "}
                               {n.kind === "box"
@@ -2180,7 +2065,7 @@ export default function MotionStudioPanel({
                               type="text"
                               className="md-input"
                               style={{ height: 28, fontSize: 11.5 }}
-                              placeholder="Apa yang diubah di sini?…"
+                              placeholder="Describe the adjustment here…"
                               value={n.note}
                               onChange={(e) => {
                                 const val = e.target.value
@@ -2207,184 +2092,70 @@ export default function MotionStudioPanel({
                       </div>
                     )}
 
-                    {/* AI MODE SWITCH: FREE WEB AI (DEFAULT) vs API KEY */}
+                    {/* AI ACCOUNT SELECTOR & GENERATE CODE ACTIONS (OPTION B) */}
                     <div className="md-field-group">
                       <div className="md-field-label">
-                        <span>AI Generator</span>
-                        <div className="md-segmented">
+                        <span>AI Account</span>
+                        {onAddWebAiAccount && (
                           <button
                             type="button"
-                            className={`md-seg-btn ${
-                              aiMode === "web_account" ? "is-active" : ""
-                            }`}
-                            onClick={() => setAiMode("web_account")}
+                            className="md-btn md-btn--sm md-btn--ghost"
+                            style={{ height: 20, padding: "0 6px", fontSize: 10.5 }}
+                            onClick={onAddWebAiAccount}
                           >
-                            🌐 AI Gratis
+                            + Add Account
                           </button>
-                          <button
-                            type="button"
-                            className={`md-seg-btn ${
-                              aiMode === "api_key" ? "is-active" : ""
-                            }`}
-                            onClick={() => setAiMode("api_key")}
-                          >
-                            🔑 API Key
-                          </button>
-                        </div>
+                        )}
                       </div>
 
-                      {aiMode === "web_account" ? (
-                        <>
-                          {webAiAccounts.length > 0 ? (
-                            <select
-                              className="md-select"
-                              value={selectedWebAccountId}
-                              onChange={(e) => setSelectedWebAccountId(e.target.value)}
-                            >
-                              {webAiAccounts.map((acc) => (
-                                <option key={acc.id} value={acc.id}>
-                                  [{acc.providerName}] {acc.name}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <div
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: 8,
-                              }}
-                            >
-                              <span className="md-field-hint">
-                                Belum ada akun AI di menu Accounts (tetap bisa Copy
-                                Prompt ke browser).
-                              </span>
-                              {onAddWebAiAccount && (
-                                <button
-                                  type="button"
-                                  className="md-btn md-btn--sm"
-                                  onClick={onAddWebAiAccount}
-                                >
-                                  + Akun
-                                </button>
-                              )}
-                            </div>
-                          )}
-
-                          <div
-                            style={{
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: 7,
-                              marginTop: 4,
-                            }}
-                          >
-                            <button
-                              type="button"
-                              className="md-btn md-btn--accent"
-                              style={{ width: "100%", justifyContent: "center" }}
-                              onClick={() => void handleLaunchWebAccountBridge()}
-                            >
-                              {revisionNotes.length > 0
-                                ? `🚀 Kirim Revisi (${revisionNotes.length} Catatan) ke AI Gratis →`
-                                : "🚀 Kirim ke AI Gratis →"}
-                            </button>
-                            <button
-                              type="button"
-                              className="md-btn md-btn--soft"
-                              style={{ width: "100%", justifyContent: "center" }}
-                              onClick={() => void tryApplyClipboardScene(false)}
-                            >
-                              ⚡ Terapkan Hasil AI dari Clipboard
-                            </button>
-                          </div>
-                        </>
+                      {webAiAccounts.length > 0 ? (
+                        <select
+                          className="md-select"
+                          value={selectedWebAccountId}
+                          onChange={(e) => setSelectedWebAccountId(e.target.value)}
+                        >
+                          {webAiAccounts.map((acc) => (
+                            <option key={acc.id} value={acc.id}>
+                              [{acc.providerName}] {acc.name}
+                            </option>
+                          ))}
+                        </select>
                       ) : (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-                            <select
-                              className="md-select"
-                              value={selectedProvider}
-                              onChange={(e) => {
-                                const prov = e.target.value
-                                setSelectedProvider(prov)
-                                const meta = aiProviders.find((p) => p.name === prov)
-                                if (meta) setSelectedModel(meta.default_model)
-                              }}
-                            >
-                              {(aiProviders.length > 0
-                                ? aiProviders
-                                : [
-                                    {
-                                      id: "gemini",
-                                      name: "Gemini",
-                                      key_count: 0,
-                                      default_model: "gemini-2.5-flash",
-                                    },
-                                    {
-                                      id: "openai",
-                                      name: "OpenAI",
-                                      key_count: 0,
-                                      default_model: "gpt-4o",
-                                    },
-                                    {
-                                      id: "openrouter",
-                                      name: "OpenRouter",
-                                      key_count: 0,
-                                      default_model: "google/gemini-2.5-flash",
-                                    },
-                                  ]
-                              ).map((p) => (
-                                <option key={p.id} value={p.name}>
-                                  {p.name} ({p.key_count} key)
-                                </option>
-                              ))}
-                            </select>
-                            <input
-                              type="text"
-                              className="md-input"
-                              value={selectedModel}
-                              onChange={(e) => setSelectedModel(e.target.value)}
-                              placeholder="Model ID"
-                            />
-                          </div>
-
-                          {(!activeProviderMeta || activeProviderMeta.key_count === 0) && (
-                            <div className="md-path-row">
-                              <input
-                                type="password"
-                                className="md-input"
-                                placeholder={`${selectedProvider} API Key…`}
-                                value={inlineApiKey}
-                                onChange={(e) => setInlineApiKey(e.target.value)}
-                              />
-                              <button
-                                type="button"
-                                className="md-btn md-btn--sm"
-                                disabled={savingApiKey || !inlineApiKey.trim()}
-                                onClick={() => void handleSaveInlineApiKey()}
-                              >
-                                Save
-                              </button>
-                            </div>
-                          )}
-
-                          <button
-                            type="button"
-                            className="md-btn md-btn--accent"
-                            style={{ width: "100%", justifyContent: "center" }}
-                            disabled={aiBusy}
-                            onClick={() => void handleGenerateViaApiKey()}
-                          >
-                            {aiBusy
-                              ? "✨ Menulis Scene…"
-                              : revisionNotes.length > 0
-                              ? `✨ Revisi Scene (${revisionNotes.length} Catatan)`
-                              : "✨ Generate Animasi (1-Klik)"}
-                          </button>
-                        </div>
+                        <span className="md-field-hint">
+                          Connect a ChatGPT, Claude, or Gemini session in Accounts (or copy
+                          the generated prompt directly to clipboard).
+                        </span>
                       )}
+
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 7,
+                          marginTop: 4,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="md-btn md-btn--accent"
+                          style={{ width: "100%", justifyContent: "center" }}
+                          onClick={() => void handleLaunchWebAccountBridge()}
+                        >
+                          {revisionNotes.length > 0
+                            ? `Revise Code (${revisionNotes.length} Note${
+                                revisionNotes.length > 1 ? "s" : ""
+                              }) →`
+                            : "Generate Code →"}
+                        </button>
+                        <button
+                          type="button"
+                          className="md-btn md-btn--soft"
+                          style={{ width: "100%", justifyContent: "center" }}
+                          onClick={() => void tryApplyClipboardScene(false)}
+                        >
+                          Apply Code from Clipboard
+                        </button>
+                      </div>
 
                       {aiError && (
                         <div className="md-inline-warn" style={{ color: "var(--md-red)" }}>
@@ -2434,7 +2205,7 @@ export default function MotionStudioPanel({
                           {dims.width} × {dims.height}
                         </span>
                       </span>
-                      <div className="md-preset-group" role="radiogroup">
+                      <div className="md-preset-group ms2-preset-3col" role="radiogroup">
                         {(["16:9", "9:16", "1:1"] as MotionAspectId[]).map((asp) => (
                           <button
                             key={asp}
@@ -2452,7 +2223,7 @@ export default function MotionStudioPanel({
 
                     <div className="md-field-group">
                       <span className="md-field-label">Resolution</span>
-                      <div className="md-preset-group" role="radiogroup">
+                      <div className="md-preset-group ms2-preset-3col" role="radiogroup">
                         {(
                           [
                             { id: "720p", label: "720p" },
@@ -2685,7 +2456,7 @@ export default function MotionStudioPanel({
                         <input
                           type="text"
                           className="md-input"
-                          placeholder="Pilih folder (atau kosongkan untuk Save As)…"
+                          placeholder="Select output directory (or leave blank for Save As)…"
                           value={outputDir}
                           onChange={(e) => setOutputDir(e.target.value)}
                         />
@@ -2811,7 +2582,7 @@ export default function MotionStudioPanel({
                             marginBottom: 4,
                           }}
                         >
-                          ✓ Tersimpan ({(lastExportResult.bytes / (1024 * 1024)).toFixed(2)}{" "}
+                          ✓ Saved ({(lastExportResult.bytes / (1024 * 1024)).toFixed(2)}{" "}
                           MB · {(lastExportResult.elapsed_ms / 1000).toFixed(1)}s)
                         </div>
                         <button
@@ -2824,7 +2595,7 @@ export default function MotionStudioPanel({
                             })
                           }
                         >
-                          📂 Tampilkan di Windows Explorer
+                          Show in Explorer
                         </button>
                       </div>
                     )}
@@ -2944,9 +2715,9 @@ export default function MotionStudioPanel({
           >
             <div className="md-modal-head">
               <div>
-                <strong style={{ fontSize: 15 }}>Pilih Style Motion Studio</strong>
+                <strong style={{ fontSize: 15 }}>Motion Style Library</strong>
                 <div className="md-field-hint">
-                  Hover kartu untuk melihat animasi live · Klik kartu untuk memilih style
+                  Hover any card for a live preview · Click to apply style
                 </div>
               </div>
               <button
@@ -2991,7 +2762,7 @@ export default function MotionStudioPanel({
                   <input
                     type="text"
                     className="md-input"
-                    placeholder="Cari style…"
+                    placeholder="Search styles…"
                     value={styleSearch}
                     onChange={(e) => setStyleSearch(e.target.value)}
                   />
@@ -3014,7 +2785,7 @@ export default function MotionStudioPanel({
                         setStyleId(st.id)
                         setHoveredStyleCardId(null)
                         setStyleModalOpen(false)
-                        showToast(`Style dipilih: ${st.name}`)
+                        showToast(`Selected style: ${st.name}`)
                       }}
                     >
                       <StylePreviewThumbnail
@@ -3026,7 +2797,7 @@ export default function MotionStudioPanel({
                         <span className="ms2-style-card-title">{st.name}</span>
                         {isSelected && (
                           <span className="md-status-badge md-status-badge--green">
-                            Dipilih
+                            Selected
                           </span>
                         )}
                       </div>
@@ -3062,8 +2833,7 @@ export default function MotionStudioPanel({
               <div>
                 <strong style={{ fontSize: 14 }}>motlab Scene Code (`renderAt`)</strong>
                 <div className="md-field-hint">
-                  Engine aktif: {dimension.toUpperCase()} · Perubahan disimpan sebagai
-                  versi baru
+                  Active engine: {dimension.toUpperCase()} · Edits save as a new non-destructive version
                 </div>
               </div>
               <button
@@ -3099,7 +2869,7 @@ export default function MotionStudioPanel({
                     if (ok) setCodeModalOpen(false)
                   }}
                 >
-                  📋 Paste dari Clipboard
+                  Paste Code from Clipboard
                 </button>
               </div>
               <textarea
