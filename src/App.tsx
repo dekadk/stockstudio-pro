@@ -33,6 +33,8 @@ import BgRemoverPanel from "./components/BgRemoverPanel"
 import MarketInsightPanel, { type MarketCatalogCache } from "./components/MarketInsightPanel"
 import MetadataPanel from "./components/MetadataPanel"
 import MotionStudioPanel from "./components/MotionStudioPanel"
+import { getMotionSession } from "./motion/session-store"
+import { copyPngDataUrlToClipboard } from "./motion/visual-bridge"
 import ProviderBrandLogo from "./components/ProviderBrandLogo"
 import brandLogoOrange from "./assets/branding/iconssoren.svg"
 import brandLogoWhite from "./assets/branding/iconssputih.svg"
@@ -3450,6 +3452,11 @@ function FlowShell({
   const [canGoBack, setCanGoBack] = useState(false)
   const [canGoForward, setCanGoForward] = useState(false)
   const [isNavigating, setIsNavigating] = useState(false)
+  const [bridgeCopiedStep, setBridgeCopiedStep] = useState<"img" | "prompt" | null>(() => {
+    if (!motionBridgeActive) return null
+    return getMotionSession().bridgeImageDataUrl ? "img" : "prompt"
+  })
+  const bridgeSession = motionBridgeActive ? getMotionSession() : null
   const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuWrapRef = useRef<HTMLDivElement>(null)
@@ -3764,14 +3771,85 @@ function FlowShell({
         </div>
         <div className="flow-controls">
           {motionBridgeActive && onReturnToMotionStudio && (
-            <button
-              type="button"
-              className="btn-brand-orange btn-compact"
-              onClick={onReturnToMotionStudio}
-              title="Ambil kode yang sudah di-Copy dari AI dan langsung jalankan di Motion Studio"
-            >
-              ⚡ Terapkan Kode ke Motion Studio →
-            </button>
+            <>
+              {bridgeSession?.bridgeImageDataUrl && (
+                <button
+                  type="button"
+                  className="secondary btn-compact"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    borderColor:
+                      bridgeCopiedStep === "img" ? "rgba(254, 147, 0, 0.65)" : undefined,
+                  }}
+                  onClick={async () => {
+                    if (!bridgeSession.bridgeImageDataUrl) return
+                    const ok = await copyPngDataUrlToClipboard(
+                      bridgeSession.bridgeImageDataUrl
+                    )
+                    if (ok) setBridgeCopiedStep("img")
+                  }}
+                  title="Salin Gambar Referensi / Screenshot Revisi ke Clipboard lalu tekan Ctrl+V di kotak chat AI"
+                >
+                  <img
+                    src={bridgeSession.bridgeImageDataUrl}
+                    alt="Bridge preview"
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderRadius: 4,
+                      objectFit: "cover",
+                      border: "1px solid rgba(255,255,255,0.2)",
+                    }}
+                  />
+                  <span>
+                    {bridgeCopiedStep === "img"
+                      ? "✓ ① Gambar Siap (Ctrl+V)"
+                      : `① Copy ${bridgeSession.bridgeImageLabel || "Gambar"}`}
+                  </span>
+                </button>
+              )}
+
+              {bridgeSession?.bridgePromptText && (
+                <button
+                  type="button"
+                  className="secondary btn-compact"
+                  style={{
+                    borderColor:
+                      bridgeCopiedStep === "prompt"
+                        ? "rgba(254, 147, 0, 0.65)"
+                        : undefined,
+                  }}
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(bridgeSession.bridgePromptText)
+                      setBridgeCopiedStep("prompt")
+                    } catch {}
+                  }}
+                  title="Salin Prompt Teks motlab ke Clipboard lalu tekan Ctrl+V di kotak chat AI"
+                >
+                  {bridgeSession.bridgeImageDataUrl
+                    ? bridgeCopiedStep === "prompt"
+                      ? "✓ ② Prompt Siap (Ctrl+V)"
+                      : "② 📝 Copy Prompt"
+                    : bridgeCopiedStep === "prompt"
+                    ? "✓ 📝 Prompt Siap (Ctrl+V)"
+                    : "📝 Copy Prompt"}
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="btn-brand-orange btn-compact"
+                onClick={onReturnToMotionStudio}
+                title="Ambil kode yang sudah di-Copy dari AI dan langsung jalankan di Motion Studio"
+              >
+                {bridgeSession?.bridgeImageDataUrl
+                  ? "③ ⚡ Terapkan Kode →"
+                  : "⚡ Terapkan Kode ke Motion Studio →"}
+              </button>
+            </>
           )}
           <div className="mini-navigator" ref={menuWrapRef}>
             <button

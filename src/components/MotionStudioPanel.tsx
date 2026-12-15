@@ -32,6 +32,11 @@ import {
 } from "../motion/skill-prompt"
 import { getMotionStyleById, MOTION_STYLES } from "../motion/styles-catalog"
 import {
+  analyzeImageVisualFingerprint,
+  composeWebAiBridgeImage,
+  copyPngDataUrlToClipboard,
+} from "../motion/visual-bridge"
+import {
   MotionAnnotationNote,
   MotionAnnotationTool,
   MotionAspectId,
@@ -990,23 +995,62 @@ export default function MotionStudioPanel({
   const handleLaunchWebAccountBridge = async (overrideBrief?: string) => {
     setAiError(null)
     const compiled = compileSkillPrompt(overrideBrief)
-    try {
-      await navigator.clipboard.writeText(compiled)
-    } catch {
-      setAiError("Gagal menyalin prompt motlab ke clipboard.")
-      return
+
+    // Capture annotated frame snapshot if user drew revision notes on an active scene
+    let annotatedFrameUrl: string | null = null
+    if (activeCode.trim() && revisionNotes.length > 0 && sandboxReady) {
+      try {
+        annotatedFrameUrl = await requestSandboxFrame(currentFrame, currentTime, false)
+      } catch {
+        annotatedFrameUrl = null
+      }
+    }
+
+    const bridgeImg = await composeWebAiBridgeImage({
+      refAssets,
+      annotatedFrameDataUrl: annotatedFrameUrl,
+      revisionNotes,
+    })
+
+    patchMotionSession({
+      bridgePromptText: compiled,
+      bridgeImageDataUrl: bridgeImg?.pngDataUrl ?? null,
+      bridgeImageLabel: bridgeImg?.label ?? "",
+    })
+
+    if (bridgeImg) {
+      const imgCopied = await copyPngDataUrlToClipboard(bridgeImg.pngDataUrl)
+      if (!imgCopied) {
+        try {
+          await navigator.clipboard.writeText(compiled)
+        } catch {
+          setAiError("Gagal menyalin ke clipboard.")
+          return
+        }
+      }
+    } else {
+      try {
+        await navigator.clipboard.writeText(compiled)
+      } catch {
+        setAiError("Gagal menyalin prompt motlab ke clipboard.")
+        return
+      }
     }
 
     if (!selectedWebAccountId || !onOpenWebAiAccount) {
       showToast(
-        "Prompt motlab tersalin ke clipboard! Tempel (Ctrl+V) di ChatGPT/Claude/Gemini Anda lalu klik 'Terapkan Hasil AI'."
+        bridgeImg
+          ? "Gambar Referensi tersalin ke clipboard! Tempel di AI Web, atau tambah Akun AI di menu Accounts."
+          : "Prompt motlab tersalin ke clipboard! Tempel (Ctrl+V) di ChatGPT/Claude/Gemini Anda."
       )
       return
     }
 
     patchMotionSession({ pendingClipboardAutoApply: true })
     showToast(
-      "Prompt motlab tersalin! Tekan Ctrl+V di AI, klik 'Copy code', lalu kembali ke Motion Studio."
+      bridgeImg
+        ? "① Gambar siap di-Ctrl+V ke chat AI → lalu klik '② Copy Prompt' di bar atas!"
+        : "Prompt motlab tersalin! Tekan Ctrl+V di AI, klik 'Copy code', lalu kembali ke Motion Studio."
     )
     onOpenWebAiAccount(selectedWebAccountId)
   }
@@ -1315,14 +1359,18 @@ export default function MotionStudioPanel({
             const reader = new FileReader()
             reader.onload = () => {
               if (typeof reader.result === "string") {
-                setRefAssets((prev) => [
-                  ...prev,
-                  {
-                    id: `asset_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                    name: f.name,
-                    dataUrl: reader.result as string,
-                  },
-                ])
+                const dataUrl = reader.result
+                void analyzeImageVisualFingerprint(dataUrl).then((visualMeta) => {
+                  setRefAssets((prev) => [
+                    ...prev,
+                    {
+                      id: `asset_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                      name: f.name,
+                      dataUrl,
+                      visualMeta,
+                    },
+                  ])
+                })
               }
             }
             reader.readAsDataURL(f)
@@ -2067,9 +2115,19 @@ export default function MotionStudioPanel({
                         </div>
                         <div className="ms2-asset-strip">
                           {refAssets.map((asset) => (
-                            <span className="ms2-asset-chip" key={asset.id}>
+                            <span
+                              className="ms2-asset-chip"
+                              key={asset.id}
+                              title={
+                                asset.visualMeta
+                                  ? `${asset.name} · ${asset.visualMeta.width}×${asset.visualMeta.height} (${
+                                      asset.visualMeta.hasAlphaTransparency ? "Alpha PNG" : "Opaque"
+                                    }) · Palette: ${asset.visualMeta.dominantPalette.join(", ")}`
+                                  : asset.name
+                              }
+                            >
                               <img src={asset.dataUrl} alt={asset.name} />
-                              <span title={asset.name}>{asset.name}</span>
+                              <span>{asset.name}</span>
                               <button
                                 type="button"
                                 className="ms2-asset-remove"

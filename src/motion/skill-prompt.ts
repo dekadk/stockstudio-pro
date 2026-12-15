@@ -100,14 +100,27 @@ export function buildMotionSkillPrompt(input: BuildMotionSkillPromptInput): stri
   const assets = input.refAssets || []
   const refSection =
     assets.length > 0
-      ? `\nUPLOADED REFERENCE ASSETS (${assets.length} file(s): ${assets
-          .map((a, idx) => `[${idx}] "${a.name}"`)
-          .join(", ")}):
-- Integrate the uploaded image(s)/logo(s) via \`api.refImages[i]\` (2D) or \`api.refTextures[i]\` (3D) (always guard against null so the scene still renders standalone), and match their brand palette.`
+      ? `\nUPLOADED REFERENCE ASSETS (${assets.length} file(s) — ALSO AVAILABLE IN RUNTIME AS \`api.refImages[i]\` / \`api.refTextures[i]\`):
+${assets
+  .map((a, idx) => {
+    const m = a.visualMeta
+    const metaDesc = m
+      ? `${m.width}×${m.height}px (${m.aspectLabel}), ${
+          m.hasAlphaTransparency
+            ? "Transparent PNG Cutout/Logo"
+            : "Opaque Full-Frame Image"
+        }, Dominant Brand Hex Palette: [${m.dominantPalette.join(", ")}]`
+      : "Image asset loaded in sandbox"
+    return `  • [${idx}] "${a.name}" — ${metaDesc}`
+  })
+  .join("\n")}
+- VISUAL ASSET INTEGRATION: Match the exact Dominant Brand Hex Palette above (and inspect the attached reference image if pasted in chat). Draw/animate the uploaded asset(s) via \`api.refImages[i]\` (2D \`ctx.drawImage\`, preserving its aspect ratio!) or \`api.refTextures[i]\` (3D textured plane/material with \`transparent: true\` when PNG cutout), always guarding against null so the scene never crashes.`
       : ""
 
   const notesBlock = hasNotes
-    ? `\nMOTLAB FRAME REVISION NOTES (selection.json — apply EVERY numbered spatial/directional note accurately while keeping approved parts of the scene intact):\n` +
+    ? `\nMOTLAB FRAME REVISION NOTES (selection.json — if an Annotated Revision Frame image is attached in chat, the orange numbered markers #1..#${
+        input.revisionNotes!.length
+      } correspond directly to these instructions; apply EVERY note accurately while keeping approved work intact):\n` +
       input.revisionNotes!.map((n, i) => formatAnnotationNote(n, i)).join("\n")
     : ""
 

@@ -80,10 +80,19 @@ export interface MotionStyleDefinition {
   previewSpec: MotionPreviewableSpec
 }
 
+export interface MotionRefVisualMeta {
+  width: number
+  height: number
+  aspectLabel: string
+  hasAlphaTransparency: boolean
+  dominantPalette: string[]
+}
+
 export interface MotionRefAsset {
   id: string
   name: string
   dataUrl: string
+  visualMeta?: MotionRefVisualMeta
 }
 
 export interface MotionCheckFinding {

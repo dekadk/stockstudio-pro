@@ -43,6 +43,9 @@ export interface PersistedMotionSession {
   annotatorTool: MotionAnnotationTool
   revisionNotes: MotionAnnotationNote[]
   pendingClipboardAutoApply: boolean
+  bridgePromptText: string
+  bridgeImageDataUrl: string | null
+  bridgeImageLabel: string
 }
 
 let sessionSnapshot: PersistedMotionSession = {
@@ -75,6 +78,9 @@ let sessionSnapshot: PersistedMotionSession = {
   annotatorTool: "none",
   revisionNotes: [],
   pendingClipboardAutoApply: false,
+  bridgePromptText: "",
+  bridgeImageDataUrl: null,
+  bridgeImageLabel: "",
 }
 
 export function getMotionSession(): PersistedMotionSession {
