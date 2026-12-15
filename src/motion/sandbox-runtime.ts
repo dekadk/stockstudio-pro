@@ -275,25 +275,12 @@ function disposeThreeResources() {
   glCamera = null
 }
 
-async function loadReferenceImage(dataUrl: string | null): Promise<void> {
-  refImageEl = null
-  if (refTexture) {
-    refTexture.dispose()
-    refTexture = null
-  }
-  if (!dataUrl) return
-
-  await new Promise<void>((resolve) => {
+async function fetchImageElement(dataUrl: string | null): Promise<HTMLImageElement | null> {
+  if (!dataUrl) return null
+  return await new Promise<HTMLImageElement | null>((resolve) => {
     const img = new Image()
-    img.onload = () => {
-      refImageEl = img
-      const tex = new THREE.Texture(img)
-      tex.colorSpace = THREE.SRGBColorSpace
-      tex.needsUpdate = true
-      refTexture = tex
-      resolve()
-    }
-    img.onerror = () => resolve()
+    img.onload = () => resolve(img)
+    img.onerror = () => resolve(null)
     img.src = dataUrl
   })
 }
@@ -498,12 +485,56 @@ async function captureDeterministicFrameDataUrl(
   })
 }
 
+let activeLoadSeq = 0
+
 async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: "MOTION_LOAD_SCENE" }>) {
+  const myLoadSeq = ++activeLoadSeq
   isPlaying = false
+
+  // Step 1: Perform ALL async work (reference image + dynamic Blob ESM import)
+  // BEFORE touching or creating `stageCanvas`, `glRenderer`, or `glScene`.
+  // If a newer `MOTION_LOAD_SCENE` arrives while we await, abort cleanly so two
+  // scenes can NEVER overlap or leak geometry into the same `THREE.Scene`!
+  const loadedImg = await fetchImageElement(msg.referenceImageDataUrl)
+  if (myLoadSeq !== activeLoadSeq) return
+
+  let mod: Record<string, unknown>
+  let localBlobUrl: string | null = null
+  try {
+    const esmSource = normalizeSourceToEsm(msg.code)
+    const blob = new Blob([esmSource], { type: "text/javascript" })
+    localBlobUrl = URL.createObjectURL(blob)
+    mod = (await import(/* @vite-ignore */ localBlobUrl)) as Record<string, unknown>
+  } catch (err) {
+    if (localBlobUrl) URL.revokeObjectURL(localBlobUrl)
+    if (myLoadSeq !== activeLoadSeq) return
+    const message = err instanceof Error ? err.message : String(err)
+    postToParent({
+      type: "MOTION_SCENE_LOADED",
+      requestId: msg.requestId,
+      ok: false,
+      error: message,
+      discoveredParams: [],
+    })
+    return
+  }
+
+  if (myLoadSeq !== activeLoadSeq) {
+    if (localBlobUrl) URL.revokeObjectURL(localBlobUrl)
+    return
+  }
+
+  // Step 2: Atomic synchronous swap — dispose previous scene, create fresh canvas & context,
+  // and run `setup(api)` exclusively on the brand-new isolated `glScene`.
   disposeThreeResources()
   ctx2d = null
   userState = undefined
   activeModule = null
+  if (activeBlobUrl) {
+    URL.revokeObjectURL(activeBlobUrl)
+    activeBlobUrl = null
+  }
+  activeBlobUrl = localBlobUrl
 
   activeDimension = msg.dimension
   canvasWidth = Math.max(64, Math.round(msg.width))
@@ -514,7 +545,14 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
   transparentBg = msg.transparentBg
 
   recreateCanvasElement()
-  await loadReferenceImage(msg.referenceImageDataUrl)
+
+  refImageEl = loadedImg
+  if (loadedImg) {
+    const tex = new THREE.Texture(loadedImg)
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.needsUpdate = true
+    refTexture = tex
+  }
 
   if (activeDimension === "2d") {
     ctx2d = stageCanvas.getContext("2d", { alpha: true, willReadFrequently: false })
@@ -561,17 +599,7 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
     }
   }
 
-  if (activeBlobUrl) {
-    URL.revokeObjectURL(activeBlobUrl)
-    activeBlobUrl = null
-  }
-
   try {
-    const esmSource = normalizeSourceToEsm(msg.code)
-    const blob = new Blob([esmSource], { type: "text/javascript" })
-    activeBlobUrl = URL.createObjectURL(blob)
-    const mod = await import(/* @vite-ignore */ activeBlobUrl)
-
     const discoveredParams = sanitizeDiscoveredParams(mod.params)
     const mergedParams: MotionParamValues = {}
     for (const p of discoveredParams) {
@@ -584,17 +612,17 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
 
     const setupFn =
       typeof mod.setup === "function"
-        ? mod.setup
+        ? (mod.setup as (api: Record<string, unknown>) => unknown)
         : typeof mod.__autoSetup === "function"
-        ? mod.__autoSetup
+        ? (mod.__autoSetup as (api: Record<string, unknown>) => unknown)
         : undefined
     const renderFn =
       typeof mod.renderAt === "function"
-        ? mod.renderAt
+        ? (mod.renderAt as (t: number, api: Record<string, unknown>) => void)
         : typeof mod.__autoRenderAt === "function"
-        ? mod.__autoRenderAt
+        ? (mod.__autoRenderAt as (t: number, api: Record<string, unknown>) => void)
         : typeof mod.default === "function"
-        ? mod.default
+        ? (mod.default as (t: number, api: Record<string, unknown>) => void)
         : null
 
     if (!renderFn) {

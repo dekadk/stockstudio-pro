@@ -102,114 +102,206 @@ interface MotionAiGenerateResp {
   model_used: string
 }
 
+interface Cpp3dCatalogRecipeDetail {
+  mood?: string
+  scale?: string
+  camera?: string
+  movement?: string
+  light?: string
+  signature?: string
+  form?: string
+  surface?: string
+  optics?: string
+  timing?: string
+  action?: string
+  mechanism?: string
+  check?: string
+  bypass?: string
+}
+
 interface Cpp3dCatalogEntry {
   id: string
+  number?: number
   name: string
+  style?: string
   look: string
   subjects: string[]
   terms: string[]
   cues: string[]
-}
-
-function hslToHex(h: number, s: number, l: number): string {
-  const sn = s / 100
-  const ln = l / 100
-  const a = sn * Math.min(ln, 1 - ln)
-  const f = (n: number) => {
-    const k = (n + h / 30) % 12
-    const color = ln - a * Math.max(Math.min(k - 3, 9 - k, 1), -1)
-    return Math.round(255 * color)
-      .toString(16)
-      .padStart(2, "0")
-  }
-  return `#${f(0)}${f(8)}${f(4)}`
-}
-
-function hashIdToHue(id: string): number {
-  let h = 0
-  for (let i = 0; i < id.length; i++) {
-    h = (h * 31 + id.charCodeAt(i)) % 360
-  }
-  return h
-}
-
-function resolveBasePresetAndOverridesForCatalog(entry: Cpp3dCatalogEntry): {
-  basePreset: MotionCharacterPreset
-  paramOverrides: MotionParamValues
-  palette: string[]
-} {
-  const lookLower = entry.look.toLowerCase()
-  const hue = hashIdToHue(`${entry.id}:${entry.name}`)
-  const compHue = (hue + 145) % 360
-  const warmAccent = hslToHex(hue, 76, 56)
-  const coolAccent = hslToHex(compHue, 72, 58)
-  const deepTone = hslToHex((hue + 20) % 360, 28, 22)
-  const softTone = hslToHex((hue + 35) % 360, 48, 72)
-
-  let targetId = "cpp3d-brass-marquetry"
-  let paramOverrides: MotionParamValues = {
-    brassColor: warmAccent,
-    forestColor: deepTone,
-    emberColor: coolAccent,
-  }
-
-  if (lookLower.includes("glass") || lookLower.includes("light") || lookLower.includes("surreal")) {
-    targetId = "cpp3d-prismatic-glass"
-    paramOverrides = {
-      warmLight: warmAccent,
-      coolLight: coolAccent,
-      crystalTint: softTone,
-    }
-  } else if (
-    lookLower.includes("sculpt") ||
-    lookLower.includes("puppet") ||
-    lookLower.includes("painter") ||
-    lookLower.includes("natural")
-  ) {
-    targetId = "cpp3d-tactile-clay"
-    paramOverrides = {
-      terracotta: warmAccent,
-      sage: coolAccent,
-      sand: softTone,
-    }
-  } else if (
-    lookLower.includes("graphic") ||
-    lookLower.includes("scientific") ||
-    lookLower.includes("drawing")
-  ) {
-    targetId = "cpp3d-architectural-grid"
-    paramOverrides = {
-      rimOrange: warmAccent,
-      rimCyan: coolAccent,
-    }
-  }
-
-  const basePreset =
-    MOTION_CHARACTER_PRESETS.find((p) => p.id === targetId) ??
-    MOTION_CHARACTER_PRESETS.find((p) => p.dimension === "3d")!
-
-  return {
-    basePreset,
-    paramOverrides,
-    palette: [deepTone, warmAccent, coolAccent, softTone],
-  }
+  palette?: string[]
+  brightness?: number
+  tile?: string
+  recipe?: Cpp3dCatalogRecipeDetail
 }
 
 function catalogEntryToRecipe(entry: Cpp3dCatalogEntry): Cpp3dStyleRecipe {
-  const { palette } = resolveBasePresetAndOverridesForCatalog(entry)
+  const pal =
+    Array.isArray(entry.palette) && entry.palette.length >= 3
+      ? entry.palette
+      : ["#181b22", "#fe9300", "#38bdf8", "#e5e7eb"]
+  const r = entry.recipe
+  const tilePath = entry.tile || `tiles/${entry.id}.webp`
   return {
     id: entry.id,
-    style: entry.name,
+    number: entry.number,
+    style: entry.style ? `${entry.name} (${entry.style})` : entry.name,
     collection: entry.look,
-    mood: entry.terms.slice(1, 3).join(" · ") || entry.look,
-    camera: "Cinematic procedural framing",
-    movement: "Smooth harmonic seamless loop",
-    light: "Directional key + atmospheric rim",
-    form: entry.terms.join(", "),
-    surface: entry.cues[0] || entry.terms.join(", "),
-    optics: entry.cues.slice(1).join(" · ") || "Physical lighting with soft shadows",
-    timing: "Continuous periodic motion across api.progress * api.tau",
-    palette,
+    mood: r?.mood || entry.terms.slice(1, 3).join(" · ") || entry.look,
+    scale: r?.scale || undefined,
+    camera: r?.camera || "Cinematic procedural framing",
+    movement: r?.movement || "Smooth harmonic seamless loop",
+    light: r?.light || "Directional key + atmospheric rim",
+    signature: r?.signature || entry.cues[0] || undefined,
+    form: r?.form || entry.terms.join(", "),
+    surface: r?.surface || entry.cues[0] || entry.terms.join(", "),
+    optics: r?.optics || entry.cues.slice(1).join(" · ") || "Physical lighting with soft shadows",
+    timing: r?.timing || "Continuous periodic motion across api.progress * api.tau",
+    mechanism: r?.mechanism || undefined,
+    referenceAction: r?.action || undefined,
+    qualityCheck: r?.check || undefined,
+    avoidBypass: r?.bypass || undefined,
+    brightness: entry.brightness,
+    tileUrl: `${CPP_3D_STYLES_ATLAS_URL.replace(/\/$/, "")}/${tilePath.replace(/^\//, "")}`,
+    palette: pal,
+  }
+}
+
+function buildCatalogStarterSceneCode(recipe: Cpp3dStyleRecipe): string {
+  const bg = recipe.palette[0] || "#1a1d24"
+  const c1 = recipe.palette[1] || "#fe9300"
+  const c2 = recipe.palette[2] || "#38bdf8"
+  const c3 = recipe.palette[3] || c1
+  const c4 = recipe.palette[4] || c2
+  const isBright = (recipe.brightness ?? 45) >= 62 || /transmit|backlit/i.test(recipe.light)
+  return `export const params = [
+  { key: "fieldColor", label: "Field / Background", type: "color", default: "${bg}" },
+  { key: "primaryStain", label: "Primary Tone", type: "color", default: "${c1}" },
+  { key: "secondaryStain", label: "Secondary Tone", type: "color", default: "${c2}" },
+  { key: "accentTone", label: "Accent Tone", type: "color", default: "${c4}" },
+  { key: "reliefStrength", label: "Optical Relief", type: "number", default: 1.0, min: 0.2, max: 2.0, step: 0.05 }
+];
+
+export function setup(api) {
+  const THREE = api.THREE;
+  const quadGeo = new THREE.PlaneGeometry(2, 2);
+  const uniforms = {
+    uPhase: { value: 0 },
+    uAspect: { value: api.width / Math.max(1, api.height) },
+    uField: { value: new THREE.Color("${bg}") },
+    uC1: { value: new THREE.Color("${c1}") },
+    uC2: { value: new THREE.Color("${c2}") },
+    uC3: { value: new THREE.Color("${c3}") },
+    uAccent: { value: new THREE.Color("${c4}") },
+    uRelief: { value: 1.0 },
+    uBright: { value: ${isBright ? "1.0" : "0.0"} },
+    uAlpha: { value: api.transparentBg ? 1.0 : 0.0 }
+  };
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    uniforms,
+    vertexShader: \`
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    \`,
+    fragmentShader: \`
+      varying vec2 vUv;
+      uniform float uPhase;
+      uniform float uAspect;
+      uniform vec3 uField;
+      uniform vec3 uC1;
+      uniform vec3 uC2;
+      uniform vec3 uC3;
+      uniform vec3 uAccent;
+      uniform float uRelief;
+      uniform float uBright;
+      uniform float uAlpha;
+
+      float blobField(vec2 p, float ph) {
+        vec2 cA = vec2(-0.34 * cos(ph), 0.14 * sin(ph * 2.0));
+        vec2 cB = vec2(0.34 * cos(ph), -0.14 * sin(ph * 2.0));
+        vec2 cC = vec2(0.08 * sin(ph), 0.22 * cos(ph));
+        float dA = exp(-dot(p - cA, p - cA) * 7.5);
+        float dB = exp(-dot(p - cB, p - cB) * 7.5);
+        float dC = 0.55 * exp(-dot(p - cC, p - cC) * 14.0);
+        float wave = 0.06 * sin(p.x * 16.0 - ph * 2.0) * cos(p.y * 14.0 + ph);
+        return dA + dB + dC + wave * (dA + dB);
+      }
+
+      void main() {
+        vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0) * 1.65;
+        float eps = 0.012;
+        float f0 = blobField(p, uPhase);
+        float fx = blobField(p + vec2(eps, 0.0), uPhase) - f0;
+        float fy = blobField(p + vec2(0.0, eps), uPhase) - f0;
+        float nomarski = (fx * 0.75 - fy * 0.66) / eps * 0.085 * uRelief;
+
+        float mask = smoothstep(0.16, 0.85, f0);
+        float core = smoothstep(0.58, 1.12, f0);
+        vec3 stain = mix(uC1, uC2, smoothstep(-0.5, 0.5, p.x));
+        stain = mix(stain, uAccent, core * 0.72);
+
+        vec3 base = mix(uField, uC3, 0.14 * (1.0 - length(p) * 0.45));
+        vec3 col = mix(base, stain, mask * (uBright > 0.5 ? 0.78 : 0.88));
+        col += nomarski * (uBright > 0.5 ? vec3(0.95, 0.93, 0.86) : uAccent * 0.9);
+        float rim = smoothstep(0.28, 0.36, f0) * (1.0 - smoothstep(0.36, 0.48, f0));
+        col = mix(col, uAccent, rim * 0.35);
+
+        float outAlpha = uAlpha > 0.5 ? clamp(mask + rim, 0.0, 1.0) : 1.0;
+        gl_FragColor = vec4(clamp(col, 0.0, 1.0), outAlpha);
+      }
+    \`
+  });
+  const quad = new THREE.Mesh(quadGeo, mat);
+  quad.frustumCulled = false;
+  api.scene.add(quad);
+  return { uniforms };
+}
+
+export function renderAt(t, api) {
+  const THREE = api.THREE;
+  const u = api.state.uniforms;
+  const p = api.params || {};
+  u.uPhase.value = api.progress * api.tau;
+  u.uAspect.value = api.width / Math.max(1, api.height);
+  if (p.fieldColor) u.uField.value.set(p.fieldColor);
+  if (p.primaryStain) u.uC1.value.set(p.primaryStain);
+  if (p.secondaryStain) u.uC2.value.set(p.secondaryStain);
+  if (p.accentTone) u.uAccent.value.set(p.accentTone);
+  u.uRelief.value = Number(p.reliefStrength ?? 1.0);
+  u.uAlpha.value = api.transparentBg ? 1.0 : 0.0;
+  api.scene.background = api.transparentBg ? null : new THREE.Color(p.fieldColor || "${bg}");
+}
+`
+}
+
+function buildCatalogVirtualPreset(
+  entry: Cpp3dCatalogEntry,
+  recipeOverride?: Cpp3dStyleRecipe | null
+): MotionCharacterPreset {
+  const recipe = recipeOverride ?? catalogEntryToRecipe(entry)
+  return {
+    id: `atlas-${entry.id}`,
+    dimension: "3d",
+    badge: `3D · ATLAS #${entry.id.toUpperCase()}`,
+    name: `#${entry.id} · ${entry.name}`,
+    description: recipe.signature || entry.cues[0] || entry.look,
+    recommendedExport: "mp4",
+    defaultConfig: {
+      aspect: "16:9",
+      resolution: "1080p",
+      fps: 30,
+      durationSec: 6,
+      seamlessLoop: true,
+      transparentBg: false,
+    },
+    recipe3d: recipe,
+    promptHint: `Tulis subjek animasi Anda dalam gaya "${entry.name}" (contoh: pembelahan sel, tetesan cairan, logo produk)…`,
+    starterCode: buildCatalogStarterSceneCode(recipe),
   }
 }
 
@@ -372,6 +464,10 @@ export default function MotionStudioPanel({
   const [catalogQuery, setCatalogQuery] = useState<string>("")
   const [catalogLook, setCatalogLook] = useState<string>("all")
   const [catalogPage, setCatalogPage] = useState<number>(0)
+  const [atlasThumbFailed, setAtlasThumbFailed] = useState(false)
+  const [awaitingClipboardApply, setAwaitingClipboardApply] = useState<boolean>(() =>
+    Boolean(getMotionSession().pendingClipboardAutoApply && getMotionSession().activePreset)
+  )
   const [selectedCatalogEntry, setSelectedCatalogEntry] = useState<Cpp3dCatalogEntry | null>(
     initial.selectedCatalogEntry
   )
@@ -547,30 +643,31 @@ export default function MotionStudioPanel({
 
   const openCatalogRecipe = useCallback(
     (entry: Cpp3dCatalogEntry, recipeOverride: Cpp3dStyleRecipe | null = null) => {
-    const { basePreset, paramOverrides } = resolveBasePresetAndOverridesForCatalog(entry)
-    setHoveredCardId(null)
-    setSandboxReady(false)
-    setSelectedCatalogEntry(entry)
-    setAtlasRecipeOverride(recipeOverride)
-    setActivePreset(basePreset)
-    setDimension("3d")
-    setConfig({ ...basePreset.defaultConfig })
-    setCodeDraft(basePreset.starterCode)
-    setActiveCode(basePreset.starterCode)
-    setExportFormat(basePreset.recommendedExport)
-    setParamSchema([])
-    setParamValues(paramOverrides)
-    setRevisionNotes([])
-    setPinMode(false)
-    setSceneError(null)
-    setAiError(null)
-    setCheckReport(null)
-    setCurrentTime(0)
-    setCurrentFrame(0)
-    setIsPlaying(true)
-    setInspectorTab("ai")
-  },
-  []
+      const virtualPreset = buildCatalogVirtualPreset(entry, recipeOverride)
+      setHoveredCardId(null)
+      setAtlasThumbFailed(false)
+      setSandboxReady(false)
+      setSelectedCatalogEntry(entry)
+      setAtlasRecipeOverride(recipeOverride)
+      setActivePreset(virtualPreset)
+      setDimension("3d")
+      setConfig({ ...virtualPreset.defaultConfig })
+      setCodeDraft(virtualPreset.starterCode)
+      setActiveCode(virtualPreset.starterCode)
+      setExportFormat(virtualPreset.recommendedExport)
+      setParamSchema([])
+      setParamValues({})
+      setRevisionNotes([])
+      setPinMode(false)
+      setSceneError(null)
+      setAiError(null)
+      setCheckReport(null)
+      setCurrentTime(0)
+      setCurrentFrame(0)
+      setIsPlaying(true)
+      setInspectorTab("ai")
+    },
+    []
   )
 
   // Auto-apply code from clipboard if returning from Web Account Co-Pilot Bridge!
@@ -618,7 +715,12 @@ export default function MotionStudioPanel({
   useEffect(() => {
     if (getMotionSession().pendingClipboardAutoApply && activePreset) {
       patchMotionSession({ pendingClipboardAutoApply: false })
-      void tryApplyClipboardScene(true)
+      setAwaitingClipboardApply(true)
+      void tryApplyClipboardScene(true).finally(() => {
+        setAwaitingClipboardApply(false)
+      })
+    } else {
+      setAwaitingClipboardApply(false)
     }
   }, [activePreset, tryApplyClipboardScene])
 
@@ -652,7 +754,7 @@ export default function MotionStudioPanel({
   )
 
   useEffect(() => {
-    if (!activePreset || !sandboxReady || !activeCode.trim()) return
+    if (!activePreset || !sandboxReady || !activeCode.trim() || awaitingClipboardApply) return
     const reqId = `load_${++reqSeqRef.current}`
     setSceneError(null)
     postToSandbox({
@@ -674,6 +776,7 @@ export default function MotionStudioPanel({
     activePreset,
     sandboxReady,
     activeCode,
+    awaitingClipboardApply,
     dimension,
     dims.width,
     dims.height,
@@ -1125,22 +1228,46 @@ export default function MotionStudioPanel({
   // ---------------------------------------------------------------------------
   // VIEW 0: MOTION STUDIO MODULAR HUB CARDS (3D STYLE & 2D STYLE)
   // ---------------------------------------------------------------------------
+  const findCatalogEntryMatch = (rawIdOrName: string, styleHint?: string): Cpp3dCatalogEntry | null => {
+    const clean = rawIdOrName.trim().replace(/^#/, "").toLowerCase()
+    const asNum = /^\d+$/.test(clean) ? Number(clean) : NaN
+    const hintLower = (styleHint || "").trim().toLowerCase()
+    return (
+      catalogEntries.find((e) => e.id.toLowerCase() === clean) ??
+      (!Number.isNaN(asNum) ? catalogEntries.find((e) => e.number === asNum) : undefined) ??
+      (hintLower
+        ? catalogEntries.find(
+            (e) =>
+              (e.style && e.style.toLowerCase() === hintLower) ||
+              e.name.toLowerCase() === hintLower
+          )
+        : undefined) ??
+      catalogEntries.find(
+        (e) =>
+          `${e.id} - ${e.name}`.toLowerCase() === clean ||
+          (e.number !== undefined &&
+            `#${String(e.number).padStart(3, "0")} (${e.id}) - ${e.name}`.toLowerCase() === clean) ||
+          (e.style && e.style.toLowerCase() === clean) ||
+          e.name.toLowerCase() === clean
+      ) ??
+      catalogEntries.find(
+        (e) =>
+          e.id.toLowerCase().startsWith(clean) ||
+          e.name.toLowerCase().includes(clean) ||
+          (e.style && e.style.toLowerCase().includes(clean)) ||
+          e.terms.some((t) => t.toLowerCase().includes(clean))
+      ) ??
+      null
+    )
+  }
+
   const handlePickFromAtlasInput = () => {
     const raw = atlasPickInput.trim().replace(/^#/, "")
     if (!raw) {
-      showToast("Ketik ID atau nama style dari Atlas (contoh: 01a, 07a, 158b).")
+      showToast("Ketik ID, nomor, atau nama style dari Atlas (contoh: 18b, 059, DIC Microscopy).")
       return
     }
-    const lower = raw.toLowerCase()
-    const exactId =
-      catalogEntries.find((e) => e.id.toLowerCase() === lower) ??
-      catalogEntries.find((e) => `${e.id} - ${e.name}`.toLowerCase() === lower) ??
-      catalogEntries.find(
-        (e) =>
-          e.id.toLowerCase().startsWith(lower) ||
-          e.name.toLowerCase().includes(lower) ||
-          e.terms.some((t) => t.toLowerCase().includes(lower))
-      )
+    const exactId = findCatalogEntryMatch(raw)
     if (!exactId) {
       showToast(`Style "${raw}" tidak ditemukan di katalog 630 cpp-3d-styles.`)
       return
@@ -1152,15 +1279,6 @@ export default function MotionStudioPanel({
   // ---------------------------------------------------------------------------
   // Atlas bridge: "Copy recipe" (C++ brief) -> Three.js skill prompt -> Web AI -> apply
   // ---------------------------------------------------------------------------
-  const findCatalogEntryById = (rawId: string): Cpp3dCatalogEntry | null => {
-    const lower = rawId.toLowerCase()
-    return (
-      catalogEntries.find((e) => e.id.toLowerCase() === lower) ??
-      catalogEntries.find((e) => e.id.toLowerCase() === lower.padStart(3, "0")) ??
-      null
-    )
-  }
-
   const handleAtlasSendToWebAi = async () => {
     let raw = ""
     try {
@@ -1169,7 +1287,9 @@ export default function MotionStudioPanel({
       raw = ""
     }
     const parsed = parseAtlasCopiedRecipe(raw)
-    let entry: Cpp3dCatalogEntry | null = parsed ? findCatalogEntryById(parsed.id) : null
+    let entry: Cpp3dCatalogEntry | null = parsed
+      ? findCatalogEntryMatch(parsed.id, parsed.style)
+      : null
     if (!entry && !parsed) entry = selectedCatalogEntry
     if (!entry && !parsed) {
       showToast(
@@ -1181,6 +1301,7 @@ export default function MotionStudioPanel({
       entry = {
         id: parsed.id,
         name: parsed.style,
+        style: parsed.style,
         look: "Atlas",
         subjects: [],
         terms: [parsed.style],
@@ -1193,25 +1314,25 @@ export default function MotionStudioPanel({
     const recipe: Cpp3dStyleRecipe = parsed
       ? {
           ...baseRecipe,
-          id: parsed.id || entry.id,
-          style: parsed.style || entry.name,
-          mood: parsed.signature || baseRecipe.mood,
+          style: baseRecipe.style || parsed.style,
+          signature: parsed.signature || baseRecipe.signature,
           form: parsed.form || baseRecipe.form,
           surface: parsed.surface || baseRecipe.surface,
           optics: parsed.optics || baseRecipe.optics,
           timing: parsed.timing || baseRecipe.timing,
+          referenceAction: parsed.referenceScene || baseRecipe.referenceAction,
         }
       : baseRecipe
 
-    const { basePreset, paramOverrides } = resolveBasePresetAndOverridesForCatalog(entry)
+    const virtualPreset = buildCatalogVirtualPreset(entry, recipe)
     const skillPrompt = buildMotionSkillPrompt({
       userPrompt:
         aiPrompt.trim() ||
         (parsed?.referenceScene
-          ? `Create a seamless looping animation in the "${recipe.style}" visual style (reference: ${parsed.referenceScene})`
+          ? `Create a seamless looping animation in the "${recipe.style}" visual style`
           : `Create a seamless looping animation in the "${recipe.style}" visual style`),
       dimension: "3d",
-      config: basePreset.defaultConfig,
+      config: virtualPreset.defaultConfig,
       recipe3d: recipe,
       hasReferenceImage: Boolean(refImageDataUrl),
       existingCode: null,
@@ -1228,12 +1349,12 @@ export default function MotionStudioPanel({
     const webId = selectedWebAccountId || webAiAccounts[0]?.id || ""
     patchMotionSession({
       activeHubCard: "3d-style",
-      activePreset: basePreset,
+      activePreset: virtualPreset,
       dimension: "3d",
-      config: { ...basePreset.defaultConfig },
-      codeDraft: basePreset.starterCode,
-      activeCode: basePreset.starterCode,
-      paramValues: paramOverrides,
+      config: { ...virtualPreset.defaultConfig },
+      codeDraft: virtualPreset.starterCode,
+      activeCode: virtualPreset.starterCode,
+      paramValues: {},
       selectedCatalogEntry: entry,
       atlasRecipeOverride: recipe,
       pendingClipboardAutoApply: Boolean(webId && onOpenWebAiAccount),
@@ -1388,7 +1509,9 @@ export default function MotionStudioPanel({
             <datalist id="cpp3d-atlas-datalist">
               {catalogEntries.map((item) => (
                 <option key={item.id} value={`${item.id} - ${item.name}`}>
-                  {item.look} · {item.terms.slice(0, 3).join(", ")}
+                  {item.number ? `#${String(item.number).padStart(3, "0")} · ` : ""}
+                  {item.style ? `${item.style} · ` : ""}
+                  {item.look}
                 </option>
               ))}
             </datalist>
@@ -1424,7 +1547,7 @@ export default function MotionStudioPanel({
               className="ms-atlas-iframe"
               src={CPP_3D_STYLES_ATLAS_URL}
               title="C++ 3D Styles Interactive Atlas (630 Styles)"
-              allow="fullscreen"
+              allow="fullscreen; clipboard-write"
             />
           </div>
         ) : (
@@ -1923,11 +2046,22 @@ export default function MotionStudioPanel({
                 onMouseEnter={() => setMiniPreviewHovered(true)}
                 onMouseLeave={() => setMiniPreviewHovered(false)}
               >
-                <StylePreviewThumbnail
-                  preset={activePreset}
-                  isHovered={miniPreviewHovered}
-                  compact
-                />
+                {shownRecipe?.tileUrl && !atlasThumbFailed ? (
+                  <div className="ms-preview-thumb">
+                    <img
+                      src={shownRecipe.tileUrl}
+                      alt={`${activeProjectLabel} official Atlas preview`}
+                      className="ms-preview-poster"
+                      onError={() => setAtlasThumbFailed(true)}
+                    />
+                  </div>
+                ) : (
+                  <StylePreviewThumbnail
+                    preset={activePreset}
+                    isHovered={miniPreviewHovered}
+                    compact
+                  />
+                )}
                 <div className="ms-style-mini-meta">
                   <strong>{activeProjectLabel}</strong>
                   <span>

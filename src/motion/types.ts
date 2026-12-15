@@ -46,16 +46,25 @@ export type MotionParamValues = Record<string, number | string | boolean>
  */
 export interface Cpp3dStyleRecipe {
   id: string
+  number?: number
   style: string
   collection: string
   mood: string
+  scale?: string
   camera: string
   movement: string
   light: string
+  signature?: string
   form: string
   surface: string
   optics: string
   timing: string
+  mechanism?: string
+  referenceAction?: string
+  qualityCheck?: string
+  avoidBypass?: string
+  brightness?: number
+  tileUrl?: string
   palette: string[]
 }
 

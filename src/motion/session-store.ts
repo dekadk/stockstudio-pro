@@ -20,13 +20,36 @@ import type {
 export type MotionAiMode = "api_key" | "web_account"
 export type ThreeDSubView = "atlas" | "templates"
 
+export interface PersistedCatalogRecipeDetail {
+  mood?: string
+  scale?: string
+  camera?: string
+  movement?: string
+  light?: string
+  signature?: string
+  form?: string
+  surface?: string
+  optics?: string
+  timing?: string
+  action?: string
+  mechanism?: string
+  check?: string
+  bypass?: string
+}
+
 export interface PersistedCatalogEntry {
   id: string
+  number?: number
   name: string
+  style?: string
   look: string
   subjects: string[]
   terms: string[]
   cues: string[]
+  palette?: string[]
+  brightness?: number
+  tile?: string
+  recipe?: PersistedCatalogRecipeDetail
 }
 
 export interface PersistedMotionSession {
