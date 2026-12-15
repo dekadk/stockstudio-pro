@@ -9,7 +9,7 @@ on:
       tag:
         description: Release tag to build
         required: true
-        default: v1.3.0
+        default: v1.4.0
       publish:
         description: Publish release immediately (required for Tauri auto-updater)
         type: boolean
@@ -168,7 +168,7 @@ jobs:
         with:
           tagName: ${{ env.RELEASE_TAG }}
           releaseName: StockStudio Pro ${{ env.RELEASE_TAG }}
-          releaseBody: Signed StockStudio Pro ${{ env.RELEASE_TAG }} release (Mastering suite with AI Upscaler, AI Remove BG, and Vector Optimizer Logo/Mascot & Pattern modes + Visual Audit, clean 4-pillar sidebar, uniform grids, persistent background jobs, and one-click auto-updater).
+          releaseBody: Signed StockStudio Pro ${{ env.RELEASE_TAG }} release (Motion Studio powered by motlab Code-to-Video with Split Studio HUD, Multimodal Zero-API-Key Free Web AI Bridge, Pin/Box/Pencil Frame Annotator, Version Compare, & 4K/.MOV Alpha/.GIF export, plus Full-Frame Market Insight, Unified Account/License/Info Hub, and one-click auto-updater).
           releaseDraft: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
           prerelease: false
           includeUpdaterJson: true
