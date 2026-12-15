@@ -1,3 +1,17 @@
+// =============================================================================
+// StockStudio Pro — Motion Studio v2 (Split Studio HUD + Full `motlab` Engine)
+//
+// Adopts the unified Split Studio HUD layout (`.md-shell` / `.md-workspace-layout`
+// / `.md-hud-sidebar` / `.md-hud-footer`) shared with Upscaler, Remove BG, and
+// Metadata, while maximizing `motlab` Code-to-Video capabilities:
+// - Direct Theme/Keyword input + Auto/Manual Style Dropdown + `[⊞]` Style Preview Pop-up
+// - Zero-API-Key Free Web AI Bridge (ChatGPT / Claude / Gemini Web) + optional API Key
+// - Non-destructive Version History (`v1`, `v2`, `v3`... + Synchronized Split Compare)
+// - Visual Frame Annotator (`● Pin`, `▢ Box Region`, `✎ Directional Pencil Stroke`)
+// - Automated `motlab check` Frame-by-Frame Motion & Loop QA
+// - Multi-Asset Reference Images/Logos + Deterministic 2x SSAA Video Export
+// =============================================================================
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
@@ -6,42 +20,36 @@ import {
   startDirectHoverPreview,
 } from "../motion/hover-preview-engine"
 import {
-  CPP_3D_STYLES_ATLAS_URL,
-  MOTION_STUDIO_HUB_CARDS,
-  MotionHubCardId,
-} from "../motion/hub-cards"
-import { MOTION_CHARACTER_PRESETS } from "../motion/presets"
-import {
   getMotionSession,
   MotionAiMode,
   patchMotionSession,
-  ThreeDSubView,
 } from "../motion/session-store"
 import {
   buildMotionSkillPrompt,
   extractMotionCodeFromAiResponse,
+  inferDimensionFromSceneCode,
   looksLikeNonJsAnswer,
-  parseAtlasCopiedRecipe,
 } from "../motion/skill-prompt"
+import { getMotionStyleById, MOTION_STYLES } from "../motion/styles-catalog"
 import {
-  Cpp3dStyleRecipe,
   MotionAnnotationNote,
+  MotionAnnotationTool,
   MotionAspectId,
-  MotionCharacterPreset,
+  MotionBackdropMode,
   MotionCheckReport,
+  MotionCutVersion,
   MotionDimension,
   MotionExportFormat,
   MotionParamControl,
   MotionParamValues,
+  MotionPreviewableSpec,
   MotionProjectConfig,
+  MotionRefAsset,
   MotionResolutionId,
   ParentToSandboxMessage,
   resolveCanvasDimensions,
   SandboxToParentMessage,
 } from "../motion/types"
-
-type GalleryFilter = "all" | MotionDimension | "recipes"
-type InspectorTab = "ai" | "controls" | "code" | "export"
 
 export interface MotionWebAccountItem {
   id: string
@@ -102,207 +110,24 @@ interface MotionAiGenerateResp {
   model_used: string
 }
 
-interface Cpp3dCatalogRecipeDetail {
-  mood?: string
-  scale?: string
-  camera?: string
-  movement?: string
-  light?: string
-  signature?: string
-  form?: string
-  surface?: string
-  optics?: string
-  timing?: string
-  action?: string
-  mechanism?: string
-  check?: string
-  bypass?: string
-}
-
-interface Cpp3dCatalogEntry {
-  id: string
-  number?: number
-  name: string
-  style?: string
-  look: string
-  subjects: string[]
-  terms: string[]
-  cues: string[]
-  palette?: string[]
-  brightness?: number
-  tile?: string
-  recipe?: Cpp3dCatalogRecipeDetail
-}
-
-function catalogEntryToRecipe(entry: Cpp3dCatalogEntry): Cpp3dStyleRecipe {
-  const pal =
-    Array.isArray(entry.palette) && entry.palette.length >= 3
-      ? entry.palette
-      : ["#181b22", "#fe9300", "#38bdf8", "#e5e7eb"]
-  const r = entry.recipe
-  const tilePath = entry.tile || `tiles/${entry.id}.webp`
-  return {
-    id: entry.id,
-    number: entry.number,
-    style: entry.style ? `${entry.name} (${entry.style})` : entry.name,
-    collection: entry.look,
-    mood: r?.mood || entry.terms.slice(1, 3).join(" · ") || entry.look,
-    scale: r?.scale || undefined,
-    camera: r?.camera || "Cinematic procedural framing",
-    movement: r?.movement || "Smooth harmonic seamless loop",
-    light: r?.light || "Directional key + atmospheric rim",
-    signature: r?.signature || entry.cues[0] || undefined,
-    form: r?.form || entry.terms.join(", "),
-    surface: r?.surface || entry.cues[0] || entry.terms.join(", "),
-    optics: r?.optics || entry.cues.slice(1).join(" · ") || "Physical lighting with soft shadows",
-    timing: r?.timing || "Continuous periodic motion across api.progress * api.tau",
-    mechanism: r?.mechanism || undefined,
-    referenceAction: r?.action || undefined,
-    qualityCheck: r?.check || undefined,
-    avoidBypass: r?.bypass || undefined,
-    brightness: entry.brightness,
-    tileUrl: `${CPP_3D_STYLES_ATLAS_URL.replace(/\/$/, "")}/${tilePath.replace(/^\//, "")}`,
-    palette: pal,
+function StatusBadge({ status, label }: { status: string; label?: string }) {
+  const s = (status || "").toLowerCase()
+  let tone = ""
+  let fallback = status || "Ready"
+  if (s === "running") {
+    tone = "md-status-badge--running"
+    fallback = "Rendering…"
+  } else if (s === "completed" || s === "ready") {
+    tone = "md-status-badge--green"
+    fallback = "Ready"
+  } else if (s === "failed" || s === "error") {
+    tone = "md-status-badge--red"
+    fallback = "Error"
+  } else if (s === "warn" || s === "idle") {
+    tone = "md-status-badge--amber"
+    fallback = "Idle"
   }
-}
-
-function buildCatalogStarterSceneCode(recipe: Cpp3dStyleRecipe): string {
-  const bg = recipe.palette[0] || "#1a1d24"
-  const c1 = recipe.palette[1] || "#fe9300"
-  const c2 = recipe.palette[2] || "#38bdf8"
-  const c3 = recipe.palette[3] || c1
-  const c4 = recipe.palette[4] || c2
-  const isBright = (recipe.brightness ?? 45) >= 62 || /transmit|backlit/i.test(recipe.light)
-  return `export const params = [
-  { key: "fieldColor", label: "Field / Background", type: "color", default: "${bg}" },
-  { key: "primaryStain", label: "Primary Tone", type: "color", default: "${c1}" },
-  { key: "secondaryStain", label: "Secondary Tone", type: "color", default: "${c2}" },
-  { key: "accentTone", label: "Accent Tone", type: "color", default: "${c4}" },
-  { key: "reliefStrength", label: "Optical Relief", type: "number", default: 1.0, min: 0.2, max: 2.0, step: 0.05 }
-];
-
-export function setup(api) {
-  const THREE = api.THREE;
-  const quadGeo = new THREE.PlaneGeometry(2, 2);
-  const uniforms = {
-    uPhase: { value: 0 },
-    uAspect: { value: api.width / Math.max(1, api.height) },
-    uField: { value: new THREE.Color("${bg}") },
-    uC1: { value: new THREE.Color("${c1}") },
-    uC2: { value: new THREE.Color("${c2}") },
-    uC3: { value: new THREE.Color("${c3}") },
-    uAccent: { value: new THREE.Color("${c4}") },
-    uRelief: { value: 1.0 },
-    uBright: { value: ${isBright ? "1.0" : "0.0"} },
-    uAlpha: { value: api.transparentBg ? 1.0 : 0.0 }
-  };
-  const mat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    depthTest: false,
-    uniforms,
-    vertexShader: \`
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(position.xy, 0.0, 1.0);
-      }
-    \`,
-    fragmentShader: \`
-      varying vec2 vUv;
-      uniform float uPhase;
-      uniform float uAspect;
-      uniform vec3 uField;
-      uniform vec3 uC1;
-      uniform vec3 uC2;
-      uniform vec3 uC3;
-      uniform vec3 uAccent;
-      uniform float uRelief;
-      uniform float uBright;
-      uniform float uAlpha;
-
-      float blobField(vec2 p, float ph) {
-        vec2 cA = vec2(-0.34 * cos(ph), 0.14 * sin(ph * 2.0));
-        vec2 cB = vec2(0.34 * cos(ph), -0.14 * sin(ph * 2.0));
-        vec2 cC = vec2(0.08 * sin(ph), 0.22 * cos(ph));
-        float dA = exp(-dot(p - cA, p - cA) * 7.5);
-        float dB = exp(-dot(p - cB, p - cB) * 7.5);
-        float dC = 0.55 * exp(-dot(p - cC, p - cC) * 14.0);
-        float wave = 0.06 * sin(p.x * 16.0 - ph * 2.0) * cos(p.y * 14.0 + ph);
-        return dA + dB + dC + wave * (dA + dB);
-      }
-
-      void main() {
-        vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0) * 1.65;
-        float eps = 0.012;
-        float f0 = blobField(p, uPhase);
-        float fx = blobField(p + vec2(eps, 0.0), uPhase) - f0;
-        float fy = blobField(p + vec2(0.0, eps), uPhase) - f0;
-        float nomarski = (fx * 0.75 - fy * 0.66) / eps * 0.085 * uRelief;
-
-        float mask = smoothstep(0.16, 0.85, f0);
-        float core = smoothstep(0.58, 1.12, f0);
-        vec3 stain = mix(uC1, uC2, smoothstep(-0.5, 0.5, p.x));
-        stain = mix(stain, uAccent, core * 0.72);
-
-        vec3 base = mix(uField, uC3, 0.14 * (1.0 - length(p) * 0.45));
-        vec3 col = mix(base, stain, mask * (uBright > 0.5 ? 0.78 : 0.88));
-        col += nomarski * (uBright > 0.5 ? vec3(0.95, 0.93, 0.86) : uAccent * 0.9);
-        float rim = smoothstep(0.28, 0.36, f0) * (1.0 - smoothstep(0.36, 0.48, f0));
-        col = mix(col, uAccent, rim * 0.35);
-
-        float outAlpha = uAlpha > 0.5 ? clamp(mask + rim, 0.0, 1.0) : 1.0;
-        gl_FragColor = vec4(clamp(col, 0.0, 1.0), outAlpha);
-      }
-    \`
-  });
-  const quad = new THREE.Mesh(quadGeo, mat);
-  quad.frustumCulled = false;
-  api.scene.add(quad);
-  return { uniforms };
-}
-
-export function renderAt(t, api) {
-  const THREE = api.THREE;
-  const u = api.state.uniforms;
-  const p = api.params || {};
-  u.uPhase.value = api.progress * api.tau;
-  u.uAspect.value = api.width / Math.max(1, api.height);
-  if (p.fieldColor) u.uField.value.set(p.fieldColor);
-  if (p.primaryStain) u.uC1.value.set(p.primaryStain);
-  if (p.secondaryStain) u.uC2.value.set(p.secondaryStain);
-  if (p.accentTone) u.uAccent.value.set(p.accentTone);
-  u.uRelief.value = Number(p.reliefStrength ?? 1.0);
-  u.uAlpha.value = api.transparentBg ? 1.0 : 0.0;
-  api.scene.background = api.transparentBg ? null : new THREE.Color(p.fieldColor || "${bg}");
-}
-`
-}
-
-function buildCatalogVirtualPreset(
-  entry: Cpp3dCatalogEntry,
-  recipeOverride?: Cpp3dStyleRecipe | null
-): MotionCharacterPreset {
-  const recipe = recipeOverride ?? catalogEntryToRecipe(entry)
-  return {
-    id: `atlas-${entry.id}`,
-    dimension: "3d",
-    badge: `3D · ATLAS #${entry.id.toUpperCase()}`,
-    name: `#${entry.id} · ${entry.name}`,
-    description: recipe.signature || entry.cues[0] || entry.look,
-    recommendedExport: "mp4",
-    defaultConfig: {
-      aspect: "16:9",
-      resolution: "1080p",
-      fps: 30,
-      durationSec: 6,
-      seamlessLoop: true,
-      transparentBg: false,
-    },
-    recipe3d: recipe,
-    promptHint: `Tulis subjek animasi Anda dalam gaya "${entry.name}" (contoh: pembelahan sel, tetesan cairan, logo produk)…`,
-    starterCode: buildCatalogStarterSceneCode(recipe),
-  }
+  return <span className={`md-status-badge ${tone}`}>{label || fallback}</span>
 }
 
 function exportFormatLabel(fmt: MotionExportFormat): string {
@@ -312,98 +137,97 @@ function exportFormatLabel(fmt: MotionExportFormat): string {
     case "mov":
       return ".MOV (ProRes 422)"
     case "mov_alpha":
-      return ".MOV Alpha (Transparent)"
+      return ".MOV Alpha (4444)"
     case "gif":
-      return ".GIF (256-Color Loop)"
+      return ".GIF Loop"
   }
 }
 
-// -----------------------------------------------------------------------------
-// Instant Poster + Single-Active Hover-to-Play Style Preview Component
-// -----------------------------------------------------------------------------
+function exportFormatExt(fmt: MotionExportFormat): string {
+  switch (fmt) {
+    case "mp4":
+      return "mp4"
+    case "mov":
+    case "mov_alpha":
+      return "mov"
+    case "gif":
+      return "gif"
+  }
+}
+
+function slugifyStem(raw: string): string {
+  const s = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 38)
+  return s || "motion-scene"
+}
 
 function StylePreviewThumbnail({
-  preset,
+  spec,
+  label,
   isHovered,
-  compact = false,
-  paramOverrides,
-  cacheKey,
 }: {
-  preset: MotionCharacterPreset
+  spec: MotionPreviewableSpec
+  label: string
   isHovered: boolean
-  compact?: boolean
-  paramOverrides?: MotionParamValues
-  cacheKey?: string
 }) {
   const [posterUrl, setPosterUrl] = useState<string>("")
-  const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [liveLoaded, setLiveLoaded] = useState(false)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
-  // Capture a 100% real frame directly from `preset.starterCode` (`renderAt`)
   useEffect(() => {
     let active = true
-    void captureRealPresetPoster(preset, paramOverrides, cacheKey).then((url) => {
-      if (active && url) {
-        setPosterUrl(url)
-      }
+    void captureRealPresetPoster(spec).then((url) => {
+      if (active && url) setPosterUrl(url)
     })
     return () => {
       active = false
     }
-  }, [preset, paramOverrides, cacheKey])
+  }, [spec])
 
   useEffect(() => {
     if (!isHovered || !canvasRef.current) {
       setLiveLoaded(false)
       return
     }
-    const controller = startDirectHoverPreview(
-      canvasRef.current,
-      preset,
-      {
-        onReady: () => setLiveLoaded(true),
-        onError: () => setLiveLoaded(false),
-      },
-      paramOverrides
-    )
+    const controller = startDirectHoverPreview(canvasRef.current, spec, {
+      onReady: () => setLiveLoaded(true),
+      onError: () => setLiveLoaded(false),
+    })
     return () => {
       controller.stop()
       setLiveLoaded(false)
     }
-  }, [isHovered, preset, paramOverrides])
+  }, [isHovered, spec])
 
   return (
     <div
-      className={`ms-preview-thumb ${
-        preset.defaultConfig.transparentBg ? "is-checker" : ""
+      className={`ms2-preview-thumb ${
+        spec.defaultConfig.transparentBg ? "is-checker" : ""
       }`}
     >
       {posterUrl && (
         <img
           src={posterUrl}
-          alt={`${preset.name} style preview`}
-          className={`ms-preview-poster ${isHovered && liveLoaded ? "is-hidden" : ""}`}
+          alt={`${label} preview`}
+          className={`ms2-preview-img ${isHovered && liveLoaded ? "is-hidden" : ""}`}
         />
       )}
       {isHovered && (
         <canvas
           ref={canvasRef}
-          className="ms-preview-live-canvas"
-          aria-label={`${preset.name} live preview`}
+          className="ms2-preview-canvas"
+          aria-label={`${label} live preview`}
         />
       )}
-      {!compact && (
-        <span className={`ms-preview-pill ${isHovered && liveLoaded ? "is-live" : ""}`}>
-          {isHovered ? (liveLoaded ? "● LIVE PREVIEW" : "STARTING…") : "HOVER TO PLAY"}
-        </span>
-      )}
+      <span className={`ms2-preview-badge ${isHovered && liveLoaded ? "is-live" : ""}`}>
+        {isHovered ? (liveLoaded ? "● LIVE" : "…") : "HOVER PREVIEW"}
+      </span>
     </div>
   )
 }
-
-// -----------------------------------------------------------------------------
-// Main Motion Studio Panel
-// -----------------------------------------------------------------------------
 
 export default function MotionStudioPanel({
   webAiAccounts = [],
@@ -416,34 +240,47 @@ export default function MotionStudioPanel({
 }) {
   const initial = useMemo(() => getMotionSession(), [])
 
-  const [activeHubCard, setActiveHubCard] = useState<MotionHubCardId | null>(
-    initial.activeHubCard
+  // Core Creative Brief, Style & Versioning State
+  const [themePrompt, setThemePrompt] = useState<string>(initial.themePrompt)
+  const [styleId, setStyleId] = useState<string>(initial.styleId || "auto")
+  const [versions, setVersions] = useState<MotionCutVersion[]>(initial.versions)
+  const [activeVersionId, setActiveVersionId] = useState<string | null>(
+    initial.activeVersionId
   )
-  const [threeDSubView, setThreeDSubView] = useState<ThreeDSubView>(
-    initial.threeDSubView
+  const [compareVersionId, setCompareVersionId] = useState<string | null>(
+    initial.compareVersionId
   )
-  const [atlasPickInput, setAtlasPickInput] = useState<string>("")
-  const [galleryFilter, setGalleryFilter] = useState<GalleryFilter>("all")
-  const [hoveredCardId, setHoveredCardId] = useState<string | null>(null)
-  const [miniPreviewHovered, setMiniPreviewHovered] = useState(false)
 
-  const [activePreset, setActivePreset] = useState<MotionCharacterPreset | null>(
-    initial.activePreset
-  )
+  // Engine & Canvas Configuration
   const [dimension, setDimension] = useState<MotionDimension>(initial.dimension)
   const [config, setConfig] = useState<MotionProjectConfig>(initial.config)
   const [codeDraft, setCodeDraft] = useState<string>(initial.codeDraft)
   const [activeCode, setActiveCode] = useState<string>(initial.activeCode)
   const [paramSchema, setParamSchema] = useState<MotionParamControl[]>([])
   const [paramValues, setParamValues] = useState<MotionParamValues>(initial.paramValues)
-  const [refImageDataUrl, setRefImageDataUrl] = useState<string | null>(
-    initial.refImageDataUrl
+  const [refAssets, setRefAssets] = useState<MotionRefAsset[]>(initial.refAssets)
+  const [backdropMode, setBackdropMode] = useState<MotionBackdropMode>(
+    initial.backdropMode
   )
-  const [refImageName, setRefImageName] = useState<string>(initial.refImageName)
 
-  // AI Co-Pilot & Revision Notes State
+  // `motlab` Frame Annotator (`pin` | `box` | `pencil`)
+  const [annotatorTool, setAnnotatorTool] = useState<MotionAnnotationTool>(
+    initial.annotatorTool
+  )
+  const [revisionNotes, setRevisionNotes] = useState<MotionAnnotationNote[]>(
+    initial.revisionNotes
+  )
+  const [draftDraw, setDraftDraw] = useState<{
+    kind: "box" | "pencil"
+    startX: number
+    startY: number
+    currX: number
+    currY: number
+    points: Array<{ x: number; y: number }>
+  } | null>(null)
+
+  // AI Co-Pilot State (Free Web AI Default + Optional API Key)
   const [aiMode, setAiMode] = useState<MotionAiMode>(initial.aiMode)
-  const [aiPrompt, setAiPrompt] = useState<string>(initial.aiPrompt)
   const [aiProviders, setAiProviders] = useState<MotionAiProviderStatus[]>([])
   const [selectedProvider, setSelectedProvider] = useState<string>(
     initial.selectedProvider
@@ -456,38 +293,13 @@ export default function MotionStudioPanel({
   const [selectedWebAccountId, setSelectedWebAccountId] = useState<string>(
     initial.selectedWebAccountId || webAiAccounts[0]?.id || ""
   )
-  const [pinMode, setPinMode] = useState<boolean>(false)
-  const [revisionNotes, setRevisionNotes] = useState<MotionAnnotationNote[]>(
-    initial.revisionNotes
-  )
-  const [catalogEntries, setCatalogEntries] = useState<Cpp3dCatalogEntry[]>([])
-  const [catalogQuery, setCatalogQuery] = useState<string>("")
-  const [catalogLook, setCatalogLook] = useState<string>("all")
-  const [catalogPage, setCatalogPage] = useState<number>(0)
-  const [atlasThumbFailed, setAtlasThumbFailed] = useState(false)
-  const [awaitingClipboardApply, setAwaitingClipboardApply] = useState<boolean>(() =>
-    Boolean(getMotionSession().pendingClipboardAutoApply && getMotionSession().activePreset)
-  )
-  const [selectedCatalogEntry, setSelectedCatalogEntry] = useState<Cpp3dCatalogEntry | null>(
-    initial.selectedCatalogEntry
-  )
-  const [atlasRecipeOverride, setAtlasRecipeOverride] = useState<Cpp3dStyleRecipe | null>(
-    initial.atlasRecipeOverride
-  )
 
-  // Playback, Diagnostics & Export State
-  const [sandboxReady, setSandboxReady] = useState(false)
-  const [isPlaying, setIsPlaying] = useState(true)
-  const [currentTime, setCurrentTime] = useState(0)
-  const [currentFrame, setCurrentFrame] = useState(0)
-  const [sceneError, setSceneError] = useState<string | null>(null)
-  const [checkReport, setCheckReport] = useState<MotionCheckReport | null>(null)
-  const [checking, setChecking] = useState(false)
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("ai")
+  // Output & Export State
+  const [outputDir, setOutputDir] = useState<string>(initial.outputDir)
   const [exportFormat, setExportFormat] = useState<MotionExportFormat>(
     initial.exportFormat
   )
-  const [supersample, setSupersample] = useState<boolean>(true)
+  const [supersample, setSupersample] = useState<boolean>(initial.supersample)
   const [ffmpegInfo, setFfmpegInfo] = useState<ExternalToolInfo | null>(null)
   const [ffmpegInstalling, setFfmpegInstalling] = useState(false)
   const [ffmpegInstallProgress, setFfmpegInstallProgress] = useState<{
@@ -504,58 +316,103 @@ export default function MotionStudioPanel({
     null
   )
   const [exportError, setExportError] = useState<string | null>(null)
+
+  // HUD Collapsible Sections & Modals
+  const [openSections, setOpenSections] = useState({
+    brief: true,
+    controls: true,
+    output: true,
+  })
+  const [styleModalOpen, setStyleModalOpen] = useState(false)
+  const [styleSearch, setStyleSearch] = useState("")
+  const [styleCategoryFilter, setStyleCategoryFilter] = useState<string>("All")
+  const [hoveredStyleCardId, setHoveredStyleCardId] = useState<string | null>(null)
+  const [codeModalOpen, setCodeModalOpen] = useState(false)
+  const [checkDrawerOpen, setCheckDrawerOpen] = useState(false)
+
+  // Sandbox Playback & QA State
+  const [sandboxReady, setSandboxReady] = useState(false)
+  const [compareSandboxReady, setCompareSandboxReady] = useState(false)
+  const [awaitingClipboardApply, setAwaitingClipboardApply] = useState<boolean>(() =>
+    Boolean(getMotionSession().pendingClipboardAutoApply)
+  )
+  const [autoCheckNextLoad, setAutoCheckNextLoad] = useState(false)
+  const [isPlaying, setIsPlaying] = useState(true)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [currentFrame, setCurrentFrame] = useState(0)
+  const [sceneError, setSceneError] = useState<string | null>(null)
+  const [checkReport, setCheckReport] = useState<MotionCheckReport | null>(null)
+  const [checking, setChecking] = useState(false)
   const [toastMsg, setToastMsg] = useState<string | null>(null)
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const compareIframeRef = useRef<HTMLIFrameElement | null>(null)
+  const refAssetInputRef = useRef<HTMLInputElement | null>(null)
   const reqSeqRef = useRef(0)
   const pendingCaptureMapRef = useRef<
     Map<string, { resolve: (dataUrl: string) => void; reject: (err: Error) => void }>
   >(new Map())
   const cancelExportRef = useRef(false)
 
-  // Keep session store synchronized so jumping to Web Account and back never loses work
+  const selectedStyle = useMemo(() => getMotionStyleById(styleId), [styleId])
+  const activeVersion = useMemo(
+    () => versions.find((v) => v.id === activeVersionId) ?? null,
+    [versions, activeVersionId]
+  )
+  const compareVersion = useMemo(
+    () =>
+      compareVersionId && compareVersionId !== activeVersionId
+        ? versions.find((v) => v.id === compareVersionId) ?? null
+        : null,
+    [versions, compareVersionId, activeVersionId]
+  )
+
+  // Persist workspace state across navigation to Free Web AI accounts
   useEffect(() => {
     patchMotionSession({
-      activeHubCard,
-      threeDSubView,
-      activePreset,
+      themePrompt,
+      styleId,
+      versions,
+      activeVersionId,
+      compareVersionId,
       dimension,
       config,
       codeDraft,
       activeCode,
       paramValues,
-      refImageDataUrl,
-      refImageName,
+      refAssets,
+      outputDir,
       exportFormat,
+      supersample,
+      backdropMode,
       aiMode,
-      aiPrompt,
       selectedProvider,
       selectedModel,
       selectedWebAccountId,
+      annotatorTool,
       revisionNotes,
-      selectedCatalogEntry,
-      atlasRecipeOverride,
     })
   }, [
-    selectedCatalogEntry,
-    atlasRecipeOverride,
-    activeHubCard,
-    threeDSubView,
-    activePreset,
+    themePrompt,
+    styleId,
+    versions,
+    activeVersionId,
+    compareVersionId,
     dimension,
     config,
     codeDraft,
     activeCode,
     paramValues,
-    refImageDataUrl,
-    refImageName,
+    refAssets,
+    outputDir,
     exportFormat,
+    supersample,
+    backdropMode,
     aiMode,
-    aiPrompt,
     selectedProvider,
     selectedModel,
     selectedWebAccountId,
+    annotatorTool,
     revisionNotes,
   ])
 
@@ -569,14 +426,84 @@ export default function MotionStudioPanel({
     setToastMsg(msg)
     window.setTimeout(() => {
       setToastMsg((curr) => (curr === msg ? null : curr))
-    }, 3000)
+    }, 3200)
   }, [])
 
   const postToSandbox = useCallback((msg: ParentToSandboxMessage) => {
-    const win = iframeRef.current?.contentWindow
-    if (!win) return
-    win.postMessage(msg, "*")
+    iframeRef.current?.contentWindow?.postMessage(msg, "*")
   }, [])
+
+  const postToCompareSandbox = useCallback((msg: ParentToSandboxMessage) => {
+    compareIframeRef.current?.contentWindow?.postMessage(msg, "*")
+  }, [])
+
+  const postToAllSandboxes = useCallback(
+    (msg: ParentToSandboxMessage) => {
+      postToSandbox(msg)
+      if (compareVersion) postToCompareSandbox(msg)
+    },
+    [compareVersion, postToCompareSandbox, postToSandbox]
+  )
+
+  // Register a brand-new `motlab` version (`v1`, `v2`, `v3`...) non-destructively
+  const commitNewSceneVersion = useCallback(
+    (newCode: string, summaryHint?: string) => {
+      const detectedDim = inferDimensionFromSceneCode(
+        newCode,
+        selectedStyle.enginePreference === "auto"
+          ? dimension
+          : selectedStyle.enginePreference
+      )
+      setAutoCheckNextLoad(true)
+      setDimension(detectedDim)
+      setCodeDraft(newCode)
+      setActiveCode(newCode)
+      setParamSchema([])
+      setParamValues({})
+      setRevisionNotes([])
+      setAnnotatorTool("none")
+      setSceneError(null)
+      setAiError(null)
+      setCheckReport(null)
+      setCurrentTime(0)
+      setCurrentFrame(0)
+      setIsPlaying(true)
+
+      setVersions((prev) => {
+        const nextNum = prev.length > 0 ? prev[prev.length - 1].versionNumber + 1 : 1
+        const newVer: MotionCutVersion = {
+          id: `cut_v${nextNum}_${Date.now()}`,
+          versionNumber: nextNum,
+          createdAt: Date.now(),
+          briefSummary: (summaryHint || themePrompt || selectedStyle.name).slice(0, 64),
+          styleId,
+          dimension: detectedDim,
+          code: newCode,
+          paramValues: {},
+          checkReport: null,
+        }
+        setActiveVersionId(newVer.id)
+        return [...prev, newVer]
+      })
+    },
+    [dimension, selectedStyle.enginePreference, selectedStyle.name, styleId, themePrompt]
+  )
+
+  const switchToVersion = (ver: MotionCutVersion) => {
+    setActiveVersionId(ver.id)
+    if (compareVersionId === ver.id) {
+      setCompareVersionId(null)
+    }
+    setDimension(ver.dimension)
+    setCodeDraft(ver.code)
+    setActiveCode(ver.code)
+    setParamValues(ver.paramValues)
+    setCheckReport(ver.checkReport)
+    setSceneError(null)
+    setCurrentTime(0)
+    setCurrentFrame(0)
+    setIsPlaying(true)
+  }
 
   // Load saved AI provider keyring status
   const refreshAiProviders = useCallback(async () => {
@@ -586,134 +513,57 @@ export default function MotionStudioPanel({
       if (!getMotionSession().selectedProvider && boot.active_provider) {
         setSelectedProvider(boot.active_provider)
       }
-      const hasAnyApiKey = boot.providers.some((p) => p.key_count > 0)
-      if (hasAnyApiKey && webAiAccounts.length === 0) {
-        setAiMode("api_key")
-      }
     } catch {
       // Browser preview fallback
     }
-  }, [webAiAccounts.length])
+  }, [])
 
   useEffect(() => {
     void refreshAiProviders()
   }, [refreshAiProviders])
 
-  // Lazy-load 630 official cpp-3d-styles recipes when 3D Style card is opened
-  useEffect(() => {
-    if ((activeHubCard !== "3d-style" && galleryFilter !== "recipes") || catalogEntries.length > 0) {
-      return
-    }
-    void import("../motion/cpp3d-catalog.json").then((mod) => {
-      const list = (mod.default ?? mod) as unknown as Cpp3dCatalogEntry[]
-      if (Array.isArray(list)) setCatalogEntries(list)
-    })
-  }, [activeHubCard, galleryFilter, catalogEntries.length])
-
-  const catalogLooks = useMemo(() => {
-    const s = new Set<string>()
-    for (const item of catalogEntries) {
-      if (item.look) s.add(item.look)
-    }
-    return Array.from(s).sort()
-  }, [catalogEntries])
-
-  const filteredCatalogAll = useMemo(() => {
-    const q = catalogQuery.trim().toLowerCase()
-    return catalogEntries.filter((item) => {
-      if (catalogLook !== "all" && item.look !== catalogLook) return false
-      if (!q) return true
-      return (
-        item.id.toLowerCase().includes(q) ||
-        item.name.toLowerCase().includes(q) ||
-        item.look.toLowerCase().includes(q) ||
-        item.terms.some((t) => t.toLowerCase().includes(q)) ||
-        item.cues.some((c) => c.toLowerCase().includes(q))
-      )
-    })
-  }, [catalogEntries, catalogLook, catalogQuery])
-
-  const RECIPES_PER_PAGE = 18
-  const totalCatalogPages = Math.max(1, Math.ceil(filteredCatalogAll.length / RECIPES_PER_PAGE))
-  const pagedCatalog = useMemo(() => {
-    const safePage = Math.min(catalogPage, totalCatalogPages - 1)
-    const start = safePage * RECIPES_PER_PAGE
-    return filteredCatalogAll.slice(start, start + RECIPES_PER_PAGE)
-  }, [filteredCatalogAll, catalogPage, totalCatalogPages])
-
-  const openCatalogRecipe = useCallback(
-    (entry: Cpp3dCatalogEntry, recipeOverride: Cpp3dStyleRecipe | null = null) => {
-      const virtualPreset = buildCatalogVirtualPreset(entry, recipeOverride)
-      setHoveredCardId(null)
-      setAtlasThumbFailed(false)
-      setSandboxReady(false)
-      setSelectedCatalogEntry(entry)
-      setAtlasRecipeOverride(recipeOverride)
-      setActivePreset(virtualPreset)
-      setDimension("3d")
-      setConfig({ ...virtualPreset.defaultConfig })
-      setCodeDraft(virtualPreset.starterCode)
-      setActiveCode(virtualPreset.starterCode)
-      setExportFormat(virtualPreset.recommendedExport)
-      setParamSchema([])
-      setParamValues({})
-      setRevisionNotes([])
-      setPinMode(false)
-      setSceneError(null)
-      setAiError(null)
-      setCheckReport(null)
-      setCurrentTime(0)
-      setCurrentFrame(0)
-      setIsPlaying(true)
-      setInspectorTab("ai")
-    },
-    []
-  )
-
-  // Auto-apply code from clipboard if returning from Web Account Co-Pilot Bridge!
+  // Auto-apply AI code from clipboard when returning from Web AI account
   const tryApplyClipboardScene = useCallback(
     async (silentIfNoCode = false) => {
-      // WebView2 may not hand focus back immediately after the AI window closes,
-      // so retry the clipboard read a few times before giving up.
       let raw: string | null = null
       for (let attempt = 0; attempt < 8 && raw === null; attempt++) {
         try {
           window.focus()
           raw = await navigator.clipboard.readText()
         } catch {
-          await new Promise((r) => window.setTimeout(r, 250))
+          await new Promise((r) => window.setTimeout(r, 220))
         }
       }
       if (raw === null) {
-        showToast("Gagal membaca clipboard otomatis — klik 'Paste AI Code' atau tempel manual di tab Code.")
+        if (!silentIfNoCode) {
+          showToast(
+            "Gagal membaca clipboard otomatis — buka '</> Code' lalu tempel manual."
+          )
+        }
         return false
       }
       const extracted = extractMotionCodeFromAiResponse(raw)
       if (!extracted) {
         if (looksLikeNonJsAnswer(raw)) {
           showToast(
-            "AI menjawab dengan C++/Python. Kirim ulang lewat tombol 'Kirim Prompt' agar AI menulis JavaScript Three.js."
+            "Clipboard berisi kode C++/Python. Gunakan tombol 'Kirim ke AI Gratis' agar AI menulis format motlab JS."
           )
         } else if (!silentIfNoCode) {
           showToast(
-            "Belum ditemukan fungsi `renderAt(t, api)` di clipboard. Klik 'Copy code' pada jawaban AI terlebih dahulu."
+            "Belum ditemukan fungsi `renderAt(t, api)` di clipboard. Klik 'Copy code' di jawaban AI terlebih dahulu."
           )
         }
         return false
       }
-      setCodeDraft(extracted)
-      setActiveCode(extracted)
-      setCheckReport(null)
-      setAiError(null)
-      setInspectorTab("controls")
-      showToast("⚡ Kode animasi AI berhasil diterapkan ke Motion Studio!")
+      commitNewSceneVersion(extracted)
+      showToast("⚡ Kode AI diterapkan sebagai versi baru & dicek otomatis oleh motlab check!")
       return true
     },
-    [showToast]
+    [commitNewSceneVersion, showToast]
   )
 
   useEffect(() => {
-    if (getMotionSession().pendingClipboardAutoApply && activePreset) {
+    if (getMotionSession().pendingClipboardAutoApply) {
       patchMotionSession({ pendingClipboardAutoApply: false })
       setAwaitingClipboardApply(true)
       void tryApplyClipboardScene(true).finally(() => {
@@ -722,40 +572,19 @@ export default function MotionStudioPanel({
     } else {
       setAwaitingClipboardApply(false)
     }
-  }, [activePreset, tryApplyClipboardScene])
-
-  const openCharacter = useCallback((preset: MotionCharacterPreset) => {
-    setHoveredCardId(null)
-    setSandboxReady(false)
-    setSelectedCatalogEntry(null)
-    setAtlasRecipeOverride(null)
-    setActivePreset(preset)
-    setDimension(preset.dimension)
-    setConfig({ ...preset.defaultConfig })
-    setCodeDraft(preset.starterCode)
-    setActiveCode(preset.starterCode)
-    setExportFormat(preset.recommendedExport)
-    setParamSchema([])
-    setParamValues({})
-    setRevisionNotes([])
-    setPinMode(false)
-    setSceneError(null)
-    setAiError(null)
-    setCheckReport(null)
-    setCurrentTime(0)
-    setCurrentFrame(0)
-    setIsPlaying(true)
-    setInspectorTab("ai")
-  }, [])
+  }, [tryApplyClipboardScene])
 
   const dims = useMemo(
     () => resolveCanvasDimensions(config.aspect, config.resolution),
     [config.aspect, config.resolution]
   )
 
+  // Dispatch active scene to primary sandbox
   useEffect(() => {
-    if (!activePreset || !sandboxReady || !activeCode.trim() || awaitingClipboardApply) return
+    if (!sandboxReady || !activeCode.trim() || awaitingClipboardApply) return
     const reqId = `load_${++reqSeqRef.current}`
+    const shouldAutoCheck = autoCheckNextLoad
+    if (autoCheckNextLoad) setAutoCheckNextLoad(false)
     setSceneError(null)
     postToSandbox({
       type: "MOTION_LOAD_SCENE",
@@ -769,23 +598,56 @@ export default function MotionStudioPanel({
       seamlessLoop: config.seamlessLoop,
       transparentBg: config.transparentBg,
       params: paramValues,
-      referenceImageDataUrl: refImageDataUrl,
+      referenceImageDataUrl: refAssets[0]?.dataUrl ?? null,
+      referenceAssets: refAssets,
+      autoRunCheck: shouldAutoCheck,
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    activePreset,
     sandboxReady,
     activeCode,
     awaitingClipboardApply,
     dimension,
     dims.width,
     dims.height,
-    refImageDataUrl,
+    refAssets,
     postToSandbox,
   ])
 
+  // Dispatch comparison version to secondary side-by-side sandbox
   useEffect(() => {
-    if (!activePreset || !sandboxReady) return
+    if (!compareVersion || !compareSandboxReady) return
+    postToCompareSandbox({
+      type: "MOTION_LOAD_SCENE",
+      requestId: `cmp_${++reqSeqRef.current}`,
+      dimension: compareVersion.dimension,
+      code: compareVersion.code,
+      width: dims.width,
+      height: dims.height,
+      fps: config.fps,
+      durationSec: config.durationSec,
+      seamlessLoop: config.seamlessLoop,
+      transparentBg: config.transparentBg,
+      params: compareVersion.paramValues,
+      referenceImageDataUrl: refAssets[0]?.dataUrl ?? null,
+      referenceAssets: refAssets,
+    })
+  }, [
+    compareVersion,
+    compareSandboxReady,
+    dims.width,
+    dims.height,
+    config.fps,
+    config.durationSec,
+    config.seamlessLoop,
+    config.transparentBg,
+    refAssets,
+    postToCompareSandbox,
+  ])
+
+  // Live param & timeline config updates without recompiling scene
+  useEffect(() => {
+    if (!sandboxReady || !activeCode.trim()) return
     postToSandbox({
       type: "MOTION_UPDATE_PARAMS",
       params: paramValues,
@@ -794,9 +656,15 @@ export default function MotionStudioPanel({
       fps: config.fps,
       seamlessLoop: config.seamlessLoop,
     })
+    if (activeVersionId) {
+      setVersions((prev) =>
+        prev.map((v) => (v.id === activeVersionId ? { ...v, paramValues } : v))
+      )
+    }
   }, [
-    activePreset,
     sandboxReady,
+    activeCode,
+    activeVersionId,
     paramValues,
     config.transparentBg,
     config.durationSec,
@@ -805,13 +673,25 @@ export default function MotionStudioPanel({
     postToSandbox,
   ])
 
+  // Listen to messages from primary & compare sandboxes
   useEffect(() => {
     const onMessage = (event: MessageEvent<SandboxToParentMessage>) => {
-      if (iframeRef.current && event.source !== iframeRef.current.contentWindow) {
-        return
-      }
+      const isPrimary =
+        iframeRef.current && event.source === iframeRef.current.contentWindow
+      const isCompare =
+        compareIframeRef.current &&
+        event.source === compareIframeRef.current.contentWindow
+      if (!isPrimary && !isCompare) return
+
       const msg = event.data
       if (!msg || typeof msg !== "object" || typeof msg.type !== "string") return
+
+      if (isCompare) {
+        if (msg.type === "MOTION_SANDBOX_READY") {
+          setCompareSandboxReady(true)
+        }
+        return
+      }
 
       switch (msg.type) {
         case "MOTION_SANDBOX_READY":
@@ -832,6 +712,18 @@ export default function MotionStudioPanel({
               }
               return next
             })
+            if (msg.autoCheckReport) {
+              setCheckReport(msg.autoCheckReport)
+              if (activeVersionId) {
+                setVersions((prev) =>
+                  prev.map((v) =>
+                    v.id === activeVersionId
+                      ? { ...v, checkReport: msg.autoCheckReport! }
+                      : v
+                  )
+                )
+              }
+            }
             setIsPlaying(true)
           }
           break
@@ -849,27 +741,32 @@ export default function MotionStudioPanel({
         case "MOTION_CHECK_RESULT":
           setChecking(false)
           setCheckReport(msg.report)
+          setCheckDrawerOpen(true)
+          if (activeVersionId) {
+            setVersions((prev) =>
+              prev.map((v) =>
+                v.id === activeVersionId ? { ...v, checkReport: msg.report } : v
+              )
+            )
+          }
           break
 
         case "MOTION_FRAME_CAPTURED": {
           const pending = pendingCaptureMapRef.current.get(msg.requestId)
           if (pending) {
             pendingCaptureMapRef.current.delete(msg.requestId)
-            if (msg.ok && msg.dataUrl) {
-              pending.resolve(msg.dataUrl)
-            } else {
-              pending.reject(new Error(msg.error || "Frame capture failed."))
-            }
+            if (msg.ok && msg.dataUrl) pending.resolve(msg.dataUrl)
+            else pending.reject(new Error(msg.error || "Frame capture failed."))
             break
           }
           if (msg.ok && msg.dataUrl) {
             const a = document.createElement("a")
             a.href = msg.dataUrl
-            a.download = `${activePreset?.id || "motion"}-frame-${msg.frameIndex}.png`
+            a.download = `${slugifyStem(themePrompt)}-f${msg.frameIndex}.png`
             a.click()
-            showToast(`Saved PNG snapshot (${dims.width}×${dims.height})`)
+            showToast(`PNG frame tersimpan (${dims.width}×${dims.height})`)
           } else {
-            showToast(msg.error || "Unable to capture frame.")
+            showToast(msg.error || "Gagal mengambil snapshot frame.")
           }
           break
         }
@@ -878,19 +775,14 @@ export default function MotionStudioPanel({
 
     window.addEventListener("message", onMessage)
     return () => window.removeEventListener("message", onMessage)
-  }, [activePreset?.id, dims.height, dims.width, showToast])
-
-  const filteredPresets = useMemo(() => {
-    if (galleryFilter === "all" || galleryFilter === "recipes") return MOTION_CHARACTER_PRESETS
-    return MOTION_CHARACTER_PRESETS.filter((p) => p.dimension === galleryFilter)
-  }, [galleryFilter])
+  }, [activeVersionId, dims.height, dims.width, showToast, themePrompt])
 
   const totalFrames = Math.max(1, Math.round(config.durationSec * config.fps))
 
   const togglePlay = () => {
     const next = !isPlaying
     setIsPlaying(next)
-    postToSandbox({ type: "MOTION_PLAY_STATE", playing: next })
+    postToAllSandboxes({ type: "MOTION_PLAY_STATE", playing: next })
   }
 
   const seekTo = (nextSec: number, keepPlaying = false) => {
@@ -898,24 +790,25 @@ export default function MotionStudioPanel({
     setIsPlaying(keepPlaying)
     setCurrentTime(clamped)
     setCurrentFrame(Math.floor(clamped * config.fps))
-    postToSandbox({ type: "MOTION_SEEK", timeSec: clamped, playing: keepPlaying })
+    postToAllSandboxes({ type: "MOTION_SEEK", timeSec: clamped, playing: keepPlaying })
   }
 
   const stepFrames = (deltaFrames: number) => {
-    const frameDur = 1 / config.fps
-    seekTo(currentTime + deltaFrames * frameDur, false)
+    seekTo(currentTime + deltaFrames * (1 / config.fps), false)
   }
 
   const triggerMotionCheck = () => {
+    if (!activeCode.trim()) return
     setChecking(true)
     postToSandbox({
       type: "MOTION_RUN_CHECK",
       requestId: `chk_${++reqSeqRef.current}`,
-      samples: 16,
+      samples: 20,
     })
   }
 
   const triggerSnapshotPng = () => {
+    if (!activeCode.trim()) return
     postToSandbox({
       type: "MOTION_CAPTURE_FRAME",
       requestId: `snap_${++reqSeqRef.current}`,
@@ -926,17 +819,197 @@ export default function MotionStudioPanel({
     })
   }
 
-  // ---------------------------------------------------------------------------
-  // AI Generation (Direct API Key Mode + Free Web Account Bridge Mode)
-  // ---------------------------------------------------------------------------
+  const handleResetProject = () => {
+    setIsPlaying(false)
+    setVersions([])
+    setActiveVersionId(null)
+    setCompareVersionId(null)
+    setActiveCode("")
+    setCodeDraft("")
+    setParamSchema([])
+    setParamValues({})
+    setRevisionNotes([])
+    setAnnotatorTool("none")
+    setCheckReport(null)
+    setCheckDrawerOpen(false)
+    setSceneError(null)
+    setAiError(null)
+    setLastExportResult(null)
+    setSandboxReady(false)
+    setCompareSandboxReady(false)
+    showToast("Workspace di-reset untuk proyek baru.")
+  }
 
+  // ---------------------------------------------------------------------------
+  // `motlab` Frame Annotator Pointer Handlers (`pin` | `box` | `pencil`)
+  // ---------------------------------------------------------------------------
+  const getNormalizedPoint = (
+    ev: React.PointerEvent<HTMLDivElement>
+  ): { x: number; y: number } | null => {
+    const rect = ev.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+    return {
+      x: Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height)),
+    }
+  }
+
+  const handleAnnotatorPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (annotatorTool === "none") return
+    const pt = getNormalizedPoint(ev)
+    if (!pt) return
+
+    setIsPlaying(false)
+    postToAllSandboxes({ type: "MOTION_PLAY_STATE", playing: false })
+
+    if (annotatorTool === "pin") {
+      const note: MotionAnnotationNote = {
+        id: `note_${Date.now()}`,
+        kind: "pin",
+        timeSec: currentTime,
+        xNorm: pt.x,
+        yNorm: pt.y,
+        note: "",
+      }
+      setRevisionNotes((prev) => [...prev, note])
+      setOpenSections((s) => ({ ...s, brief: true }))
+      return
+    }
+
+    ev.currentTarget.setPointerCapture(ev.pointerId)
+    setDraftDraw({
+      kind: annotatorTool,
+      startX: pt.x,
+      startY: pt.y,
+      currX: pt.x,
+      currY: pt.y,
+      points: [pt],
+    })
+  }
+
+  const handleAnnotatorPointerMove = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (!draftDraw) return
+    const pt = getNormalizedPoint(ev)
+    if (!pt) return
+    setDraftDraw((prev) => {
+      if (!prev) return null
+      if (prev.kind === "pencil") {
+        const last = prev.points[prev.points.length - 1]
+        const distSq = (pt.x - last.x) ** 2 + (pt.y - last.y) ** 2
+        const nextPts = distSq > 0.00025 ? [...prev.points, pt] : prev.points
+        return { ...prev, currX: pt.x, currY: pt.y, points: nextPts }
+      }
+      return { ...prev, currX: pt.x, currY: pt.y }
+    })
+  }
+
+  const handleAnnotatorPointerUp = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (!draftDraw) return
+    try {
+      ev.currentTarget.releasePointerCapture(ev.pointerId)
+    } catch {}
+
+    if (draftDraw.kind === "box") {
+      const x = Math.min(draftDraw.startX, draftDraw.currX)
+      const y = Math.min(draftDraw.startY, draftDraw.currY)
+      const w = Math.max(0.03, Math.abs(draftDraw.currX - draftDraw.startX))
+      const h = Math.max(0.03, Math.abs(draftDraw.currY - draftDraw.startY))
+      setRevisionNotes((prev) => [
+        ...prev,
+        {
+          id: `note_${Date.now()}`,
+          kind: "box",
+          timeSec: currentTime,
+          xNorm: x,
+          yNorm: y,
+          wNorm: w,
+          hNorm: h,
+          note: "",
+        },
+      ])
+    } else if (draftDraw.kind === "pencil") {
+      const pts =
+        draftDraw.points.length >= 2
+          ? draftDraw.points
+          : [
+              { x: draftDraw.startX, y: draftDraw.startY },
+              { x: Math.min(1, draftDraw.startX + 0.06), y: draftDraw.startY },
+            ]
+      setRevisionNotes((prev) => [
+        ...prev,
+        {
+          id: `note_${Date.now()}`,
+          kind: "pencil",
+          timeSec: currentTime,
+          xNorm: pts[0].x,
+          yNorm: pts[0].y,
+          points: pts,
+          note: "",
+        },
+      ])
+    }
+
+    setDraftDraw(null)
+    setOpenSections((s) => ({ ...s, brief: true }))
+  }
+
+  // ---------------------------------------------------------------------------
+  // AI Generation (Free Web Account Bridge + Optional Direct API Key)
+  // ---------------------------------------------------------------------------
   const activeProviderMeta = useMemo(
     () =>
       aiProviders.find(
-        (p) => p.name.toLowerCase() === selectedProvider.toLowerCase() || p.id === selectedProvider.toLowerCase()
+        (p) =>
+          p.name.toLowerCase() === selectedProvider.toLowerCase() ||
+          p.id === selectedProvider.toLowerCase()
       ) ?? null,
     [aiProviders, selectedProvider]
   )
+
+  const compileSkillPrompt = (overrideBrief?: string) => {
+    const preferredDim: "auto" | MotionDimension =
+      activeCode.trim() && (revisionNotes.length > 0 || sceneError)
+        ? dimension
+        : selectedStyle.enginePreference
+    return buildMotionSkillPrompt({
+      userPrompt:
+        overrideBrief ??
+        (themePrompt.trim() ||
+          "Create a clean, captivating commercial microstock motion graphic loop"),
+      style: selectedStyle,
+      preferredDimension: preferredDim,
+      config,
+      refAssets,
+      existingCode: activeCode.trim() ? activeCode : null,
+      revisionNotes,
+      runtimeError: sceneError,
+      checkReport,
+    })
+  }
+
+  const handleLaunchWebAccountBridge = async (overrideBrief?: string) => {
+    setAiError(null)
+    const compiled = compileSkillPrompt(overrideBrief)
+    try {
+      await navigator.clipboard.writeText(compiled)
+    } catch {
+      setAiError("Gagal menyalin prompt motlab ke clipboard.")
+      return
+    }
+
+    if (!selectedWebAccountId || !onOpenWebAiAccount) {
+      showToast(
+        "Prompt motlab tersalin ke clipboard! Tempel (Ctrl+V) di ChatGPT/Claude/Gemini Anda lalu klik 'Terapkan Hasil AI'."
+      )
+      return
+    }
+
+    patchMotionSession({ pendingClipboardAutoApply: true })
+    showToast(
+      "Prompt motlab tersalin! Tekan Ctrl+V di AI, klik 'Copy code', lalu kembali ke Motion Studio."
+    )
+    onOpenWebAiAccount(selectedWebAccountId)
+  }
 
   const handleSaveInlineApiKey = async () => {
     if (!inlineApiKey.trim()) return
@@ -948,7 +1021,7 @@ export default function MotionStudioPanel({
       })
       setInlineApiKey("")
       await refreshAiProviders()
-      showToast(`API Key ${selectedProvider} tersimpan aman di Windows Keyring!`)
+      showToast(`API Key ${selectedProvider} tersimpan di Windows Keyring.`)
     } catch (err) {
       setAiError(typeof err === "string" ? err : "Gagal menyimpan API Key.")
     } finally {
@@ -956,49 +1029,23 @@ export default function MotionStudioPanel({
     }
   }
 
-  const compileCurrentSkillPrompt = (overrideBrief?: string) => {
-    const effectiveRecipe =
-      atlasRecipeOverride ??
-      (selectedCatalogEntry
-        ? catalogEntryToRecipe(selectedCatalogEntry)
-        : activePreset?.recipe3d ?? null)
-    return buildMotionSkillPrompt({
-      userPrompt:
-        overrideBrief ??
-        (aiPrompt.trim() || activePreset?.promptHint || "Create a smooth microstock animation loop"),
-      dimension,
-      config,
-      recipe3d: effectiveRecipe,
-      hasReferenceImage: Boolean(refImageDataUrl),
-      existingCode: activeCode,
-      revisionNotes,
-      runtimeError: sceneError,
-      checkReport,
-    })
-  }
-
   const handleGenerateViaApiKey = async (overrideBrief?: string) => {
     if (aiBusy) return
     setAiBusy(true)
     setAiError(null)
     try {
-      const compiledSkillPrompt = compileCurrentSkillPrompt(overrideBrief)
+      const compiledSkillPrompt = compileSkillPrompt(overrideBrief)
       const res = await invoke<MotionAiGenerateResp>("motion_ai_generate_scene", {
         req: {
           provider: selectedProvider,
           model: selectedModel,
           inline_api_key: inlineApiKey.trim() || null,
           compiled_skill_prompt: compiledSkillPrompt,
-          reference_image_data_url: refImageDataUrl,
+          reference_image_data_url: refAssets[0]?.dataUrl ?? null,
         },
       })
-      setCodeDraft(res.code)
-      setActiveCode(res.code)
-      setRevisionNotes([])
-      setPinMode(false)
-      setCheckReport(null)
-      showToast(`✨ Generated via ${res.provider_used} (${res.model_used})!`)
-      setInspectorTab("controls")
+      commitNewSceneVersion(res.code, overrideBrief || themePrompt)
+      showToast(`✨ Scene dibuat via ${res.provider_used} (${res.model_used})!`)
     } catch (err) {
       setAiError(typeof err === "string" ? err : "AI generation failed.")
     } finally {
@@ -1006,49 +1053,9 @@ export default function MotionStudioPanel({
     }
   }
 
-  const handleLaunchWebAccountBridge = async (overrideBrief?: string) => {
-    setAiError(null)
-    const compiled = compileCurrentSkillPrompt(overrideBrief)
-    try {
-      await navigator.clipboard.writeText(compiled)
-    } catch {
-      setAiError("Gagal menyalin Skill Prompt ke clipboard.")
-      return
-    }
-
-    if (!selectedWebAccountId || !onOpenWebAiAccount) {
-      showToast("Skill Prompt tersalin ke clipboard! Tempel (Ctrl+V) di ChatGPT/Claude/Gemini Anda.")
-      return
-    }
-
-    patchMotionSession({ pendingClipboardAutoApply: true })
-    showToast("Prompt Skill tersalin! Tekan Ctrl+V di AI lalu klik 'Copy code' & kembali ke Motion Studio.")
-    onOpenWebAiAccount(selectedWebAccountId)
-  }
-
-  const handleStagePinClick = (ev: React.MouseEvent<HTMLDivElement>) => {
-    if (!pinMode) return
-    const rect = ev.currentTarget.getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0) return
-    const xNorm = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width))
-    const yNorm = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height))
-    setIsPlaying(false)
-    postToSandbox({ type: "MOTION_PLAY_STATE", playing: false })
-    const newNote: MotionAnnotationNote = {
-      id: `pin_${Date.now()}`,
-      timeSec: currentTime,
-      xNorm,
-      yNorm,
-      note: "",
-    }
-    setRevisionNotes((prev) => [...prev, newNote])
-    setInspectorTab("ai")
-  }
-
   // ---------------------------------------------------------------------------
-  // FFmpeg & Video Export Handlers
+  // Output Folder & FFmpeg Deterministic Video Export
   // ---------------------------------------------------------------------------
-
   const refreshFfmpegStatus = useCallback(async () => {
     try {
       const info = await invoke<ExternalToolInfo>("motion_get_ffmpeg_status")
@@ -1079,21 +1086,39 @@ export default function MotionStudioPanel({
   const handleInstallFfmpeg = async () => {
     setFfmpegInstalling(true)
     setExportError(null)
-    setFfmpegInstallProgress({ percent: 2, detail: "Connecting to verified FFmpeg release…" })
+    setFfmpegInstallProgress({ percent: 2, detail: "Downloading verified FFmpeg…" })
     try {
       const info = await invoke<ExternalToolInfo>("motion_install_ffmpeg")
       setFfmpegInfo(info)
-      showToast(`FFmpeg v${info.version || info.target_version} ready!`)
+      showToast(`FFmpeg v${info.version || info.target_version} siap digunakan!`)
     } catch (err) {
-      setExportError(typeof err === "string" ? err : "Failed installing FFmpeg.")
+      setExportError(typeof err === "string" ? err : "Gagal menginstal FFmpeg.")
     } finally {
       setFfmpegInstalling(false)
       setFfmpegInstallProgress(null)
     }
   }
 
-  const requestSandboxFrame = (frameIdx: number, timeSec: number, useSsaa: boolean) => {
-    return new Promise<string>((resolve, reject) => {
+  const handlePickOutputFolder = async () => {
+    try {
+      const folder = await invoke<string | null>("pick_converter_folder", {
+        title: "Select Motion Studio Output Folder",
+      })
+      if (folder) setOutputDir(folder)
+    } catch {}
+  }
+
+  const handleOpenFolder = async (folder: string) => {
+    if (!folder.trim()) return
+    try {
+      await invoke("open_converter_folder", { path: folder.trim() })
+    } catch {
+      showToast("Gagal membuka folder output.")
+    }
+  }
+
+  const requestSandboxFrame = (frameIdx: number, timeSec: number, useSsaa: boolean) =>
+    new Promise<string>((resolve, reject) => {
       const reqId = `vframe_${++reqSeqRef.current}_${frameIdx}`
       const timer = window.setTimeout(() => {
         pendingCaptureMapRef.current.delete(reqId)
@@ -1120,33 +1145,46 @@ export default function MotionStudioPanel({
         mimeType: "image/png",
       })
     })
-  }
 
   const handleRenderVideo = async () => {
-    if (exportBusy || !activePreset) return
+    if (exportBusy || !activeCode.trim()) return
+    if (!ffmpegInfo?.installed) {
+      setOpenSections((s) => ({ ...s, output: true }))
+      showToast("Instal FFmpeg terlebih dahulu di bagian Output & Export Setting.")
+      return
+    }
+
     setExportError(null)
     setLastExportResult(null)
 
-    const defaultStem = `${activePreset.id}-${dims.width}x${dims.height}-${config.fps}fps`
-    let pickedPath: string | null = null
-    try {
-      pickedPath = await invoke<string | null>("motion_pick_save_path", {
-        defaultName: defaultStem,
-        format: exportFormat,
-      })
-    } catch (err) {
-      setExportError(typeof err === "string" ? err : "Unable to open Save dialog.")
-      return
+    const verLabel = activeVersion ? `v${activeVersion.versionNumber}` : "v1"
+    const defaultStem = `${slugifyStem(themePrompt)}-${verLabel}-${dims.width}x${dims.height}-${config.fps}fps`
+
+    let targetPath: string | null = null
+    if (outputDir.trim()) {
+      const sep = outputDir.includes("/") ? "/" : "\\"
+      const cleanDir = outputDir.trim().replace(/[\\/]+$/, "")
+      targetPath = `${cleanDir}${sep}${defaultStem}.${exportFormatExt(exportFormat)}`
+    } else {
+      try {
+        targetPath = await invoke<string | null>("motion_pick_save_path", {
+          defaultName: defaultStem,
+          format: exportFormat,
+        })
+      } catch (err) {
+        setExportError(typeof err === "string" ? err : "Unable to open Save dialog.")
+        return
+      }
     }
-    if (!pickedPath) return
+    if (!targetPath) return
 
     const wasPlayingBefore = isPlaying
     setIsPlaying(false)
-    postToSandbox({ type: "MOTION_PLAY_STATE", playing: false })
+    postToAllSandboxes({ type: "MOTION_PLAY_STATE", playing: false })
 
     cancelExportRef.current = false
     setExportBusy(true)
-    setExportProgress({ frame: 0, total: totalFrames, stage: "Starting FFmpeg encoder…" })
+    setExportProgress({ frame: 0, total: totalFrames, stage: "Starting FFmpeg…" })
 
     let sessionId: string | null = null
     try {
@@ -1154,7 +1192,7 @@ export default function MotionStudioPanel({
       const session = await invoke<MotionExportSessionInfo>("motion_export_start", {
         req: {
           format: exportFormat,
-          output_path: pickedPath,
+          output_path: targetPath,
           width: dims.width,
           height: dims.height,
           fps: config.fps,
@@ -1169,19 +1207,17 @@ export default function MotionStudioPanel({
         if (cancelExportRef.current) {
           await invoke("motion_export_cancel", { sessionId })
           sessionId = null
-          showToast("Video export canceled.")
+          showToast("Export video dibatalkan.")
           return
         }
-
         const tSec = f / config.fps
         setCurrentTime(tSec)
         setCurrentFrame(f)
         setExportProgress({
           frame: f + 1,
           total: totalFrames,
-          stage: `Rendering frame ${f + 1} / ${totalFrames}`,
+          stage: `Rendering frame ${f + 1}/${totalFrames}`,
         })
-
         const pngDataUrl = await requestSandboxFrame(f, tSec, useSsaa)
         await invoke("motion_export_push_frame", {
           sessionId,
@@ -1195,1571 +1231,1830 @@ export default function MotionStudioPanel({
         total: totalFrames,
         stage:
           exportFormat === "gif"
-            ? "Building 256-color dithered GIF palette…"
+            ? "Building 256-color GIF palette…"
             : "Finalizing video container…",
       })
-
       const res = await invoke<MotionExportResult>("motion_export_finalize", {
         sessionId,
       })
       sessionId = null
       setLastExportResult(res)
-      showToast(`Export complete (${(res.bytes / (1024 * 1024)).toFixed(2)} MB)!`)
+      showToast(`✓ Export selesai (${(res.bytes / (1024 * 1024)).toFixed(2)} MB)!`)
     } catch (err) {
       if (sessionId) {
         try {
           await invoke("motion_export_cancel", { sessionId })
         } catch {}
       }
-      const msg =
-        typeof err === "string" ? err : err instanceof Error ? err.message : "Export failed."
-      setExportError(msg)
+      setExportError(
+        typeof err === "string"
+          ? err
+          : err instanceof Error
+          ? err.message
+          : "Export gagal."
+      )
       void refreshFfmpegStatus()
     } finally {
       setExportBusy(false)
       setExportProgress(null)
       if (wasPlayingBefore && !cancelExportRef.current) {
         setIsPlaying(true)
-        postToSandbox({ type: "MOTION_PLAY_STATE", playing: true })
+        postToAllSandboxes({ type: "MOTION_PLAY_STATE", playing: true })
       }
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // VIEW 0: MOTION STUDIO MODULAR HUB CARDS (3D STYLE & 2D STYLE)
-  // ---------------------------------------------------------------------------
-  const findCatalogEntryMatch = (rawIdOrName: string, styleHint?: string): Cpp3dCatalogEntry | null => {
-    const clean = rawIdOrName.trim().replace(/^#/, "").toLowerCase()
-    const asNum = /^\d+$/.test(clean) ? Number(clean) : NaN
-    const hintLower = (styleHint || "").trim().toLowerCase()
-    return (
-      catalogEntries.find((e) => e.id.toLowerCase() === clean) ??
-      (!Number.isNaN(asNum) ? catalogEntries.find((e) => e.number === asNum) : undefined) ??
-      (hintLower
-        ? catalogEntries.find(
-            (e) =>
-              (e.style && e.style.toLowerCase() === hintLower) ||
-              e.name.toLowerCase() === hintLower
-          )
-        : undefined) ??
-      catalogEntries.find(
-        (e) =>
-          `${e.id} - ${e.name}`.toLowerCase() === clean ||
-          (e.number !== undefined &&
-            `#${String(e.number).padStart(3, "0")} (${e.id}) - ${e.name}`.toLowerCase() === clean) ||
-          (e.style && e.style.toLowerCase() === clean) ||
-          e.name.toLowerCase() === clean
-      ) ??
-      catalogEntries.find(
-        (e) =>
-          e.id.toLowerCase().startsWith(clean) ||
-          e.name.toLowerCase().includes(clean) ||
-          (e.style && e.style.toLowerCase().includes(clean)) ||
-          e.terms.some((t) => t.toLowerCase().includes(clean))
-      ) ??
-      null
-    )
-  }
-
-  const handlePickFromAtlasInput = () => {
-    const raw = atlasPickInput.trim().replace(/^#/, "")
-    if (!raw) {
-      showToast("Ketik ID, nomor, atau nama style dari Atlas (contoh: 18b, 059, DIC Microscopy).")
-      return
-    }
-    const exactId = findCatalogEntryMatch(raw)
-    if (!exactId) {
-      showToast(`Style "${raw}" tidak ditemukan di katalog 630 cpp-3d-styles.`)
-      return
-    }
-    openCatalogRecipe(exactId)
-    showToast(`Resep #${exactId.id} (${exactId.name}) siap digunakan di 3D Studio!`)
-  }
-
-  // ---------------------------------------------------------------------------
-  // Atlas bridge: "Copy recipe" (C++ brief) -> Three.js skill prompt -> Web AI -> apply
-  // ---------------------------------------------------------------------------
-  const handleAtlasSendToWebAi = async () => {
-    let raw = ""
-    try {
-      raw = await navigator.clipboard.readText()
-    } catch {
-      raw = ""
-    }
-    const parsed = parseAtlasCopiedRecipe(raw)
-    let entry: Cpp3dCatalogEntry | null = parsed
-      ? findCatalogEntryMatch(parsed.id, parsed.style)
-      : null
-    if (!entry && !parsed) entry = selectedCatalogEntry
-    if (!entry && !parsed) {
-      showToast(
-        "Di Atlas: klik sebuah style → tombol 'Copy recipe', lalu klik tombol ini. (Atau pilih ID di kolom atas.)"
-      )
-      return
-    }
-    if (!entry && parsed) {
-      entry = {
-        id: parsed.id,
-        name: parsed.style,
-        style: parsed.style,
-        look: "Atlas",
-        subjects: [],
-        terms: [parsed.style],
-        cues: [],
+  // Filtered styles for the `[⊞]` Style Preview Pop-up Modal
+  const filteredModalStyles = useMemo(() => {
+    const q = styleSearch.trim().toLowerCase()
+    return MOTION_STYLES.filter((s) => {
+      if (styleCategoryFilter !== "All" && s.category !== styleCategoryFilter) {
+        return false
       }
-    }
-    if (!entry) return
-
-    const baseRecipe = catalogEntryToRecipe(entry)
-    const recipe: Cpp3dStyleRecipe = parsed
-      ? {
-          ...baseRecipe,
-          style: baseRecipe.style || parsed.style,
-          signature: parsed.signature || baseRecipe.signature,
-          form: parsed.form || baseRecipe.form,
-          surface: parsed.surface || baseRecipe.surface,
-          optics: parsed.optics || baseRecipe.optics,
-          timing: parsed.timing || baseRecipe.timing,
-          referenceAction: parsed.referenceScene || baseRecipe.referenceAction,
-        }
-      : baseRecipe
-
-    const virtualPreset = buildCatalogVirtualPreset(entry, recipe)
-    const skillPrompt = buildMotionSkillPrompt({
-      userPrompt:
-        aiPrompt.trim() ||
-        (parsed?.referenceScene
-          ? `Create a seamless looping animation in the "${recipe.style}" visual style`
-          : `Create a seamless looping animation in the "${recipe.style}" visual style`),
-      dimension: "3d",
-      config: virtualPreset.defaultConfig,
-      recipe3d: recipe,
-      hasReferenceImage: Boolean(refImageDataUrl),
-      existingCode: null,
-    })
-
-    try {
-      await navigator.clipboard.writeText(skillPrompt)
-    } catch {
-      showToast("Gagal menyalin Skill Prompt ke clipboard.")
-      return
-    }
-
-    openCatalogRecipe(entry, recipe)
-    const webId = selectedWebAccountId || webAiAccounts[0]?.id || ""
-    patchMotionSession({
-      activeHubCard: "3d-style",
-      activePreset: virtualPreset,
-      dimension: "3d",
-      config: { ...virtualPreset.defaultConfig },
-      codeDraft: virtualPreset.starterCode,
-      activeCode: virtualPreset.starterCode,
-      paramValues: {},
-      selectedCatalogEntry: entry,
-      atlasRecipeOverride: recipe,
-      pendingClipboardAutoApply: Boolean(webId && onOpenWebAiAccount),
-    })
-
-    if (!webId || !onOpenWebAiAccount) {
-      showToast(
-        `Resep #${entry.id} diterjemahkan ke prompt Three.js & tersalin. Tempel di ChatGPT/Claude/Gemini, lalu klik 'Terapkan Kode AI'.`
+      if (!q) return true
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.summary.toLowerCase().includes(q) ||
+        s.tags.some((t) => t.toLowerCase().includes(q))
       )
-      return
-    }
-    showToast("Prompt Three.js tersalin! Tekan Ctrl+V di AI, 'Copy code', lalu klik 'Terapkan Kode'.")
-    onOpenWebAiAccount(webId)
-  }
+    })
+  }, [styleCategoryFilter, styleSearch])
 
-  const handleAtlasApplyClipboardCode = async () => {
-    let raw = ""
-    try {
-      raw = await navigator.clipboard.readText()
-    } catch {
-      showToast("Gagal membaca clipboard — izinkan akses clipboard lalu coba lagi.")
-      return
-    }
-    const code = extractMotionCodeFromAiResponse(raw)
-    if (!code) {
-      showToast(
-        looksLikeNonJsAnswer(raw)
-          ? "AI menjawab dengan C++/Python. Gunakan tombol 'Kirim Resep ke Web AI' agar AI menulis JavaScript Three.js."
-          : "Belum ada kode `renderAt(t, api)` di clipboard. Klik 'Copy code' pada jawaban AI dulu."
-      )
-      return
-    }
-    if (selectedCatalogEntry) {
-      openCatalogRecipe(selectedCatalogEntry, atlasRecipeOverride)
-    } else {
-      const fallback = MOTION_CHARACTER_PRESETS.find((p) => p.dimension === "3d")
-      if (!fallback) return
-      openCharacter(fallback)
-    }
-    setCodeDraft(code)
-    setActiveCode(code)
-    setInspectorTab("controls")
-    showToast("⚡ Kode AI diterapkan ke Motion Studio!")
-  }
+  const checkWarningsCount = useMemo(
+    () =>
+      checkReport
+        ? checkReport.findings.filter((f) => f.level !== "pass").length
+        : 0,
+    [checkReport]
+  )
 
-  if (!activePreset && !activeHubCard) {
-    return (
-      <div className="grid">
-        {MOTION_STUDIO_HUB_CARDS.map((card) => (
-          <article className="card uniform-feature-card" key={card.id}>
-            <div className="card-top is-end">
-              <span className="badge badge-accent">{card.badge}</span>
-            </div>
-            <div className="avatar large feature-emblem">
-              {card.iconKind === "cube-3d" ? (
-                <svg
-                  className="sidebar-icon"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                  <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-                  <line x1="12" y1="22.08" x2="12" y2="12" />
-                </svg>
-              ) : (
-                <svg
-                  className="sidebar-icon"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polygon points="12 2 2 7 12 12 22 7 12 2" />
-                  <polyline points="2 17 12 22 22 17" />
-                  <polyline points="2 12 12 17 22 12" />
-                </svg>
-              )}
-            </div>
-            <h2>{card.name}</h2>
-            <p className="feature-card-desc">{card.description}</p>
-            <button
-              type="button"
-              className="primary wide"
-              onClick={() => {
-                setActiveHubCard(card.id)
-                if (card.id === "2d-style") {
-                  setGalleryFilter("2d")
-                } else {
-                  setThreeDSubView("atlas")
-                }
-              }}
-            >
-              {card.cta}
-            </button>
-          </article>
-        ))}
-      </div>
-    )
-  }
+  const hasScene = Boolean(activeCode.trim())
+  const effectiveBackdrop: MotionBackdropMode = config.transparentBg
+    ? "checkerboard"
+    : backdropMode
 
-  // ---------------------------------------------------------------------------
-  // VIEW 1A: 3D STYLE CARD -> INTERACTIVE 630 ATLAS (GLOBE / BUBBLES / DRIFT)
-  // ---------------------------------------------------------------------------
-  if (!activePreset && activeHubCard === "3d-style") {
-    const presets3d = MOTION_CHARACTER_PRESETS.filter((p) => p.dimension === "3d")
+  const exportPercent = exportProgress
+    ? Math.round((exportProgress.frame / Math.max(1, exportProgress.total)) * 100)
+    : 0
 
-    return (
-      <div className="ms-wrap">
-        {toastMsg && <div className="mi-copy-toast">{toastMsg}</div>}
-
-        <div className="ms-gallery-bar">
-          <div className="ms-filter-pills">
-            <button
-              type="button"
-              className="ms-check-btn"
-              onClick={() => setActiveHubCard(null)}
-            >
-              ‹ Motion Studio
-            </button>
-            <button
-              type="button"
-              className={`ms-pill ${threeDSubView === "atlas" ? "is-active" : ""}`}
-              onClick={() => setThreeDSubView("atlas")}
-            >
-              🌐 Interactive 3D Atlas (630 Styles)
-            </button>
-            <button
-              type="button"
-              className={`ms-pill ${threeDSubView === "templates" ? "is-active" : ""}`}
-              onClick={() => setThreeDSubView("templates")}
-            >
-              🧊 3D Starter Templates ({presets3d.length})
-            </button>
-          </div>
-
-          <div className="ms-atlas-picker-row">
-            <input
-              type="text"
-              list="cpp3d-atlas-datalist"
-              className="ms-atlas-id-input"
-              value={atlasPickInput}
-              onChange={(e) => setAtlasPickInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handlePickFromAtlasInput()
-              }}
-              placeholder="Pilih/ketik style dari Atlas (contoh: 01a, 07a, claymation)…"
-            />
-            <datalist id="cpp3d-atlas-datalist">
-              {catalogEntries.map((item) => (
-                <option key={item.id} value={`${item.id} - ${item.name}`}>
-                  {item.number ? `#${String(item.number).padStart(3, "0")} · ` : ""}
-                  {item.style ? `${item.style} · ` : ""}
-                  {item.look}
-                </option>
-              ))}
-            </datalist>
-            <button
-              type="button"
-              className="ms-btn-orange"
-              onClick={handlePickFromAtlasInput}
-            >
-              ✨ Gunakan Style Ini →
-            </button>
-            <button
-              type="button"
-              className="ms-btn-orange"
-              onClick={() => void handleAtlasSendToWebAi()}
-              title="Setelah klik 'Copy recipe' di Atlas: terjemahkan resep C++ menjadi prompt Three.js dan kirim ke akun AI web"
-            >
-              🚀 Kirim Resep ke Web AI
-            </button>
-            <button
-              type="button"
-              className="ms-btn-ghost"
-              onClick={() => void handleAtlasApplyClipboardCode()}
-              title="Tempel kode renderAt() hasil Web AI langsung ke Motion Studio"
-            >
-              ⚡ Terapkan Kode AI
-            </button>
-          </div>
-        </div>
-
-        {threeDSubView === "atlas" ? (
-          <div className="ms-atlas-stage">
-            <iframe
-              className="ms-atlas-iframe"
-              src={CPP_3D_STYLES_ATLAS_URL}
-              title="C++ 3D Styles Interactive Atlas (630 Styles)"
-              allow="fullscreen; clipboard-write"
-            />
-          </div>
-        ) : (
-          <div className="ms-card-grid">
-            {presets3d.map((preset) => (
-              <article
-                className="ms-char-card"
-                key={preset.id}
-                onMouseEnter={() => setHoveredCardId(preset.id)}
-                onMouseLeave={() =>
-                  setHoveredCardId((curr) => (curr === preset.id ? null : curr))
-                }
-              >
-                <StylePreviewThumbnail
-                  preset={preset}
-                  isHovered={hoveredCardId === preset.id}
-                />
-                <div className="ms-char-top">
-                  <span className="ms-dim-badge is-3d">{preset.badge}</span>
-                  <span className="ms-export-tag">
-                    {exportFormatLabel(preset.recommendedExport)}
-                  </span>
-                </div>
-                <h3>{preset.name}</h3>
-                <p>{preset.description}</p>
-                {preset.recipe3d && (
-                  <div className="ms-palette-strip">
-                    {preset.recipe3d.palette.map((hex) => (
-                      <span
-                        key={hex}
-                        className="ms-palette-dot"
-                        style={{ backgroundColor: hex }}
-                      />
-                    ))}
-                    <span className="ms-palette-label">
-                      {preset.recipe3d.collection} · {preset.recipe3d.mood}
-                    </span>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  className="ms-open-btn"
-                  onClick={() => openCharacter(preset)}
-                >
-                  Open 3D Template <span>→</span>
-                </button>
-              </article>
-            ))}
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  // ---------------------------------------------------------------------------
-  // VIEW 1B: 2D STYLE CARD -> 2D / FLAT MOTION TEMPLATES GALLERY
-  // ---------------------------------------------------------------------------
-  if (!activePreset) {
-    const presets2d = MOTION_CHARACTER_PRESETS.filter((p) => p.dimension === "2d")
-
-    return (
-      <div className="ms-wrap">
-        <div className="ms-gallery-bar">
-          <div className="ms-filter-pills">
-            <button
-              type="button"
-              className="ms-check-btn"
-              onClick={() => setActiveHubCard(null)}
-            >
-              ‹ Motion Studio
-            </button>
-            <span className="ms-pill is-active">
-              2D / Flat Motion ({presets2d.length})
-            </span>
-          </div>
-          <span className="ms-gallery-hint">
-            Hover kartu untuk melihat Live Motion Preview · Klik untuk berkreasi dengan AI
-          </span>
-        </div>
-
-        <div className="ms-card-grid">
-          {presets2d.map((preset) => (
-            <article
-              className="ms-char-card"
-              key={preset.id}
-              onMouseEnter={() => setHoveredCardId(preset.id)}
-              onMouseLeave={() =>
-                setHoveredCardId((curr) => (curr === preset.id ? null : curr))
-              }
-            >
-              <StylePreviewThumbnail
-                preset={preset}
-                isHovered={hoveredCardId === preset.id}
-              />
-
-              <div className="ms-char-top">
-                <span className="ms-dim-badge">{preset.badge}</span>
-                <span className="ms-export-tag">
-                  {exportFormatLabel(preset.recommendedExport)}
-                </span>
-              </div>
-
-              <h3>{preset.name}</h3>
-              <p>{preset.description}</p>
-
-              <button
-                type="button"
-                className="ms-open-btn"
-                onClick={() => openCharacter(preset)}
-              >
-                Create with 2D Style <span>→</span>
-              </button>
-            </article>
-          ))}
-        </div>
-      </div>
-    )
-  }
-
-  // ---------------------------------------------------------------------------
-  // VIEW 2: LIVE MOTION STUDIO WORKSPACE + AI CO-PILOT
-  // ---------------------------------------------------------------------------
-  // Recipe actually driving the AI prompt (Atlas pick > catalog pick > preset default)
-  const shownRecipe: Cpp3dStyleRecipe | null =
-    atlasRecipeOverride ??
-    (selectedCatalogEntry
-      ? catalogEntryToRecipe(selectedCatalogEntry)
-      : activePreset.recipe3d ?? null)
-  const activeProjectLabel = selectedCatalogEntry
-    ? `#${selectedCatalogEntry.id} · ${selectedCatalogEntry.name}`
-    : activePreset.name
   return (
-    <div className="ms-wrap">
+    <div className="md-shell">
       {toastMsg && <div className="mi-copy-toast">{toastMsg}</div>}
 
-      {/* Hidden shared file input for Reference Image */}
+      {/* Hidden Multi-Asset Reference File Input */}
       <input
-        ref={fileInputRef}
+        ref={refAssetInputRef}
         type="file"
         accept="image/*"
-        className="ms-hidden-input"
+        multiple
+        style={{ display: "none" }}
         onChange={(e) => {
-          const f = e.target.files?.[0]
-          if (!f) return
-          const reader = new FileReader()
-          reader.onload = () => {
-            if (typeof reader.result === "string") {
-              setRefImageDataUrl(reader.result)
-              setRefImageName(f.name)
+          const files = Array.from(e.target.files || [])
+          if (files.length === 0) return
+          files.forEach((f) => {
+            const reader = new FileReader()
+            reader.onload = () => {
+              if (typeof reader.result === "string") {
+                setRefAssets((prev) => [
+                  ...prev,
+                  {
+                    id: `asset_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                    name: f.name,
+                    dataUrl: reader.result as string,
+                  },
+                ])
+              }
             }
-          }
-          reader.readAsDataURL(f)
+            reader.readAsDataURL(f)
+          })
+          e.target.value = ""
         }}
       />
 
-      {/* Top Studio Configuration Bar */}
-      <div className="ms-studio-toolbar">
-        <div className="ms-toolbar-group">
-          <button
-            type="button"
-            className="ms-check-btn"
-            onClick={() => {
-              setIsPlaying(false)
-              setActiveHubCard(dimension === "3d" ? "3d-style" : "2d-style")
-              setActivePreset(null)
-            }}
-          >
-            ‹ {dimension === "3d" ? "3D Style" : "2D Style"}
-          </button>
-
-          <select
-            className="ms-select"
-            aria-label="Active motion character"
-            value={selectedCatalogEntry ? `catalog:${selectedCatalogEntry.id}` : activePreset.id}
-            onChange={(e) => {
-              const found = MOTION_CHARACTER_PRESETS.find((p) => p.id === e.target.value)
-              if (found) openCharacter(found)
-            }}
-          >
-            {selectedCatalogEntry && (
-              <option value={`catalog:${selectedCatalogEntry.id}`}>
-                [3D] Atlas #{selectedCatalogEntry.id} · {selectedCatalogEntry.name}
-              </option>
-            )}
-            {MOTION_CHARACTER_PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>
-                [{p.dimension.toUpperCase()}] {p.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            className="ms-select"
-            aria-label="Scene engine dimension"
-            value={dimension}
-            onChange={(e) => setDimension(e.target.value as MotionDimension)}
-          >
-            <option value="2d">2D Canvas</option>
-            <option value="3d">3D WebGL2</option>
-          </select>
-        </div>
-
-        <div className="ms-toolbar-group">
-          <select
-            className="ms-select"
-            aria-label="Aspect ratio"
-            value={config.aspect}
-            onChange={(e) =>
-              setConfig((c) => ({ ...c, aspect: e.target.value as MotionAspectId }))
-            }
-          >
-            <option value="16:9">16:9</option>
-            <option value="9:16">9:16</option>
-            <option value="1:1">1:1</option>
-          </select>
-
-          <select
-            className="ms-select"
-            aria-label="Render resolution"
-            value={config.resolution}
-            onChange={(e) =>
-              setConfig((c) => ({ ...c, resolution: e.target.value as MotionResolutionId }))
-            }
-          >
-            <option value="720p">720p</option>
-            <option value="1080p">1080p</option>
-            <option value="4k">4K UHD</option>
-          </select>
-
-          <select
-            className="ms-select"
-            aria-label="Frame rate"
-            value={config.fps}
-            onChange={(e) =>
-              setConfig((c) => ({ ...c, fps: Number(e.target.value) as 24 | 30 | 60 }))
-            }
-          >
-            <option value={24}>24 FPS</option>
-            <option value={30}>30 FPS</option>
-            <option value={60}>60 FPS</option>
-          </select>
-
-          <select
-            className="ms-select"
-            aria-label="Clip duration"
-            value={config.durationSec}
-            onChange={(e) =>
-              setConfig((c) => ({ ...c, durationSec: Number(e.target.value) }))
-            }
-          >
-            <option value={3}>3s</option>
-            <option value={4}>4s</option>
-            <option value={5}>5s</option>
-            <option value={6}>6s</option>
-            <option value={8}>8s</option>
-            <option value={10}>10s</option>
-            <option value={12}>12s</option>
-          </select>
-
-          <button
-            type="button"
-            className={`ms-toggle-chip ${config.seamlessLoop ? "is-on" : ""}`}
-            onClick={() => setConfig((c) => ({ ...c, seamlessLoop: !c.seamlessLoop }))}
-          >
-            ∞ Loop
-          </button>
-
-          <button
-            type="button"
-            className={`ms-toggle-chip ${config.transparentBg ? "is-on" : ""}`}
-            onClick={() => setConfig((c) => ({ ...c, transparentBg: !c.transparentBg }))}
-          >
-            Alpha BG
-          </button>
-
-          <button
-            type="button"
-            className={`ms-toggle-chip ${pinMode ? "is-on" : ""}`}
-            onClick={() => setPinMode((p) => !p)}
-            title="Klik di atas frame video untuk menandai titik revisi AI (gaya motlab)"
-          >
-            📌 Pin Note ({revisionNotes.length})
-          </button>
-
-          <button
-            type="button"
-            className="ms-check-btn"
-            onClick={triggerMotionCheck}
-            disabled={checking}
-          >
-            {checking ? "Checking…" : "✓ Check"}
-          </button>
-        </div>
-      </div>
-
-      {/* Full-Frame Split Stage + Right Inspector */}
-      <div className="ms-workspace-split">
-        <div className="ms-stage-card">
-          <div className={`ms-viewport-shell ${config.transparentBg ? "is-checker" : ""}`}>
-            <iframe
-              ref={iframeRef}
-              className="ms-sandbox-iframe"
-              sandbox="allow-scripts allow-same-origin"
-              src="/motion-sandbox.html"
-              title="Isolated Motion Studio Canvas Sandbox"
-              onLoad={() => postToSandbox({ type: "MOTION_PING" })}
-            />
-
-            {(pinMode || revisionNotes.length > 0) && (
-              <div
-                className="ms-pin-layer"
-                onClick={handleStagePinClick}
-                title={pinMode ? "Klik pada posisi yang ingin direvisi AI" : undefined}
+      <div className="md-workspace-layout">
+        {/* ===================================================================
+            LEFT PANE: TOP TOOLBAR + LIVE VIEWPORT + ANNOTATOR + TIMELINE
+            =================================================================== */}
+        <div className="md-workspace-left">
+          <div className="md-toolbar">
+            <div className="md-toolbar-group">
+              <button
+                type="button"
+                className="md-btn md-btn--sm md-btn--soft"
+                onClick={handleResetProject}
+                disabled={exportBusy}
+                title="Mulai scene baru yang bersih"
               >
-                {revisionNotes.map((n, idx) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    className="ms-pin-marker"
-                    style={{
-                      left: `${n.xNorm * 100}%`,
-                      top: `${n.yNorm * 100}%`,
-                    }}
-                    title={`#${idx + 1} @ ${n.timeSec.toFixed(2)}s: ${n.note || "(isi catatan di panel kanan)"}`}
-                    onClick={(ev) => {
-                      ev.stopPropagation()
-                      seekTo(n.timeSec, false)
-                      setInspectorTab("ai")
-                    }}
-                  >
-                    {idx + 1}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="ms-hud-badge">
-              {dimension.toUpperCase()} · {dims.width}×{dims.height} · {config.fps}fps
-              {config.transparentBg ? " · ALPHA" : ""}
-              {pinMode ? " · 📌 CLICK FRAME TO PIN NOTE" : ""}
-            </div>
-
-            {sceneError && (
-              <div className="ms-error-overlay" role="alert">
-                <div>
-                  <strong>Scene Runtime Error:</strong> {sceneError}
-                </div>
-                <div className="ms-btn-row">
-                  <button
-                    type="button"
-                    className="ms-btn-orange"
-                    onClick={() => {
-                      setInspectorTab("ai")
-                      if (aiMode === "api_key") {
-                        void handleGenerateViaApiKey("Fix the runtime error in the current scene.")
-                      } else {
-                        void handleLaunchWebAccountBridge(
-                          "Fix the runtime error in the current scene."
-                        )
-                      }
-                    }}
-                  >
-                    🔧 Auto-Fix Error with AI
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Frame-by-Frame Scrubber & Transport */}
-          <div className="ms-timeline-bar">
-            <input
-              type="range"
-              className="ms-scrubber"
-              aria-label="Timeline scrubber"
-              min={0}
-              max={config.durationSec}
-              step={1 / config.fps}
-              value={Math.min(currentTime, config.durationSec)}
-              onChange={(e) => seekTo(Number(e.target.value), false)}
-            />
-            <div className="ms-transport-row">
-              <div className="ms-transport-btns">
-                <button
-                  type="button"
-                  className="ms-tbtn"
-                  title="Jump to start (0.00s)"
-                  onClick={() => seekTo(0, false)}
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                 >
-                  ⏮
-                </button>
-                <button
-                  type="button"
-                  className="ms-tbtn"
-                  title="Previous frame"
-                  onClick={() => stepFrames(-1)}
-                >
-                  -1f
-                </button>
-                <button
-                  type="button"
-                  className="ms-tbtn is-play"
-                  onClick={togglePlay}
-                >
-                  {isPlaying ? "⏸ Pause" : "▶ Play"}
-                </button>
-                <button
-                  type="button"
-                  className="ms-tbtn"
-                  title="Next frame"
-                  onClick={() => stepFrames(1)}
-                >
-                  +1f
-                </button>
-              </div>
-              <div className="ms-time-readout">
-                {currentTime.toFixed(2)}s / {config.durationSec.toFixed(2)}s · Frame{" "}
-                {currentFrame} / {totalFrames}
-              </div>
-            </div>
-          </div>
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                <span>New</span>
+              </button>
 
-          {checkReport && (
-            <div className="ms-check-report">
-              <div className="ms-check-head">
+              <button
+                type="button"
+                className="md-btn md-btn--sm"
+                onClick={() => refAssetInputRef.current?.click()}
+                disabled={exportBusy}
+                title="Tambahkan gambar referensi / logo PNG (motlab reference assets)"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="3" y="3" width="18" height="18" rx="2" />
+                  <circle cx="8.5" cy="8.5" r="1.5" />
+                  <path d="m21 15-5-5L5 21" />
+                </svg>
                 <span>
-                  Motion Check ({checkReport.sampledFrames} frames ·{" "}
-                  {Math.round(checkReport.movingRatio * 100)}% active motion)
+                  Ref Asset{refAssets.length > 0 ? ` (${refAssets.length})` : ""}
                 </span>
-                <button
-                  type="button"
-                  className="mi-icon-action"
-                  onClick={() => setCheckReport(null)}
-                  aria-label="Close motion check report"
-                >
-                  ✕
-                </button>
-              </div>
-              {checkReport.findings.map((f, idx) => (
-                <div key={idx} className={`ms-finding is-${f.level}`}>
-                  <span>{f.level === "pass" ? "✓" : f.level === "warn" ? "⚠" : "✕"}</span>
-                  <span>{f.message}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+              </button>
 
-        {/* Right Inspector Dock (4 Tabs: AI Create, Controls, Code, Export) */}
-        <section className="ms-inspector-card" aria-label="Motion scene inspector">
-          <div className="ms-inspector-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={inspectorTab === "ai"}
-              className={`ms-itab ${inspectorTab === "ai" ? "is-active" : ""}`}
-              onClick={() => setInspectorTab("ai")}
-            >
-              ✨ AI Create
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={inspectorTab === "controls"}
-              className={`ms-itab ${inspectorTab === "controls" ? "is-active" : ""}`}
-              onClick={() => setInspectorTab("controls")}
-            >
-              Controls ({paramSchema.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={inspectorTab === "code"}
-              className={`ms-itab ${inspectorTab === "code" ? "is-active" : ""}`}
-              onClick={() => setInspectorTab("code")}
-            >
-              Code
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={inspectorTab === "export"}
-              className={`ms-itab ${inspectorTab === "export" ? "is-active" : ""}`}
-              onClick={() => setInspectorTab("export")}
-            >
-              Export
-            </button>
-          </div>
-
-          {/* TAB 1: AI CODE-TO-VIDEO CO-PILOT */}
-          {inspectorTab === "ai" && (
-            <div className="ms-control-list">
-              {/* Visual Style Preview Card (Hover to animate!) */}
-              <div
-                className="ms-style-mini-card"
-                onMouseEnter={() => setMiniPreviewHovered(true)}
-                onMouseLeave={() => setMiniPreviewHovered(false)}
-              >
-                {shownRecipe?.tileUrl && !atlasThumbFailed ? (
-                  <div className="ms-preview-thumb">
-                    <img
-                      src={shownRecipe.tileUrl}
-                      alt={`${activeProjectLabel} official Atlas preview`}
-                      className="ms-preview-poster"
-                      onError={() => setAtlasThumbFailed(true)}
-                    />
-                  </div>
-                ) : (
-                  <StylePreviewThumbnail
-                    preset={activePreset}
-                    isHovered={miniPreviewHovered}
-                    compact
-                  />
-                )}
-                <div className="ms-style-mini-meta">
-                  <strong>{activeProjectLabel}</strong>
-                  <span>
-                    {shownRecipe
-                      ? `cpp-3d #${shownRecipe.id} · ${shownRecipe.collection}`
-                      : `${activePreset.badge} · Hover thumbnail to preview`}
-                  </span>
-                  {shownRecipe && (
-                    <div className="ms-palette-strip">
-                      {shownRecipe.palette.map((hex) => (
-                        <span
-                          key={hex}
-                          className="ms-palette-dot"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Dual Engine Selector: Free Web AI Accounts vs Direct API Key */}
-              <div className="ms-mode-switch" role="tablist" aria-label="AI connection mode">
-                <button
-                  type="button"
-                  className={`ms-mode-btn ${aiMode === "web_account" ? "is-active" : ""}`}
-                  onClick={() => setAiMode("web_account")}
-                >
-                  🌐 Akun Web Gratis
-                </button>
-                <button
-                  type="button"
-                  className={`ms-mode-btn ${aiMode === "api_key" ? "is-active" : ""}`}
-                  onClick={() => setAiMode("api_key")}
-                >
-                  🔑 API Key (1-Klik)
-                </button>
-              </div>
-
-              {aiMode === "web_account" ? (
-                <div className="ms-field">
-                  <div className="ms-field-top">
-                    <span>Akun AI Web (ChatGPT / Claude / Gemini)</span>
-                  </div>
-                  {webAiAccounts.length > 0 ? (
-                    <select
-                      className="ms-select"
-                      value={selectedWebAccountId}
-                      onChange={(e) => setSelectedWebAccountId(e.target.value)}
-                    >
-                      {webAiAccounts.map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          [{acc.providerName}] {acc.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <div className="ms-recipe-box">
-                      <span>
-                        Belum ada akun ChatGPT / Claude / Gemini di menu Accounts. Anda tetap bisa
-                        menyalin Skill Prompt otomatis atau tambah akun gratis sekarang:
-                      </span>
-                      {onAddWebAiAccount && (
-                        <button
-                          type="button"
-                          className="ms-btn-ghost"
-                          onClick={onAddWebAiAccount}
-                        >
-                          ＋ Tambah Akun AI Gratis
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
+              {versions.length > 0 && (
                 <>
-                  <div className="ms-btn-row">
-                    <select
-                      className="ms-select"
-                      value={selectedProvider}
-                      onChange={(e) => {
-                        const prov = e.target.value
-                        setSelectedProvider(prov)
-                        const meta = aiProviders.find((p) => p.name === prov)
-                        if (meta) setSelectedModel(meta.default_model)
-                      }}
-                    >
-                      {(aiProviders.length > 0
-                        ? aiProviders
-                        : [
-                            {
-                              id: "gemini",
-                              name: "Gemini",
-                              key_count: 0,
-                              default_model: "gemini-2.5-flash",
-                            },
-                            {
-                              id: "openai",
-                              name: "OpenAI",
-                              key_count: 0,
-                              default_model: "gpt-4o",
-                            },
-                            {
-                              id: "openrouter",
-                              name: "OpenRouter",
-                              key_count: 0,
-                              default_model: "google/gemini-2.5-flash",
-                            },
-                          ]
-                      ).map((p) => (
-                        <option key={p.id} value={p.name}>
-                          {p.name} ({p.key_count > 0 ? `${p.key_count} key` : "belum ada key"})
-                        </option>
-                      ))}
-                    </select>
-
-                    <input
-                      type="text"
-                      className="ms-select"
-                      value={selectedModel}
-                      onChange={(e) => setSelectedModel(e.target.value)}
-                      placeholder="Model ID (e.g. gemini-2.5-flash)"
-                    />
+                  <span className="md-toolbar-sep" />
+                  <div className="md-segmented" role="tablist" aria-label="Cut versions">
+                    {versions.map((ver) => (
+                      <button
+                        key={ver.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={ver.id === activeVersionId}
+                        className={`md-seg-btn ${
+                          ver.id === activeVersionId ? "is-active" : ""
+                        }`}
+                        onClick={() => switchToVersion(ver)}
+                        title={`v${ver.versionNumber}: ${ver.briefSummary} (${ver.dimension.toUpperCase()})`}
+                      >
+                        v{ver.versionNumber}
+                      </button>
+                    ))}
                   </div>
 
-                  {(!activeProviderMeta || activeProviderMeta.key_count === 0) && (
-                    <div className="ms-btn-row">
-                      <input
-                        type="password"
-                        className="ms-select"
-                        value={inlineApiKey}
-                        onChange={(e) => setInlineApiKey(e.target.value)}
-                        placeholder={`Masukkan ${selectedProvider} API Key…`}
-                      />
-                      <button
-                        type="button"
-                        className="ms-btn-ghost"
-                        disabled={savingApiKey || !inlineApiKey.trim()}
-                        onClick={() => void handleSaveInlineApiKey()}
-                      >
-                        Simpan Key
-                      </button>
-                    </div>
+                  {versions.length >= 2 && (
+                    <button
+                      type="button"
+                      className={`md-btn md-btn--sm ${
+                        compareVersion ? "md-btn--accent" : ""
+                      }`}
+                      onClick={() => {
+                        if (compareVersion) {
+                          setCompareVersionId(null)
+                          setCompareSandboxReady(false)
+                        } else {
+                          const other =
+                            [...versions]
+                              .reverse()
+                              .find((v) => v.id !== activeVersionId) ?? null
+                          if (other) {
+                            setCompareSandboxReady(false)
+                            setCompareVersionId(other.id)
+                          }
+                        }
+                      }}
+                      title="Bandingkan versi saat ini berdampingan dengan versi sebelumnya (motlab side-by-side)"
+                    >
+                      Compare
+                    </button>
                   )}
                 </>
               )}
+            </div>
 
-              {/* Reference Image Attachment */}
-              <div className="ms-ref-box">
-                <div className="ms-ref-info">
-                  {refImageDataUrl && (
-                    <img
-                      src={refImageDataUrl}
-                      alt="Reference"
-                      className="ms-ref-thumb"
-                    />
-                  )}
-                  <div className="ms-ref-text">
-                    <strong>Reference Image</strong>
-                    <span>
-                      {refImageName || "Upload gambar untuk ditiru gaya/asetnya"}
-                    </span>
-                  </div>
-                </div>
-                <div className="ms-ref-actions">
-                  <button
-                    type="button"
-                    className="ms-btn-ghost"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    {refImageDataUrl ? "Ganti" : "Upload"}
-                  </button>
-                  {refImageDataUrl && (
-                    <button
-                      type="button"
-                      className="ms-btn-ghost"
-                      onClick={() => {
-                        setRefImageDataUrl(null)
-                        setRefImageName("")
-                      }}
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Active 630 cpp-3d-styles Recipe Banner -> Jump back to Interactive 3D Atlas */}
-              {dimension === "3d" && (
-                <div className="ms-btn-row">
-                  <button
-                    type="button"
-                    className={`ms-toggle-chip ${selectedCatalogEntry ? "is-on" : ""}`}
-                    onClick={() => {
-                      setIsPlaying(false)
-                      setActiveHubCard("3d-style")
-                      setThreeDSubView("atlas")
-                      setActivePreset(null)
-                    }}
-                  >
-                    🌐{" "}
-                    {selectedCatalogEntry
-                      ? `Style #${selectedCatalogEntry.id}: ${selectedCatalogEntry.name} (Ganti di 3D Atlas)`
-                      : "Buka 3D Style Atlas (630 Styles) →"}
-                  </button>
-                  {selectedCatalogEntry && (
-                    <button
-                      type="button"
-                      className="ms-btn-ghost"
-                      title="Reset ke resep bawaan karakter"
-                      onClick={() => {
-                        setSelectedCatalogEntry(null)
-                        setAtlasRecipeOverride(null)
-                      }}
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* Prompt Textarea */}
-              <div className="ms-field">
-                <div className="ms-field-top">
-                  <span>Ide Animasi / Instruksi Revisi</span>
-                </div>
-                <textarea
-                  className="ms-prompt-area"
-                  value={aiPrompt}
-                  onChange={(e) => setAiPrompt(e.target.value)}
-                  placeholder={`Contoh: ${activePreset.promptHint}`}
-                />
-              </div>
-
-              {/* motlab Frame Revision Pins */}
-              {revisionNotes.length > 0 && (
-                <div className="ms-notes-list">
-                  <div className="ms-field-top">
-                    <span>Catatan Titik Revisi Frame ({revisionNotes.length})</span>
-                    <button
-                      type="button"
-                      className="mi-icon-action"
-                      onClick={() => setRevisionNotes([])}
-                      title="Hapus semua pin"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  {revisionNotes.map((n, idx) => (
-                    <div className="ms-note-row" key={n.id}>
-                      <span className="ms-note-badge">
-                        #{idx + 1} @{n.timeSec.toFixed(1)}s
-                      </span>
-                      <input
-                        type="text"
-                        className="ms-note-input"
-                        placeholder="Tulis perubahan di titik ini…"
-                        value={n.note}
-                        onChange={(e) => {
-                          const val = e.target.value
-                          setRevisionNotes((prev) =>
-                            prev.map((item) =>
-                              item.id === n.id ? { ...item, note: val } : item
-                            )
-                          )
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="mi-icon-action"
-                        onClick={() =>
-                          setRevisionNotes((prev) =>
-                            prev.filter((item) => item.id !== n.id)
-                          )
-                        }
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {aiError && (
-                <div className="ms-recipe-box" role="alert">
-                  <div className="ms-finding is-error">
-                    <span>✕</span>
-                    <span>{aiError}</span>
-                  </div>
-                </div>
-              )}
-
-              {aiMode === "web_account" ? (
-                <div className="ms-control-list">
-                  <button
-                    type="button"
-                    className="ms-btn-orange"
-                    onClick={() => void handleLaunchWebAccountBridge()}
-                  >
-                    🚀 Kirim Prompt ke Akun AI Gratis →
-                  </button>
-                  <button
-                    type="button"
-                    className="ms-btn-ghost"
-                    onClick={() => void tryApplyClipboardScene(false)}
-                  >
-                    ⚡ Terapkan Kode AI dari Clipboard
-                  </button>
-                </div>
-              ) : (
+            <div className="md-toolbar-group">
+              {hasScene && (
                 <button
                   type="button"
-                  className="ms-btn-orange"
-                  disabled={aiBusy}
-                  onClick={() => void handleGenerateViaApiKey()}
+                  className={`md-btn md-btn--sm ${
+                    checkReport
+                      ? checkWarningsCount === 0
+                        ? "md-btn--soft"
+                        : ""
+                      : ""
+                  }`}
+                  onClick={() => {
+                    if (checkReport) setCheckDrawerOpen((o) => !o)
+                    else triggerMotionCheck()
+                  }}
+                  disabled={checking}
+                  title="Jalankan / lihat diagnosa otomatis motlab check"
                 >
-                  {aiBusy
-                    ? "✨ AI Sedang Menulis Scene…"
-                    : revisionNotes.length > 0
-                    ? `✨ Revisi Scene (${revisionNotes.length} Catatan)`
-                    : "✨ Generate Animasi (1-Klik)"}
+                  <span>
+                    {checking
+                      ? "Checking…"
+                      : checkReport
+                      ? checkWarningsCount === 0
+                        ? "✓ motlab check"
+                        : `⚠ Check (${checkWarningsCount})`
+                      : "✓ motlab check"}
+                  </span>
                 </button>
               )}
-            </div>
-          )}
 
-          {/* TAB 2: QUICK PARAMETER CONTROLS */}
-          {inspectorTab === "controls" && (
-            <div className="ms-control-list">
-              {paramSchema.length === 0 ? (
-                <p className="ms-empty-note">
-                  Export <code>const params = [...]</code> inside your scene code to
-                  auto-generate sliders and color pickers here.
-                </p>
-              ) : (
-                paramSchema.map((ctrl) => {
-                  const val = paramValues[ctrl.key] ?? ctrl.default
-                  return (
-                    <div className="ms-field" key={ctrl.key}>
-                      <div className="ms-field-top">
-                        <span>{ctrl.label}</span>
-                        <span className="ms-field-val">{String(val)}</span>
+              <div className="md-segmented" aria-label="Viewport backdrop">
+                {(
+                  [
+                    { id: "dark", label: "Dark" },
+                    { id: "checkerboard", label: "Alpha" },
+                    { id: "light", label: "Light" },
+                  ] as const
+                ).map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    className={`md-seg-btn ${
+                      effectiveBackdrop === b.id ? "is-active" : ""
+                    }`}
+                    onClick={() => {
+                      setBackdropMode(b.id)
+                      if (b.id === "checkerboard") {
+                        setConfig((c) => ({ ...c, transparentBg: true }))
+                      } else if (config.transparentBg) {
+                        setConfig((c) => ({ ...c, transparentBg: false }))
+                      }
+                    }}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                className="md-btn md-btn--sm"
+                onClick={() => {
+                  setCodeDraft(activeCode)
+                  setCodeModalOpen(true)
+                }}
+                title="Lihat atau tempel kode scene JavaScript secara manual"
+              >
+                &lt;/&gt; Code
+              </button>
+            </div>
+          </div>
+
+          {/* MAIN VIEWER STAGE */}
+          <div className="ms2-stage-body">
+            {!hasScene ? (
+              <div className="md-stage-scroll">
+                <div className="md-empty-stage">
+                  <div className="md-empty-icon">
+                    <svg
+                      width="22"
+                      height="22"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <polygon points="5 3 19 12 5 21 5 3" />
+                    </svg>
+                  </div>
+                  <div className="md-empty-title">
+                    Tulis Tema / Keyword di kanan, lalu buat animasi dengan AI Gratis
+                  </div>
+                  <div className="md-empty-sub">
+                    Mesin <strong>motlab</strong> merender kode animasi menjadi video tajam{" "}
+                    <strong>.MP4, .MOV ProRes 4444 Alpha, &amp; .GIF</strong> hingga{" "}
+                    <strong>4K 60fps</strong> lengkap dengan coretan revisi langsung di atas
+                    frame.
+                  </div>
+                  <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap", justifyContent: "center" }}>
+                    <button
+                      type="button"
+                      className="md-btn md-btn--accent"
+                      onClick={() => void handleLaunchWebAccountBridge()}
+                    >
+                      🚀 Kirim Tema ke AI Gratis
+                    </button>
+                    <button
+                      type="button"
+                      className="md-btn"
+                      onClick={() => void tryApplyClipboardScene(false)}
+                    >
+                      ⚡ Terapkan Kode AI dari Clipboard
+                    </button>
+                    <button
+                      type="button"
+                      className="md-btn md-btn--ghost"
+                      onClick={() =>
+                        commitNewSceneVersion(
+                          selectedStyle.previewSpec.starterCode,
+                          `Contoh: ${selectedStyle.name}`
+                        )
+                      }
+                    >
+                      ▶ Muat Contoh Preview
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div
+                  className={`ms2-viewport-area ${
+                    effectiveBackdrop === "checkerboard"
+                      ? "is-checker"
+                      : effectiveBackdrop === "light"
+                      ? "is-light"
+                      : ""
+                  }`}
+                >
+                  {/* Floating `motlab` Frame Annotator Bar */}
+                  <div
+                    className="ms2-annotator-bar"
+                    role="toolbar"
+                    aria-label="motlab frame annotation tools"
+                  >
+                    {(
+                      [
+                        { id: "none", label: "Cursor" },
+                        { id: "pin", label: "● Pin" },
+                        { id: "box", label: "▢ Box" },
+                        { id: "pencil", label: "✎ Pensil" },
+                      ] as const
+                    ).map((tool) => (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        className={`ms2-tool-btn ${
+                          annotatorTool === tool.id ? "is-active" : ""
+                        }`}
+                        onClick={() => setAnnotatorTool(tool.id)}
+                      >
+                        {tool.label}
+                      </button>
+                    ))}
+                    {revisionNotes.length > 0 && (
+                      <button
+                        type="button"
+                        className="ms2-tool-btn"
+                        onClick={() => setRevisionNotes([])}
+                        title="Hapus semua coretan/catatan revisi"
+                      >
+                        ✕ ({revisionNotes.length})
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Single or Side-by-Side Synchronized Version Compare */}
+                  <div
+                    className={`ms2-compare-grid ${
+                      compareVersion ? "" : "is-single"
+                    }`}
+                  >
+                    {compareVersion && (
+                      <div className="ms2-frame-pane">
+                        <iframe
+                          ref={compareIframeRef}
+                          className="ms2-sandbox-iframe"
+                          sandbox="allow-scripts allow-same-origin"
+                          src="/motion-sandbox.html"
+                          title="Motion Studio Comparison Sandbox"
+                          onLoad={() => postToCompareSandbox({ type: "MOTION_PING" })}
+                        />
+                        <span className="ms2-pane-tag">
+                          v{compareVersion.versionNumber} ( pembanding )
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="ms2-frame-pane">
+                      <iframe
+                        ref={iframeRef}
+                        className="ms2-sandbox-iframe"
+                        sandbox="allow-scripts allow-same-origin"
+                        src="/motion-sandbox.html"
+                        title="Motion Studio Primary Sandbox"
+                        onLoad={() => postToSandbox({ type: "MOTION_PING" })}
+                      />
+
+                      {/* Interactive SVG Overlay for Pin, Box & Directional Pencil */}
+                      <div
+                        className={`ms2-annotator-overlay ${
+                          annotatorTool !== "none" ? "is-drawing" : ""
+                        }`}
+                        onPointerDown={handleAnnotatorPointerDown}
+                        onPointerMove={handleAnnotatorPointerMove}
+                        onPointerUp={handleAnnotatorPointerUp}
+                      >
+                        <svg
+                          className="ms2-annotator-svg"
+                          viewBox="0 0 1000 1000"
+                          preserveAspectRatio="none"
+                        >
+                          <defs>
+                            <marker
+                              id="ms2-arrowhead"
+                              markerWidth="8"
+                              markerHeight="8"
+                              refX="6"
+                              refY="4"
+                              orient="auto"
+                            >
+                              <path d="M0,0 L8,4 L0,8 Z" fill="#FE9300" />
+                            </marker>
+                          </defs>
+
+                          {revisionNotes.map((n) => {
+                            if (n.kind === "box") {
+                              return (
+                                <rect
+                                  key={n.id}
+                                  x={n.xNorm * 1000}
+                                  y={n.yNorm * 1000}
+                                  width={(n.wNorm ?? 0.1) * 1000}
+                                  height={(n.hNorm ?? 0.1) * 1000}
+                                  fill="rgba(254, 147, 0, 0.12)"
+                                  stroke="#FE9300"
+                                  strokeWidth="3"
+                                  strokeDasharray="10 6"
+                                  rx="6"
+                                />
+                              )
+                            }
+                            if (
+                              n.kind === "pencil" &&
+                              n.points &&
+                              n.points.length >= 2
+                            ) {
+                              const d = n.points
+                                .map(
+                                  (p, i) =>
+                                    `${i === 0 ? "M" : "L"}${(p.x * 1000).toFixed(
+                                      1
+                                    )},${(p.y * 1000).toFixed(1)}`
+                                )
+                                .join(" ")
+                              return (
+                                <path
+                                  key={n.id}
+                                  d={d}
+                                  fill="none"
+                                  stroke="#FE9300"
+                                  strokeWidth="4"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  markerEnd="url(#ms2-arrowhead)"
+                                />
+                              )
+                            }
+                            return null
+                          })}
+
+                          {/* Live in-progress drag preview */}
+                          {draftDraw && draftDraw.kind === "box" && (
+                            <rect
+                              x={Math.min(draftDraw.startX, draftDraw.currX) * 1000}
+                              y={Math.min(draftDraw.startY, draftDraw.currY) * 1000}
+                              width={
+                                Math.abs(draftDraw.currX - draftDraw.startX) * 1000
+                              }
+                              height={
+                                Math.abs(draftDraw.currY - draftDraw.startY) * 1000
+                              }
+                              fill="rgba(254, 147, 0, 0.16)"
+                              stroke="#FE9300"
+                              strokeWidth="3"
+                              strokeDasharray="8 5"
+                            />
+                          )}
+                          {draftDraw &&
+                            draftDraw.kind === "pencil" &&
+                            draftDraw.points.length >= 2 && (
+                              <path
+                                d={draftDraw.points
+                                  .map(
+                                    (p, i) =>
+                                      `${i === 0 ? "M" : "L"}${(p.x * 1000).toFixed(
+                                        1
+                                      )},${(p.y * 1000).toFixed(1)}`
+                                  )
+                                  .join(" ")}
+                                fill="none"
+                                stroke="#FE9300"
+                                strokeWidth="4"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                markerEnd="url(#ms2-arrowhead)"
+                              />
+                            )}
+                        </svg>
+
+                        {revisionNotes.map((n, idx) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            className="ms2-note-badge-pin"
+                            style={{
+                              left: `${n.xNorm * 100}%`,
+                              top: `${n.yNorm * 100}%`,
+                            }}
+                            title={`#${idx + 1} (${n.kind.toUpperCase()}) @ ${n.timeSec.toFixed(
+                              2
+                            )}s: ${n.note || "(isi catatan di kanan)"}`}
+                            onClick={(ev) => {
+                              ev.stopPropagation()
+                              seekTo(n.timeSec, false)
+                              setOpenSections((s) => ({ ...s, brief: true }))
+                            }}
+                          >
+                            {idx + 1}
+                          </button>
+                        ))}
                       </div>
 
-                      {ctrl.type === "number" && (
-                        <input
-                          type="range"
-                          className="ms-scrubber"
-                          min={ctrl.min}
-                          max={ctrl.max}
-                          step={ctrl.step ?? 0.01}
-                          value={Number(val)}
-                          onChange={(e) =>
-                            setParamValues((p) => ({
-                              ...p,
-                              [ctrl.key]: Number(e.target.value),
-                            }))
-                          }
-                        />
-                      )}
+                      <span className="ms2-pane-tag">
+                        {activeVersion ? `v${activeVersion.versionNumber} · ` : ""}
+                        {dimension.toUpperCase()} · {dims.width}×{dims.height} ·{" "}
+                        {config.fps}fps
+                        {config.transparentBg ? " · ALPHA" : ""}
+                      </span>
+                    </div>
+                  </div>
 
-                      {ctrl.type === "color" && (
-                        <div className="ms-color-row">
-                          <input
-                            type="color"
-                            value={String(val)}
-                            onChange={(e) =>
-                              setParamValues((p) => ({
-                                ...p,
-                                [ctrl.key]: e.target.value,
-                              }))
-                            }
-                          />
-                          <input
-                            type="text"
-                            value={String(val)}
-                            onChange={(e) =>
-                              setParamValues((p) => ({
-                                ...p,
-                                [ctrl.key]: e.target.value,
-                              }))
-                            }
-                          />
+                  {sceneError && (
+                    <div className="ms2-error-overlay" role="alert">
+                      <div>
+                        <strong>Scene Runtime Error:</strong> {sceneError}
+                      </div>
+                      <button
+                        type="button"
+                        className="md-btn md-btn--sm md-btn--accent"
+                        onClick={() => {
+                          const fixMsg = "Fix the runtime error in the current scene."
+                          if (aiMode === "api_key") {
+                            void handleGenerateViaApiKey(fixMsg)
+                          } else {
+                            void handleLaunchWebAccountBridge(fixMsg)
+                          }
+                        }}
+                      >
+                        🔧 Perbaiki Error via AI →
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Collapsible `motlab check` QA Diagnostic Drawer */}
+                {checkDrawerOpen && checkReport && (
+                  <div className="ms2-check-drawer">
+                    <div className="ms2-check-head">
+                      <span>
+                        motlab check ({checkReport.sampledFrames} sampled frames ·{" "}
+                        {Math.round(checkReport.movingRatio * 100)}% active motion)
+                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <button
+                          type="button"
+                          className="md-btn md-btn--sm"
+                          onClick={triggerMotionCheck}
+                          disabled={checking}
+                        >
+                          Re-check
+                        </button>
+                        {checkWarningsCount > 0 && (
+                          <button
+                            type="button"
+                            className="md-btn md-btn--sm md-btn--accent"
+                            onClick={() => {
+                              const fixMsg =
+                                "Improve motion smoothness, easing, and resolve all motlab check warnings."
+                              if (aiMode === "api_key") {
+                                void handleGenerateViaApiKey(fixMsg)
+                              } else {
+                                void handleLaunchWebAccountBridge(fixMsg)
+                              }
+                            }}
+                          >
+                            ✨ Perbaiki Temuan via AI
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="md-btn md-btn--sm md-btn--ghost"
+                          onClick={() => setCheckDrawerOpen(false)}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+                    {checkReport.findings.map((f, idx) => (
+                      <div key={idx} className={`ms2-check-item is-${f.level}`}>
+                        <span>
+                          {f.level === "pass" ? "✓" : f.level === "warn" ? "⚠" : "✕"}
+                        </span>
+                        <span>{f.message}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Frame-by-Frame Timeline Scrubber & Transport */}
+                <div className="ms2-timeline-bar">
+                  <div className="ms2-scrubber-wrap">
+                    <input
+                      type="range"
+                      className="ms2-scrubber"
+                      aria-label="Timeline scrubber"
+                      min={0}
+                      max={config.durationSec}
+                      step={1 / config.fps}
+                      value={Math.min(currentTime, config.durationSec)}
+                      onChange={(e) => seekTo(Number(e.target.value), false)}
+                    />
+                    {revisionNotes.map((n, idx) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        className="ms2-timeline-pin-tick"
+                        style={{
+                          left: `${Math.min(
+                            100,
+                            Math.max(0, (n.timeSec / Math.max(0.1, config.durationSec)) * 100)
+                          )}%`,
+                        }}
+                        title={`#${idx + 1} @ ${n.timeSec.toFixed(2)}s`}
+                        onClick={() => seekTo(n.timeSec, false)}
+                      >
+                        {idx + 1}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="ms2-transport-row">
+                    <div className="ms2-transport-left">
+                      <button
+                        type="button"
+                        className="md-btn md-btn--sm"
+                        title="Ke frame 0 (0.00s)"
+                        onClick={() => seekTo(0, false)}
+                      >
+                        ⏮
+                      </button>
+                      <button
+                        type="button"
+                        className="md-btn md-btn--sm"
+                        title="Mundur 1 frame"
+                        onClick={() => stepFrames(-1)}
+                      >
+                        -1f
+                      </button>
+                      <button
+                        type="button"
+                        className="md-btn md-btn--sm md-btn--accent"
+                        onClick={togglePlay}
+                      >
+                        {isPlaying ? "⏸ Pause" : "▶ Play"}
+                      </button>
+                      <button
+                        type="button"
+                        className="md-btn md-btn--sm"
+                        title="Maju 1 frame"
+                        onClick={() => stepFrames(1)}
+                      >
+                        +1f
+                      </button>
+                      <button
+                        type="button"
+                        className="md-btn md-btn--sm md-btn--ghost"
+                        title="Simpan frame saat ini sebagai PNG"
+                        onClick={triggerSnapshotPng}
+                      >
+                        📸 PNG
+                      </button>
+                    </div>
+
+                    <div className="ms2-time-readout tabular-nums">
+                      {currentTime.toFixed(2)}s / {config.durationSec.toFixed(2)}s · Frame{" "}
+                      {currentFrame} / {totalFrames}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* ===================================================================
+            RIGHT 370px HUD SIDEBAR: 3 COLLAPSIBLE SECTIONS (UPSCALER LAYOUT)
+            =================================================================== */}
+        <div className="md-hud-sidebar">
+          <div className="md-hud-scroll">
+            {/* SECTION 1: CREATIVE BRIEF, STYLE (+ POPUP ICON) & FREE AI BRIDGE */}
+            <div className={`md-hud-section ${openSections.brief ? "is-open" : ""}`}>
+              <button
+                type="button"
+                className="md-hud-section-head"
+                onClick={() =>
+                  setOpenSections((prev) => ({ ...prev, brief: !prev.brief }))
+                }
+              >
+                <span className="md-hud-section-title">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <path d="M12 3l1.9 5.8H20l-4.9 3.6 1.9 5.8L12 14.6l-5 3.6 1.9-5.8L4 8.8h6.1L12 3z" />
+                  </svg>
+                  Creative Brief &amp; Style
+                </span>
+                <span className="md-hud-chevron">›</span>
+              </button>
+
+              <div className="md-hud-collapse">
+                <div className="md-hud-body">
+                  <div className="md-hud-body-inner">
+                    {/* THEME / KEYWORD INPUT */}
+                    <div className="md-field-group">
+                      <label className="md-field-label">
+                        <span>Tema / Keyword</span>
+                        <span className="md-field-hint">
+                          {hasScene && revisionNotes.length > 0
+                            ? "Mode Revisi"
+                            : "Brief Animasi"}
+                        </span>
+                      </label>
+                      <textarea
+                        className="ms2-textarea"
+                        placeholder="Contoh: Lentera emas Ramadan seamless loop, ikon roket startup transparan, atau grafik pertumbuhan bisnis…"
+                        value={themePrompt}
+                        onChange={(e) => setThemePrompt(e.target.value)}
+                      />
+                    </div>
+
+                    {/* STYLE DROPDOWN + `[⊞]` PREVIEW POP-UP BUTTON NEXT TO "Style" */}
+                    <div className="md-field-group">
+                      <div className="md-field-label">
+                        <span
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 7,
+                          }}
+                        >
+                          <span>Style</span>
+                          <button
+                            type="button"
+                            className="ms2-style-icon-btn"
+                            onClick={() => setStyleModalOpen(true)}
+                            title="Buka Pop-up Thumbnail & Live Preview Semua Style"
+                            aria-label="Preview semua style dalam pop-up"
+                          >
+                            <svg
+                              width="13"
+                              height="13"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.1"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                            </svg>
+                          </button>
+                        </span>
+                        <span className="md-field-hint">{selectedStyle.category}</span>
+                      </div>
+
+                      <select
+                        className="md-select"
+                        value={styleId}
+                        onChange={(e) => setStyleId(e.target.value)}
+                      >
+                        {MOTION_STYLES.map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.name}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="md-field-hint">{selectedStyle.summary}</span>
+                    </div>
+
+                    {/* UPLOADED REFERENCE ASSETS STRIP */}
+                    {refAssets.length > 0 && (
+                      <div className="md-field-group">
+                        <div className="md-field-label">
+                          <span>Reference Assets ({refAssets.length})</span>
+                          <button
+                            type="button"
+                            className="md-btn md-btn--sm md-btn--ghost"
+                            style={{ height: 20, padding: "0 6px", fontSize: 10.5 }}
+                            onClick={() => setRefAssets([])}
+                          >
+                            Clear
+                          </button>
+                        </div>
+                        <div className="ms2-asset-strip">
+                          {refAssets.map((asset) => (
+                            <span className="ms2-asset-chip" key={asset.id}>
+                              <img src={asset.dataUrl} alt={asset.name} />
+                              <span title={asset.name}>{asset.name}</span>
+                              <button
+                                type="button"
+                                className="ms2-asset-remove"
+                                onClick={() =>
+                                  setRefAssets((prev) =>
+                                    prev.filter((a) => a.id !== asset.id)
+                                  )
+                                }
+                                aria-label={`Remove ${asset.name}`}
+                              >
+                                ✕
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* `motlab` FRAME REVISION NOTES */}
+                    {revisionNotes.length > 0 && (
+                      <div className="ms2-notes-box">
+                        <div className="md-field-label">
+                          <span>Catatan Coretan Frame ({revisionNotes.length})</span>
+                          <button
+                            type="button"
+                            className="md-btn md-btn--sm md-btn--ghost"
+                            style={{ height: 20, padding: "0 6px", fontSize: 10.5 }}
+                            onClick={() => setRevisionNotes([])}
+                          >
+                            Hapus Semua
+                          </button>
+                        </div>
+                        {revisionNotes.map((n, idx) => (
+                          <div className="ms2-note-row" key={n.id}>
+                            <button
+                              type="button"
+                              className="ms2-note-pill tabular-nums"
+                              onClick={() => seekTo(n.timeSec, false)}
+                              title="Lompat ke detik catatan ini"
+                            >
+                              #{idx + 1}{" "}
+                              {n.kind === "box"
+                                ? "▢"
+                                : n.kind === "pencil"
+                                ? "✎"
+                                : "●"}{" "}
+                              {n.timeSec.toFixed(1)}s
+                            </button>
+                            <input
+                              type="text"
+                              className="md-input"
+                              style={{ height: 28, fontSize: 11.5 }}
+                              placeholder="Apa yang diubah di sini?…"
+                              value={n.note}
+                              onChange={(e) => {
+                                const val = e.target.value
+                                setRevisionNotes((prev) =>
+                                  prev.map((item) =>
+                                    item.id === n.id ? { ...item, note: val } : item
+                                  )
+                                )
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="ms2-asset-remove"
+                              onClick={() =>
+                                setRevisionNotes((prev) =>
+                                  prev.filter((item) => item.id !== n.id)
+                                )
+                              }
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* AI MODE SWITCH: FREE WEB AI (DEFAULT) vs API KEY */}
+                    <div className="md-field-group">
+                      <div className="md-field-label">
+                        <span>AI Generator</span>
+                        <div className="md-segmented">
+                          <button
+                            type="button"
+                            className={`md-seg-btn ${
+                              aiMode === "web_account" ? "is-active" : ""
+                            }`}
+                            onClick={() => setAiMode("web_account")}
+                          >
+                            🌐 AI Gratis
+                          </button>
+                          <button
+                            type="button"
+                            className={`md-seg-btn ${
+                              aiMode === "api_key" ? "is-active" : ""
+                            }`}
+                            onClick={() => setAiMode("api_key")}
+                          >
+                            🔑 API Key
+                          </button>
+                        </div>
+                      </div>
+
+                      {aiMode === "web_account" ? (
+                        <>
+                          {webAiAccounts.length > 0 ? (
+                            <select
+                              className="md-select"
+                              value={selectedWebAccountId}
+                              onChange={(e) => setSelectedWebAccountId(e.target.value)}
+                            >
+                              {webAiAccounts.map((acc) => (
+                                <option key={acc.id} value={acc.id}>
+                                  [{acc.providerName}] {acc.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 8,
+                              }}
+                            >
+                              <span className="md-field-hint">
+                                Belum ada akun AI di menu Accounts (tetap bisa Copy
+                                Prompt ke browser).
+                              </span>
+                              {onAddWebAiAccount && (
+                                <button
+                                  type="button"
+                                  className="md-btn md-btn--sm"
+                                  onClick={onAddWebAiAccount}
+                                >
+                                  + Akun
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          <div
+                            style={{
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: 7,
+                              marginTop: 4,
+                            }}
+                          >
+                            <button
+                              type="button"
+                              className="md-btn md-btn--accent"
+                              style={{ width: "100%", justifyContent: "center" }}
+                              onClick={() => void handleLaunchWebAccountBridge()}
+                            >
+                              {revisionNotes.length > 0
+                                ? `🚀 Kirim Revisi (${revisionNotes.length} Catatan) ke AI Gratis →`
+                                : "🚀 Kirim ke AI Gratis →"}
+                            </button>
+                            <button
+                              type="button"
+                              className="md-btn md-btn--soft"
+                              style={{ width: "100%", justifyContent: "center" }}
+                              onClick={() => void tryApplyClipboardScene(false)}
+                            >
+                              ⚡ Terapkan Hasil AI dari Clipboard
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+                            <select
+                              className="md-select"
+                              value={selectedProvider}
+                              onChange={(e) => {
+                                const prov = e.target.value
+                                setSelectedProvider(prov)
+                                const meta = aiProviders.find((p) => p.name === prov)
+                                if (meta) setSelectedModel(meta.default_model)
+                              }}
+                            >
+                              {(aiProviders.length > 0
+                                ? aiProviders
+                                : [
+                                    {
+                                      id: "gemini",
+                                      name: "Gemini",
+                                      key_count: 0,
+                                      default_model: "gemini-2.5-flash",
+                                    },
+                                    {
+                                      id: "openai",
+                                      name: "OpenAI",
+                                      key_count: 0,
+                                      default_model: "gpt-4o",
+                                    },
+                                    {
+                                      id: "openrouter",
+                                      name: "OpenRouter",
+                                      key_count: 0,
+                                      default_model: "google/gemini-2.5-flash",
+                                    },
+                                  ]
+                              ).map((p) => (
+                                <option key={p.id} value={p.name}>
+                                  {p.name} ({p.key_count} key)
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              className="md-input"
+                              value={selectedModel}
+                              onChange={(e) => setSelectedModel(e.target.value)}
+                              placeholder="Model ID"
+                            />
+                          </div>
+
+                          {(!activeProviderMeta || activeProviderMeta.key_count === 0) && (
+                            <div className="md-path-row">
+                              <input
+                                type="password"
+                                className="md-input"
+                                placeholder={`${selectedProvider} API Key…`}
+                                value={inlineApiKey}
+                                onChange={(e) => setInlineApiKey(e.target.value)}
+                              />
+                              <button
+                                type="button"
+                                className="md-btn md-btn--sm"
+                                disabled={savingApiKey || !inlineApiKey.trim()}
+                                onClick={() => void handleSaveInlineApiKey()}
+                              >
+                                Save
+                              </button>
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            className="md-btn md-btn--accent"
+                            style={{ width: "100%", justifyContent: "center" }}
+                            disabled={aiBusy}
+                            onClick={() => void handleGenerateViaApiKey()}
+                          >
+                            {aiBusy
+                              ? "✨ Menulis Scene…"
+                              : revisionNotes.length > 0
+                              ? `✨ Revisi Scene (${revisionNotes.length} Catatan)`
+                              : "✨ Generate Animasi (1-Klik)"}
+                          </button>
                         </div>
                       )}
 
-                      {ctrl.type === "text" && (
-                        <input
-                          type="text"
-                          value={String(val)}
-                          onChange={(e) =>
-                            setParamValues((p) => ({
-                              ...p,
-                              [ctrl.key]: e.target.value,
-                            }))
-                          }
-                        />
+                      {aiError && (
+                        <div className="md-inline-warn" style={{ color: "var(--md-red)" }}>
+                          <span>✕</span>
+                          <span>{aiError}</span>
+                        </div>
                       )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
 
-                      {ctrl.type === "boolean" && (
-                        <button
-                          type="button"
-                          className={`ms-toggle-chip ${val ? "is-on" : ""}`}
-                          onClick={() =>
-                            setParamValues((p) => ({
-                              ...p,
-                              [ctrl.key]: !val,
+            {/* SECTION 2: CANVAS FORMAT & AUTO-DISCOVERED LIVE SCENE CONTROLS */}
+            <div className={`md-hud-section ${openSections.controls ? "is-open" : ""}`}>
+              <button
+                type="button"
+                className="md-hud-section-head"
+                onClick={() =>
+                  setOpenSections((prev) => ({ ...prev, controls: !prev.controls }))
+                }
+              >
+                <span className="md-hud-section-title">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <rect x="3" y="4" width="18" height="16" rx="2" />
+                    <line x1="8" y1="10" x2="16" y2="10" />
+                    <line x1="8" y1="14" x2="13" y2="14" />
+                  </svg>
+                  Canvas &amp; Live Controls
+                  {paramSchema.length > 0 ? ` (${paramSchema.length})` : ""}
+                </span>
+                <span className="md-hud-chevron">›</span>
+              </button>
+
+              <div className="md-hud-collapse">
+                <div className="md-hud-body">
+                  <div className="md-hud-body-inner">
+                    <div className="md-field-group">
+                      <span className="md-field-label">
+                        <span>Aspect Ratio</span>
+                        <span className="tabular-nums" style={{ color: "var(--md-accent-bright)", fontWeight: 700 }}>
+                          {dims.width} × {dims.height}
+                        </span>
+                      </span>
+                      <div className="md-preset-group" role="radiogroup">
+                        {(["16:9", "9:16", "1:1"] as MotionAspectId[]).map((asp) => (
+                          <button
+                            key={asp}
+                            type="button"
+                            className={`md-preset-btn ${
+                              config.aspect === asp ? "is-active" : ""
+                            }`}
+                            onClick={() => setConfig((c) => ({ ...c, aspect: asp }))}
+                          >
+                            {asp}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="md-field-group">
+                      <span className="md-field-label">Resolution</span>
+                      <div className="md-preset-group" role="radiogroup">
+                        {(
+                          [
+                            { id: "720p", label: "720p" },
+                            { id: "1080p", label: "1080p" },
+                            { id: "4k", label: "4K UHD" },
+                          ] as Array<{ id: MotionResolutionId; label: string }>
+                        ).map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            className={`md-preset-btn ${
+                              config.resolution === r.id ? "is-active" : ""
+                            }`}
+                            onClick={() =>
+                              setConfig((c) => ({ ...c, resolution: r.id }))
+                            }
+                          >
+                            {r.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                      <div className="md-field-group">
+                        <span className="md-field-label">Frame Rate</span>
+                        <select
+                          className="md-select"
+                          value={config.fps}
+                          onChange={(e) =>
+                            setConfig((c) => ({
+                              ...c,
+                              fps: Number(e.target.value) as 24 | 30 | 60,
                             }))
                           }
                         >
-                          {val ? "Enabled" : "Disabled"}
-                        </button>
-                      )}
-                    </div>
-                  )
-                })
-              )}
+                          <option value={24}>24 FPS</option>
+                          <option value={30}>30 FPS</option>
+                          <option value={60}>60 FPS</option>
+                        </select>
+                      </div>
 
-              {shownRecipe && (
-                <div className="ms-recipe-box">
-                  <div className="ms-recipe-title">
-                    cpp-3d-styles Recipe #{shownRecipe?.id} ·{" "}
-                    {shownRecipe?.style}
-                  </div>
-                  <div>
-                    <strong>Form:</strong> {shownRecipe?.form}
-                  </div>
-                  <div>
-                    <strong>Surface:</strong> {shownRecipe?.surface}
-                  </div>
-                  <div>
-                    <strong>Optics:</strong> {shownRecipe?.optics}
+                      <div className="md-field-group">
+                        <span className="md-field-label">Duration</span>
+                        <select
+                          className="md-select"
+                          value={config.durationSec}
+                          onChange={(e) =>
+                            setConfig((c) => ({
+                              ...c,
+                              durationSec: Number(e.target.value),
+                            }))
+                          }
+                        >
+                          {[3, 4, 5, 6, 8, 10, 12].map((sec) => (
+                            <option key={sec} value={sec}>
+                              {sec} Seconds
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="md-switch-row">
+                      <span>Seamless Loop (∞)</span>
+                      <button
+                        type="button"
+                        className={`md-switch ${config.seamlessLoop ? "is-on" : ""}`}
+                        onClick={() =>
+                          setConfig((c) => ({ ...c, seamlessLoop: !c.seamlessLoop }))
+                        }
+                      />
+                    </div>
+
+                    <div className="md-switch-row">
+                      <span>Transparent Background (Alpha)</span>
+                      <button
+                        type="button"
+                        className={`md-switch ${config.transparentBg ? "is-on" : ""}`}
+                        onClick={() =>
+                          setConfig((c) => {
+                            const nextAlpha = !c.transparentBg
+                            if (nextAlpha) setBackdropMode("checkerboard")
+                            else if (backdropMode === "checkerboard") setBackdropMode("dark")
+                            return { ...c, transparentBg: nextAlpha }
+                          })
+                        }
+                      />
+                    </div>
+
+                    {/* Auto-Generated Interactive Scene Controls */}
+                    {paramSchema.length > 0 && (
+                      <div
+                        style={{
+                          borderTop: "1px solid var(--md-border-subtle)",
+                          paddingTop: 10,
+                          marginTop: 4,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 10,
+                        }}
+                      >
+                        {paramSchema.map((ctrl) => {
+                          const val = paramValues[ctrl.key] ?? ctrl.default
+                          return (
+                            <div className="md-field-group" key={ctrl.key}>
+                              <span className="md-field-label">
+                                <span>{ctrl.label}</span>
+                                <span className="md-field-hint tabular-nums">
+                                  {String(val)}
+                                </span>
+                              </span>
+
+                              {ctrl.type === "number" && (
+                                <input
+                                  type="range"
+                                  className="ms2-scrubber"
+                                  min={ctrl.min}
+                                  max={ctrl.max}
+                                  step={ctrl.step ?? 0.01}
+                                  value={Number(val)}
+                                  onChange={(e) =>
+                                    setParamValues((p) => ({
+                                      ...p,
+                                      [ctrl.key]: Number(e.target.value),
+                                    }))
+                                  }
+                                />
+                              )}
+
+                              {ctrl.type === "color" && (
+                                <div className="ms2-color-row">
+                                  <input
+                                    type="color"
+                                    value={String(val)}
+                                    onChange={(e) =>
+                                      setParamValues((p) => ({
+                                        ...p,
+                                        [ctrl.key]: e.target.value,
+                                      }))
+                                    }
+                                  />
+                                  <input
+                                    type="text"
+                                    className="md-input"
+                                    value={String(val)}
+                                    onChange={(e) =>
+                                      setParamValues((p) => ({
+                                        ...p,
+                                        [ctrl.key]: e.target.value,
+                                      }))
+                                    }
+                                  />
+                                </div>
+                              )}
+
+                              {ctrl.type === "text" && (
+                                <input
+                                  type="text"
+                                  className="md-input"
+                                  value={String(val)}
+                                  onChange={(e) =>
+                                    setParamValues((p) => ({
+                                      ...p,
+                                      [ctrl.key]: e.target.value,
+                                    }))
+                                  }
+                                />
+                              )}
+
+                              {ctrl.type === "boolean" && (
+                                <div className="md-switch-row">
+                                  <span>{val ? "Enabled" : "Disabled"}</span>
+                                  <button
+                                    type="button"
+                                    className={`md-switch ${val ? "is-on" : ""}`}
+                                    onClick={() =>
+                                      setParamValues((p) => ({
+                                        ...p,
+                                        [ctrl.key]: !val,
+                                      }))
+                                    }
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
-              )}
+              </div>
+            </div>
+
+            {/* SECTION 3: OUTPUT & EXPORT SETTING (MATCHES UPSCALER / REMOVE BG) */}
+            <div className={`md-hud-section ${openSections.output ? "is-open" : ""}`}>
+              <button
+                type="button"
+                className="md-hud-section-head"
+                onClick={() =>
+                  setOpenSections((prev) => ({ ...prev, output: !prev.output }))
+                }
+              >
+                <span className="md-hud-section-title">
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                  </svg>
+                  Output &amp; Export Setting
+                </span>
+                <span className="md-hud-chevron">›</span>
+              </button>
+
+              <div className="md-hud-collapse">
+                <div className="md-hud-body">
+                  <div className="md-hud-body-inner">
+                    <div className="md-field-group">
+                      <label className="md-field-label">
+                        <span>Output Folder</span>
+                        <span className="md-field-hint">
+                          {outputDir.trim() ? "1-Click Save" : "Ask on Export"}
+                        </span>
+                      </label>
+                      <div className="md-path-row">
+                        <input
+                          type="text"
+                          className="md-input"
+                          placeholder="Pilih folder (atau kosongkan untuk Save As)…"
+                          value={outputDir}
+                          onChange={(e) => setOutputDir(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="md-btn md-btn--sm md-btn--icon"
+                          title="Browse output folder"
+                          onClick={() => void handlePickOutputFolder()}
+                        >
+                          …
+                        </button>
+                        <button
+                          type="button"
+                          className="md-btn md-btn--sm md-btn--icon"
+                          title="Open output folder"
+                          disabled={!outputDir.trim()}
+                          onClick={() => void handleOpenFolder(outputDir)}
+                        >
+                          ↗
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="md-field-group">
+                      <span className="md-field-label">Video Format</span>
+                      <select
+                        className="md-select"
+                        disabled={exportBusy}
+                        value={exportFormat}
+                        onChange={(e) => {
+                          const fmt = e.target.value as MotionExportFormat
+                          setExportFormat(fmt)
+                          if (fmt === "mov_alpha") {
+                            setConfig((c) => ({ ...c, transparentBg: true }))
+                            setBackdropMode("checkerboard")
+                          } else if (fmt === "mp4" || fmt === "mov") {
+                            setConfig((c) => ({ ...c, transparentBg: false }))
+                          }
+                        }}
+                      >
+                        <option value="mp4">.MP4 — H.264 High Profile (Microstock)</option>
+                        <option value="mov">.MOV — Apple ProRes 422 HQ</option>
+                        <option value="mov_alpha">
+                          .MOV Alpha — ProRes 4444 Transparent
+                        </option>
+                        <option value="gif">.GIF — 256-Color Dithered Loop</option>
+                      </select>
+                    </div>
+
+                    {Math.max(dims.width, dims.height) <= 2160 && (
+                      <div className="md-switch-row">
+                        <span>2× Supersampling Anti-Aliasing</span>
+                        <button
+                          type="button"
+                          className={`md-switch ${supersample ? "is-on" : ""}`}
+                          disabled={exportBusy}
+                          onClick={() => setSupersample((s) => !s)}
+                        />
+                      </div>
+                    )}
+
+                    {/* FFmpeg Engine Readiness */}
+                    <div className="md-size-preview-box tabular-nums">
+                      <div className="md-size-preview-row">
+                        <span className="md-size-preview-label">FFmpeg Engine</span>
+                        <span
+                          style={{
+                            fontWeight: 600,
+                            color: ffmpegInfo?.installed
+                              ? "var(--md-green)"
+                              : "var(--md-amber)",
+                          }}
+                        >
+                          {ffmpegInfo?.installed
+                            ? `✓ Ready (${ffmpegInfo.version || ffmpegInfo.source})`
+                            : "Setup Required"}
+                        </span>
+                      </div>
+                      <div className="md-size-preview-row">
+                        <span className="md-size-preview-label">Target Clip</span>
+                        <span className="md-size-preview-val">
+                          {totalFrames} frames · {dims.width}×{dims.height}
+                        </span>
+                      </div>
+                    </div>
+
+                    {!ffmpegInfo?.installed && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        {ffmpegInstallProgress && (
+                          <span className="md-field-hint tabular-nums">
+                            {ffmpegInstallProgress.detail} ({ffmpegInstallProgress.percent}
+                            %)
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="md-btn md-btn--accent"
+                          style={{ width: "100%", justifyContent: "center" }}
+                          disabled={ffmpegInstalling}
+                          onClick={() => void handleInstallFfmpeg()}
+                        >
+                          {ffmpegInstalling
+                            ? "Installing FFmpeg…"
+                            : "⬇ Install FFmpeg Engine (1-Click)"}
+                        </button>
+                      </div>
+                    )}
+
+                    {exportError && (
+                      <div className="md-inline-warn" style={{ color: "var(--md-red)" }}>
+                        <span>✕</span>
+                        <span>{exportError}</span>
+                      </div>
+                    )}
+
+                    {lastExportResult && (
+                      <div className="md-size-preview-box">
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            color: "var(--md-green)",
+                            marginBottom: 4,
+                          }}
+                        >
+                          ✓ Tersimpan ({(lastExportResult.bytes / (1024 * 1024)).toFixed(2)}{" "}
+                          MB · {(lastExportResult.elapsed_ms / 1000).toFixed(1)}s)
+                        </div>
+                        <button
+                          type="button"
+                          className="md-btn md-btn--sm"
+                          style={{ width: "100%", justifyContent: "center" }}
+                          onClick={() =>
+                            void invoke("motion_reveal_file", {
+                              path: lastExportResult.output_path,
+                            })
+                          }
+                        >
+                          📂 Tampilkan di Windows Explorer
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* =====================================================================
+          DOCKED HUD FOOTER (IDENTICAL TO UPSCALER & REMOVE BG)
+          ===================================================================== */}
+      <footer className="md-hud-footer">
+        <div className="md-footer-meta">
+          <StatusBadge
+            status={
+              exportBusy
+                ? "running"
+                : sceneError || exportError
+                ? "failed"
+                : hasScene
+                ? "ready"
+                : "idle"
+            }
+            label={
+              exportBusy
+                ? exportProgress?.stage || "Exporting video…"
+                : sceneError
+                ? "Scene Runtime Error"
+                : hasScene
+                ? `Ready · ${
+                    activeVersion ? `v${activeVersion.versionNumber} · ` : ""
+                  }${dims.width}×${dims.height} @ ${config.fps}fps`
+                : "Waiting for Theme / AI Scene"
+            }
+          />
+
+          {exportBusy && (
+            <div className="md-progress-wrap">
+              <div className="md-progress-track">
+                <div
+                  className="md-progress-fill"
+                  style={{ width: `${exportPercent}%` }}
+                />
+              </div>
+              <span
+                className="tabular-nums"
+                style={{ fontSize: 11, color: "var(--md-text-muted)" }}
+              >
+                {exportPercent}%
+              </span>
             </div>
           )}
+        </div>
 
-          {/* TAB 3: RAW SCENE CODE EDITOR */}
-          {inspectorTab === "code" && (
-            <div className="ms-control-list">
-              <div className="ms-btn-row">
-                <button
-                  type="button"
-                  className="ms-btn-orange"
-                  onClick={() => {
-                    setActiveCode(codeDraft)
-                    setCheckReport(null)
-                    showToast("Scene compiled & applied!")
-                  }}
-                >
-                  ▶ Apply &amp; Run
-                </button>
-                <button
-                  type="button"
-                  className="ms-btn-ghost"
-                  onClick={() => void tryApplyClipboardScene(false)}
-                >
-                  📋 Paste AI Code
-                </button>
-                <button
-                  type="button"
-                  className="ms-btn-ghost"
-                  onClick={() => {
-                    setCodeDraft(activePreset.starterCode)
-                    setActiveCode(activePreset.starterCode)
-                    setParamValues({})
-                    setCheckReport(null)
-                  }}
-                >
-                  Reset
-                </button>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {(outputDir.trim() || lastExportResult) && (
+            <button
+              type="button"
+              className="md-btn md-btn--soft"
+              onClick={() => {
+                if (lastExportResult) {
+                  void invoke("motion_reveal_file", {
+                    path: lastExportResult.output_path,
+                  })
+                } else {
+                  void handleOpenFolder(outputDir)
+                }
+              }}
+            >
+              Open Output
+            </button>
+          )}
+
+          {exportBusy ? (
+            <button
+              type="button"
+              className="md-btn md-btn--danger"
+              onClick={() => {
+                cancelExportRef.current = true
+              }}
+            >
+              Stop Export
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="md-btn md-btn--accent"
+              disabled={!hasScene || ffmpegInstalling}
+              onClick={() => void handleRenderVideo()}
+            >
+              <svg viewBox="0 0 24 24" fill="currentColor" width="13" height="13">
+                <polygon points="5 3 19 12 5 21 5 3" />
+              </svg>
+              <span>Export {exportFormatLabel(exportFormat)}</span>
+            </button>
+          )}
+        </div>
+      </footer>
+
+      {/* =====================================================================
+          POP-UP MODAL 1: STYLE THUMBNAIL & LIVE PREVIEW PICKER (`[⊞]` BUTTON)
+          ===================================================================== */}
+      {styleModalOpen && (
+        <div
+          className="md-modal-backdrop"
+          onClick={() => {
+            setHoveredStyleCardId(null)
+            setStyleModalOpen(false)
+          }}
+        >
+          <div
+            className="md-modal-dialog ms2-style-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="md-modal-head">
+              <div>
+                <strong style={{ fontSize: 15 }}>Pilih Style Motion Studio</strong>
+                <div className="md-field-hint">
+                  Hover kartu untuk melihat animasi live · Klik kartu untuk memilih style
+                </div>
+              </div>
+              <button
+                type="button"
+                className="md-btn md-btn--sm md-btn--ghost"
+                onClick={() => {
+                  setHoveredStyleCardId(null)
+                  setStyleModalOpen(false)
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="md-modal-body" style={{ overflowY: "auto" }}>
+              <div className="ms2-style-toolbar">
+                <div className="md-segmented">
+                  {["All", "Auto", "2D Motion", "3D & Shader"].map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      className={`md-seg-btn ${
+                        styleCategoryFilter === cat ? "is-active" : ""
+                      }`}
+                      onClick={() => setStyleCategoryFilter(cat)}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="md-search-wrap" style={{ width: 240 }}>
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <circle cx="11" cy="11" r="8" />
+                    <path d="m21 21-4.3-4.3" />
+                  </svg>
+                  <input
+                    type="text"
+                    className="md-input"
+                    placeholder="Cari style…"
+                    value={styleSearch}
+                    onChange={(e) => setStyleSearch(e.target.value)}
+                  />
+                </div>
               </div>
 
+              <div className="ms2-style-grid">
+                {filteredModalStyles.map((st) => {
+                  const isSelected = st.id === styleId
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      className={`ms2-style-card ${isSelected ? "is-selected" : ""}`}
+                      onMouseEnter={() => setHoveredStyleCardId(st.id)}
+                      onMouseLeave={() =>
+                        setHoveredStyleCardId((curr) => (curr === st.id ? null : curr))
+                      }
+                      onClick={() => {
+                        setStyleId(st.id)
+                        setHoveredStyleCardId(null)
+                        setStyleModalOpen(false)
+                        showToast(`Style dipilih: ${st.name}`)
+                      }}
+                    >
+                      <StylePreviewThumbnail
+                        spec={st.previewSpec}
+                        label={st.name}
+                        isHovered={hoveredStyleCardId === st.id}
+                      />
+                      <div className="ms2-style-card-head">
+                        <span className="ms2-style-card-title">{st.name}</span>
+                        {isSelected && (
+                          <span className="md-status-badge md-status-badge--green">
+                            Dipilih
+                          </span>
+                        )}
+                      </div>
+                      <p className="ms2-style-card-desc">{st.summary}</p>
+                      <div className="ms2-tag-row">
+                        <span className="ms2-tag">{st.category}</span>
+                        {st.tags.map((tg) => (
+                          <span className="ms2-tag" key={tg}>
+                            {tg}
+                          </span>
+                        ))}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          POP-UP MODAL 2: RAW SCENE CODE DRAWER (`</> Code`)
+          ===================================================================== */}
+      {codeModalOpen && (
+        <div className="md-modal-backdrop" onClick={() => setCodeModalOpen(false)}>
+          <div
+            className="md-modal-dialog"
+            style={{ width: "min(780px, calc(100vw - 48px))" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="md-modal-head">
+              <div>
+                <strong style={{ fontSize: 14 }}>motlab Scene Code (`renderAt`)</strong>
+                <div className="md-field-hint">
+                  Engine aktif: {dimension.toUpperCase()} · Perubahan disimpan sebagai
+                  versi baru
+                </div>
+              </div>
+              <button
+                type="button"
+                className="md-btn md-btn--sm md-btn--ghost"
+                onClick={() => setCodeModalOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div
+              className="md-modal-body"
+              style={{ display: "flex", flexDirection: "column", gap: 10 }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <button
+                  type="button"
+                  className="md-btn md-btn--accent"
+                  onClick={() => {
+                    if (!codeDraft.trim()) return
+                    commitNewSceneVersion(codeDraft, "Manual Code Edit")
+                    setCodeModalOpen(false)
+                    showToast("Kode scene dikompilasi sebagai versi baru!")
+                  }}
+                >
+                  ▶ Apply &amp; Save New Version
+                </button>
+                <button
+                  type="button"
+                  className="md-btn"
+                  onClick={async () => {
+                    const ok = await tryApplyClipboardScene(false)
+                    if (ok) setCodeModalOpen(false)
+                  }}
+                >
+                  📋 Paste dari Clipboard
+                </button>
+              </div>
               <textarea
-                className="ms-code-editor"
+                className="ms2-code-editor mono"
                 spellCheck={false}
+                placeholder="export function renderAt(t, api) { ... }"
                 value={codeDraft}
                 onChange={(e) => setCodeDraft(e.target.value)}
               />
             </div>
-          )}
-
-          {/* TAB 4: DETERMINISTIC VIDEO EXPORT */}
-          {inspectorTab === "export" && (
-            <div className="ms-control-list">
-              <div
-                className={`ms-ffmpeg-card ${
-                  ffmpegInfo?.installed ? "is-ready" : "is-missing"
-                }`}
-              >
-                <div className="ms-ffmpeg-head">
-                  <strong>FFmpeg Video Engine</strong>
-                  <span
-                    className={`ms-status-pill ${
-                      ffmpegInfo?.installed ? "is-ok" : "is-warn"
-                    }`}
-                  >
-                    {ffmpegInfo?.installed
-                      ? `✓ Ready (${ffmpegInfo.version || ffmpegInfo.source})`
-                      : "Setup Required"}
-                  </span>
-                </div>
-
-                {!ffmpegInfo?.installed && (
-                  <>
-                    <span>
-                      Unduh otomatis FFmpeg resmi terverifikasi SHA-256 ke folder lokal
-                      aplikasi (cukup 1×, mendukung H.264, ProRes 4444 Alpha, &amp; GIF
-                      Palette).
-                    </span>
-                    {ffmpegInstallProgress && (
-                      <div className="ms-progress-wrap">
-                        <div className="ms-progress-track">
-                          <div
-                            className="ms-progress-fill"
-                            style={{ width: `${ffmpegInstallProgress.percent}%` }}
-                          />
-                        </div>
-                        <div className="ms-progress-meta">
-                          <span>{ffmpegInstallProgress.detail}</span>
-                          <span>{ffmpegInstallProgress.percent}%</span>
-                        </div>
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      className="ms-btn-orange"
-                      disabled={ffmpegInstalling}
-                      onClick={() => void handleInstallFfmpeg()}
-                    >
-                      {ffmpegInstalling
-                        ? "Installing FFmpeg Engine…"
-                        : "⬇ Install FFmpeg Engine (1-Click Auto)"}
-                    </button>
-                  </>
-                )}
-              </div>
-
-              <div className="ms-field">
-                <div className="ms-field-top">
-                  <span>Target Format</span>
-                </div>
-                <select
-                  className="ms-select"
-                  disabled={exportBusy}
-                  value={exportFormat}
-                  onChange={(e) => {
-                    const fmt = e.target.value as MotionExportFormat
-                    setExportFormat(fmt)
-                    if (fmt === "mov_alpha") {
-                      setConfig((c) => ({ ...c, transparentBg: true }))
-                    } else if (fmt === "mp4" || fmt === "mov") {
-                      setConfig((c) => ({ ...c, transparentBg: false }))
-                    }
-                  }}
-                >
-                  <option value="mp4">.MP4 — H.264 High Profile (Adobe Stock / Freepik)</option>
-                  <option value="mov">.MOV — Apple ProRes 422 HQ (Shutterstock / Pond5)</option>
-                  <option value="mov_alpha">.MOV Alpha — ProRes 4444 Transparent BG</option>
-                  <option value="gif">.GIF — 256-Color Palette Dithered Loop</option>
-                </select>
-              </div>
-
-              {Math.max(dims.width, dims.height) <= 2160 && (
-                <div className="ms-field">
-                  <div className="ms-field-top">
-                    <span>Anti-Aliasing Quality</span>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={exportBusy}
-                    className={`ms-toggle-chip ${supersample ? "is-on" : ""}`}
-                    onClick={() => setSupersample((s) => !s)}
-                  >
-                    {supersample
-                      ? "✓ 2× Supersampling (Cinema Sharp Edges)"
-                      : "1× Native Resolution (Faster)"}
-                  </button>
-                </div>
-              )}
-
-              <div className="ms-export-summary">
-                <div className="ms-export-row">
-                  <span>Dimensions</span>
-                  <strong>
-                    {dims.width} × {dims.height} ({config.aspect})
-                  </strong>
-                </div>
-                <div className="ms-export-row">
-                  <span>Frame Sequence</span>
-                  <strong>
-                    {totalFrames} frames @ {config.fps} FPS ({config.durationSec}s)
-                  </strong>
-                </div>
-                <div className="ms-export-row">
-                  <span>Color / Alpha</span>
-                  <strong>
-                    {exportFormat === "mov_alpha" ||
-                    (exportFormat === "gif" && config.transparentBg)
-                      ? "Transparent RGBA"
-                      : "Solid Broadcast RGB"}
-                  </strong>
-                </div>
-              </div>
-
-              {exportProgress && (
-                <div className="ms-ffmpeg-card">
-                  <div className="ms-progress-wrap">
-                    <div className="ms-progress-track">
-                      <div
-                        className="ms-progress-fill"
-                        style={{
-                          width: `${Math.round(
-                            (exportProgress.frame / Math.max(1, exportProgress.total)) * 100
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                    <div className="ms-progress-meta">
-                      <span>{exportProgress.stage}</span>
-                      <span>
-                        {Math.round(
-                          (exportProgress.frame / Math.max(1, exportProgress.total)) * 100
-                        )}
-                        %
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {exportError && (
-                <div className="ms-recipe-box" role="alert">
-                  <div className="ms-finding is-error">
-                    <span>✕</span>
-                    <span>{exportError}</span>
-                  </div>
-                </div>
-              )}
-
-              {lastExportResult && (
-                <div className="ms-done-card">
-                  <strong>
-                    ✓ Exported {lastExportResult.frames_encoded} frames (
-                    {(lastExportResult.bytes / (1024 * 1024)).toFixed(2)} MB in{" "}
-                    {(lastExportResult.elapsed_ms / 1000).toFixed(1)}s)
-                  </strong>
-                  <div className="ms-done-path">{lastExportResult.output_path}</div>
-                  <button
-                    type="button"
-                    className="ms-btn-ghost"
-                    onClick={() =>
-                      void invoke("motion_reveal_file", {
-                        path: lastExportResult.output_path,
-                      })
-                    }
-                  >
-                    📂 Show in Windows Explorer
-                  </button>
-                </div>
-              )}
-
-              <div className="ms-btn-row">
-                {exportBusy ? (
-                  <button
-                    type="button"
-                    className="ms-btn-ghost"
-                    onClick={() => {
-                      cancelExportRef.current = true
-                    }}
-                  >
-                    ✕ Cancel Video Render
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="ms-btn-orange"
-                    disabled={!ffmpegInfo?.installed || ffmpegInstalling}
-                    onClick={() => void handleRenderVideo()}
-                  >
-                    🎬 Render &amp; Export {exportFormatLabel(exportFormat)}
-                  </button>
-                )}
-              </div>
-
-              <button
-                type="button"
-                className="ms-btn-ghost"
-                disabled={exportBusy}
-                onClick={triggerSnapshotPng}
-              >
-                📸 Snapshot Current Frame (.PNG {dims.width}×{dims.height})
-              </button>
-            </div>
-          )}
-        </section>
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

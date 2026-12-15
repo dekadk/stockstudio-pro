@@ -1,5 +1,5 @@
 // =============================================================================
-// StockStudio Pro — Motion Studio Core Contract (motlab `renderAt(t)` + cpp-3d-styles)
+// StockStudio Pro — Motion Studio v2 Core Contract (motlab `renderAt(t)` Engine)
 // =============================================================================
 
 export type MotionDimension = "2d" | "3d"
@@ -9,6 +9,10 @@ export type MotionAspectId = "16:9" | "9:16" | "1:1"
 export type MotionResolutionId = "720p" | "1080p" | "4k"
 
 export type MotionExportFormat = "mp4" | "mov" | "mov_alpha" | "gif"
+
+export type MotionBackdropMode = "dark" | "checkerboard" | "light"
+
+export type MotionAnnotationTool = "none" | "pin" | "box" | "pencil"
 
 export type MotionParamControl =
   | {
@@ -41,33 +45,6 @@ export type MotionParamControl =
 
 export type MotionParamValues = Record<string, number | string | boolean>
 
-/**
- * Structured cinematic recipe metadata adapted from `petergpt/cpp-3d-styles`.
- */
-export interface Cpp3dStyleRecipe {
-  id: string
-  number?: number
-  style: string
-  collection: string
-  mood: string
-  scale?: string
-  camera: string
-  movement: string
-  light: string
-  signature?: string
-  form: string
-  surface: string
-  optics: string
-  timing: string
-  mechanism?: string
-  referenceAction?: string
-  qualityCheck?: string
-  avoidBypass?: string
-  brightness?: number
-  tileUrl?: string
-  palette: string[]
-}
-
 export interface MotionProjectConfig {
   aspect: MotionAspectId
   resolution: MotionResolutionId
@@ -77,17 +54,36 @@ export interface MotionProjectConfig {
   transparentBg: boolean
 }
 
-export interface MotionCharacterPreset {
+export interface MotionPreviewableSpec {
   id: string
   dimension: MotionDimension
-  badge: string
-  name: string
-  description: string
-  recommendedExport: MotionExportFormat
-  defaultConfig: MotionProjectConfig
-  recipe3d?: Cpp3dStyleRecipe
-  promptHint: string
   starterCode: string
+  defaultConfig: {
+    durationSec: number
+    fps: number
+    transparentBg: boolean
+  }
+}
+
+/**
+ * Modular Style Registry Entry (used by the Style dropdown + `[⊞]` Preview Pop-up).
+ * Ready to be expanded with the final curated style collection in Phase 3.
+ */
+export interface MotionStyleDefinition {
+  id: string
+  name: string
+  category: "Auto" | "2D Motion" | "3D & Shader"
+  enginePreference: "auto" | MotionDimension
+  summary: string
+  tags: string[]
+  styleDirective: string
+  previewSpec: MotionPreviewableSpec
+}
+
+export interface MotionRefAsset {
+  id: string
+  name: string
+  dataUrl: string
 }
 
 export interface MotionCheckFinding {
@@ -103,12 +99,37 @@ export interface MotionCheckReport {
   findings: MotionCheckFinding[]
 }
 
+/**
+ * `motlab` visual frame annotation (`selection.json` equivalent):
+ * - `pin`: single point marker `(xNorm, yNorm)`
+ * - `box`: rectangular region `(xNorm, yNorm, wNorm, hNorm)`
+ * - `pencil`: freehand directional stroke (`points` from start -> arrow head)
+ */
 export interface MotionAnnotationNote {
   id: string
+  kind: "pin" | "box" | "pencil"
   timeSec: number
   xNorm: number
   yNorm: number
+  wNorm?: number
+  hNorm?: number
+  points?: Array<{ x: number; y: number }>
   note: string
+}
+
+/**
+ * `motlab` non-destructive version history (`v1`, `v2`, `v3`... side-by-side).
+ */
+export interface MotionCutVersion {
+  id: string
+  versionNumber: number
+  createdAt: number
+  briefSummary: string
+  styleId: string
+  dimension: MotionDimension
+  code: string
+  paramValues: MotionParamValues
+  checkReport: MotionCheckReport | null
 }
 
 export function resolveCanvasDimensions(
@@ -147,6 +168,8 @@ export type ParentToSandboxMessage =
       transparentBg: boolean
       params: MotionParamValues
       referenceImageDataUrl: string | null
+      referenceAssets?: MotionRefAsset[]
+      autoRunCheck?: boolean
     }
   | {
       type: "MOTION_UPDATE_PARAMS"
@@ -190,6 +213,7 @@ export type SandboxToParentMessage =
       ok: boolean
       error?: string
       discoveredParams: MotionParamControl[]
+      autoCheckReport?: MotionCheckReport
     }
   | {
       type: "MOTION_TIME_TICK"

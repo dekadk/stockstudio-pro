@@ -1,9 +1,9 @@
 // =============================================================================
-// StockStudio Pro — Isolated Motion Sandbox Runtime (`motion-sandbox.html`)
+// StockStudio Pro — Isolated motlab Sandbox Runtime (`motion-sandbox.html`)
 //
-// Runs inside `<iframe sandbox="allow-scripts">` (opaque `null` origin: zero
-// access to Tauri IPC, parent DOM, or localStorage). Executes deterministic
-// `renderAt(t, api)` scenes in 2D Canvas or 3D WebGL2 (Three.js + GLSL).
+// Executes deterministic `renderAt(t, api)` scenes in 2D Canvas or 3D WebGL2
+// (Three.js + GLSL), runs automated `motlab check` frame-by-frame motion QA,
+// and captures 2x SSAA frames for deterministic export.
 // =============================================================================
 
 import * as THREE from "three"
@@ -13,6 +13,7 @@ import type {
   MotionDimension,
   MotionParamControl,
   MotionParamValues,
+  MotionRefAsset,
   ParentToSandboxMessage,
   SandboxToParentMessage,
 } from "./types"
@@ -28,9 +29,7 @@ try {
 }
 
 // -----------------------------------------------------------------------------
-// Three.js compatibility layer: free Web AIs (ChatGPT / Claude / Gemini) often emit
-// legacy API names (`*BufferGeometry`, `sRGBEncoding`, `RoundedBoxGeometry`) that
-// no longer exist in modern three.js. Provide them as aliases so scenes never crash.
+// Three.js compatibility layer for Web AI generated code
 // -----------------------------------------------------------------------------
 function buildThreeCompat(): Record<string, unknown> {
   const compat: Record<string, unknown> = { ...(THREE as unknown as Record<string, unknown>) }
@@ -72,8 +71,6 @@ function buildThreeCompat(): Record<string, unknown> {
 }
 
 const THREE_COMPAT = buildThreeCompat()
-
-// Expose THREE on sandbox global so both `api.THREE` and `THREE.*` work seamlessly
 ;(globalThis as unknown as Record<string, unknown>).THREE = THREE_COMPAT
 
 function postToParent(msg: SandboxToParentMessage) {
@@ -81,7 +78,7 @@ function postToParent(msg: SandboxToParentMessage) {
 }
 
 // -----------------------------------------------------------------------------
-// Deterministic Procedural Math, Easing & Multi-Octave Noise (`cpp-3d-styles`)
+// Deterministic Procedural Math, Easing & Noise (`motlab` toolkit)
 // -----------------------------------------------------------------------------
 
 function fract(x: number): number {
@@ -230,14 +227,14 @@ let glScene: THREE.Scene | null = null
 let glCamera: THREE.PerspectiveCamera | null = null
 let userState: unknown = undefined
 
-let refImageEl: HTMLImageElement | null = null
-let refTexture: THREE.Texture | null = null
+let refImageEls: HTMLImageElement[] = []
+let refTextures: THREE.Texture[] = []
+let refAssetNames: string[] = []
 
 let activeModule: CompiledSceneModule | null = null
 let isPlaying = true
 let currentTimeSec = 0
 let lastPerfNow = 0
-let rafHandle = 0
 let lastReportedTickMs = 0
 let activeBlobUrl: string | null = null
 
@@ -253,10 +250,13 @@ function recreateCanvasElement(): HTMLCanvasElement {
 }
 
 function disposeThreeResources() {
-  if (refTexture) {
-    refTexture.dispose()
-    refTexture = null
+  for (const tex of refTextures) {
+    tex.dispose()
   }
+  refTextures = []
+  refImageEls = []
+  refAssetNames = []
+
   if (glScene) {
     glScene.traverse((obj) => {
       const mesh = obj as THREE.Mesh
@@ -285,33 +285,54 @@ async function fetchImageElement(dataUrl: string | null): Promise<HTMLImageEleme
   })
 }
 
+async function fetchReferenceAssetImages(
+  assets: MotionRefAsset[] | undefined,
+  fallbackSingleUrl: string | null
+): Promise<Array<{ name: string; img: HTMLImageElement }>> {
+  const list: Array<{ name: string; dataUrl: string }> =
+    assets && assets.length > 0
+      ? assets.map((a) => ({ name: a.name, dataUrl: a.dataUrl }))
+      : fallbackSingleUrl
+      ? [{ name: "reference", dataUrl: fallbackSingleUrl }]
+      : []
+
+  const results = await Promise.all(
+    list.map(async (entry) => {
+      const img = await fetchImageElement(entry.dataUrl)
+      return img ? { name: entry.name, img } : null
+    })
+  )
+  return results.filter((r): r is { name: string; img: HTMLImageElement } => r !== null)
+}
+
 function rewriteThreeImports(src: string): string {
   const destructure = (names: string) =>
-    `const { ${names.replace(/\s+as\s+/g, ": ")} } = THREE;`
+    `const { ${names.replace(/\s+as\s+/g, ": ")} } = globalThis.THREE;`
   return src
-    .replace(/^[ \t]*import\s+\*\s+as\s+(\w+)\s+from\s+['"]three(?:\/[^'"]*)?['"];?[ \t]*$/gm, (_m, n: string) =>
-      n === "THREE" ? "" : `const ${n} = THREE;`
+    .replace(
+      /^[ \t]*import\s+\*\s+as\s+(\w+)\s+from\s+['"]three(?:\/[^'"]*)?['"];?[ \t]*$/gm,
+      (_m, n: string) => (n === "THREE" ? "" : `const ${n} = globalThis.THREE;`)
     )
-    .replace(/^[ \t]*import\s+(\w+)\s+from\s+['"]three['"];?[ \t]*$/gm, (_m, n: string) =>
-      n === "THREE" ? "" : `const ${n} = THREE;`
+    .replace(
+      /^[ \t]*import\s+(\w+)\s+from\s+['"]three['"];?[ \t]*$/gm,
+      (_m, n: string) => (n === "THREE" ? "" : `const ${n} = globalThis.THREE;`)
     )
-    .replace(/^[ \t]*import\s*\{([^}]*)\}\s*from\s*['"]three(?:\/[^'"]*)?['"];?[ \t]*$/gm, (_m, names: string) =>
-      destructure(names)
+    .replace(
+      /^[ \t]*import\s*\{([^}]*)\}\s*from\s*['"]three(?:\/[^'"]*)?['"];?[ \t]*$/gm,
+      (_m, names: string) => destructure(names)
     )
     .replace(/^[ \t]*import\s+[^;\n]*from\s+['"]three\/[^'"]*['"];?[ \t]*$/gm, "")
     .replace(/^[ \t]*import\s+['"]three[^'"]*['"];?[ \t]*$/gm, "")
-    .replace(/^[ \t]*(?:const|let|var)\s+THREE\s*=\s*[^;\n]*;?[ \t]*$/gm, "")
 }
 
 function normalizeSourceToEsm(rawCode: string): string {
   const trimmed = rawCode.trim()
-  // Strip markdown ```js / ```ts code fences if user pasted raw LLM markdown
   const unfenced = rewriteThreeImports(
     trimmed.replace(/^```(?:javascript|js|typescript|ts)?\s*/i, "").replace(/\s*```$/i, "")
   )
+  const declaresTopThree = /^[ \t]*(?:const|let|var)\s+THREE\b/m.test(unfenced)
+  const header = declaresTopThree ? "" : `const THREE = globalThis.THREE;\n`
 
-  // Inject `THREE` preamble so top-level code inside Blob module has direct access to `THREE`
-  const header = `const THREE = globalThis.THREE;\n`
   if (/\bexport\s+/.test(unfenced)) {
     return header + unfenced
   }
@@ -354,12 +375,43 @@ function sanitizeDiscoveredParams(raw: unknown): MotionParamControl[] {
   return out
 }
 
+function buildCamera2dHelper(c: CanvasRenderingContext2D | null, tSec: number) {
+  return {
+    apply(opts: { zoom?: number; panX?: number; panY?: number; shake?: number; rotation?: number } = {}) {
+      if (!c) return
+      const zoom = opts.zoom ?? 1
+      const shakeAmp = (opts.shake ?? 0) * Math.min(canvasWidth, canvasHeight) * 0.012
+      const sx = shakeAmp ? noise2D(tSec * 14.3, 1.7) * shakeAmp : 0
+      const sy = shakeAmp ? noise2D(3.1, tSec * 14.3) * shakeAmp : 0
+      c.save()
+      c.translate(canvasWidth * 0.5 + (opts.panX ?? 0) + sx, canvasHeight * 0.5 + (opts.panY ?? 0) + sy)
+      if (opts.rotation) c.rotate(opts.rotation)
+      c.scale(zoom, zoom)
+      c.translate(-canvasWidth * 0.5, -canvasHeight * 0.5)
+    },
+    restore() {
+      if (!c) return
+      c.restore()
+    },
+  }
+}
+
 function buildApiObject(t: number): Record<string, unknown> {
   const safeDur = Math.max(0.1, durationSec)
   const clampedT = seamlessLoop
     ? ((t % safeDur) + safeDur) % safeDur
     : clamp(t, 0, safeDur)
   const progress = clampedT / safeDur
+
+  const assetsByName: Record<string, { name: string; image: HTMLImageElement; texture: THREE.Texture | null }> = {}
+  for (let i = 0; i < refImageEls.length; i++) {
+    const nm = refAssetNames[i] || `asset_${i}`
+    assetsByName[nm] = {
+      name: nm,
+      image: refImageEls[i],
+      texture: refTextures[i] ?? null,
+    }
+  }
 
   return {
     t: clampedT,
@@ -374,6 +426,7 @@ function buildApiObject(t: number): Record<string, unknown> {
     transparentBg,
     params: paramValues,
     math: MATH_HELPERS,
+    camera2d: buildCamera2dHelper(ctx2d, clampedT),
     ctx: ctx2d,
     canvas: stageCanvas,
     THREE: THREE_COMPAT,
@@ -381,8 +434,11 @@ function buildApiObject(t: number): Record<string, unknown> {
     scene: glScene,
     camera: glCamera,
     state: userState,
-    refImage: refImageEl,
-    refTexture,
+    refImage: refImageEls[0] ?? null,
+    refTexture: refTextures[0] ?? null,
+    refImages: refImageEls,
+    refTextures,
+    assets: assetsByName,
   }
 }
 
@@ -485,17 +541,204 @@ async function captureDeterministicFrameDataUrl(
   })
 }
 
+// -----------------------------------------------------------------------------
+// `motlab check` — Automated Frame-by-Frame Motion, Easing & Loop QA
+// -----------------------------------------------------------------------------
+
+function runMotionHealthCheck(sampleCount = 20): MotionCheckReport {
+  const findings: MotionCheckFinding[] = []
+  if (!activeModule) {
+    return {
+      ok: false,
+      sampledFrames: 0,
+      movingRatio: 0,
+      loopDeltaPercent: null,
+      findings: [{ level: "error", message: "No active compiled scene to inspect." }],
+    }
+  }
+
+  const probeW = 48
+  const probeH = 27
+  const probeCanvas = document.createElement("canvas")
+  probeCanvas.width = probeW
+  probeCanvas.height = probeH
+  const probeCtx = probeCanvas.getContext("2d", { willReadFrequently: true })!
+
+  const wasPlaying = isPlaying
+  const savedTime = currentTimeSec
+  isPlaying = false
+
+  const frames: Uint8ClampedArray[] = []
+  const timestamps: number[] = []
+  const n = Math.max(8, Math.min(32, sampleCount))
+  const frameStep = durationSec / n
+  let nonEmptyFrames = 0
+
+  for (let i = 0; i < n; i++) {
+    const t = i * frameStep
+    timestamps.push(t)
+    if (!renderSingleFrame(t)) {
+      return {
+        ok: false,
+        sampledFrames: i,
+        movingRatio: 0,
+        loopDeltaPercent: null,
+        findings: [{ level: "error", message: `Runtime error at t = ${t.toFixed(2)}s.` }],
+      }
+    }
+    probeCtx.clearRect(0, 0, probeW, probeH)
+    probeCtx.drawImage(stageCanvas, 0, 0, probeW, probeH)
+    const data = new Uint8ClampedArray(probeCtx.getImageData(0, 0, probeW, probeH).data)
+    frames.push(data)
+
+    let visiblePixels = 0
+    for (let p = 3; p < data.length; p += 4) {
+      if (data[p] > 8) visiblePixels++
+    }
+    if (visiblePixels > 8) nonEmptyFrames++
+  }
+
+  let loopDeltaPercent: number | null = null
+  if (seamlessLoop && frames.length > 0) {
+    const endT = Math.max(0, durationSec - 1 / Math.max(1, fps))
+    if (renderSingleFrame(endT)) {
+      probeCtx.clearRect(0, 0, probeW, probeH)
+      probeCtx.drawImage(stageCanvas, 0, 0, probeW, probeH)
+      const endData = probeCtx.getImageData(0, 0, probeW, probeH).data
+      const startData = frames[0]
+      let diffSum = 0
+      for (let p = 0; p < startData.length; p++) {
+        diffSum += Math.abs(startData[p] - endData[p])
+      }
+      loopDeltaPercent = Number(((diffSum / (startData.length * 255)) * 100).toFixed(2))
+    }
+  }
+
+  const intervalDeltasPct: number[] = []
+  let movingPairs = 0
+  let deadHoldStart: number | null = null
+  const deadSpans: string[] = []
+  let maxJumpPct = 0
+  let maxJumpAtSec = 0
+
+  for (let i = 1; i < frames.length; i++) {
+    const prev = frames[i - 1]
+    const curr = frames[i]
+    let diff = 0
+    for (let p = 0; p < curr.length; p++) {
+      diff += Math.abs(curr[p] - prev[p])
+    }
+    const avgChannelDiff = diff / curr.length
+    const pct = (avgChannelDiff / 255) * 100
+    intervalDeltasPct.push(pct)
+
+    if (avgChannelDiff > 0.35) {
+      movingPairs++
+      if (deadHoldStart !== null) {
+        if (timestamps[i - 1] - deadHoldStart >= frameStep * 2) {
+          deadSpans.push(`${deadHoldStart.toFixed(1)}s–${timestamps[i - 1].toFixed(1)}s`)
+        }
+        deadHoldStart = null
+      }
+    } else if (deadHoldStart === null) {
+      deadHoldStart = timestamps[i - 1]
+    }
+
+    if (pct > maxJumpPct) {
+      maxJumpPct = pct
+      maxJumpAtSec = timestamps[i]
+    }
+  }
+  if (deadHoldStart !== null && durationSec - deadHoldStart >= frameStep * 2) {
+    deadSpans.push(`${deadHoldStart.toFixed(1)}s–${durationSec.toFixed(1)}s`)
+  }
+
+  const movingRatio = frames.length > 1 ? movingPairs / (frames.length - 1) : 0
+
+  // 1. Visibility check
+  if (nonEmptyFrames === 0) {
+    findings.push({
+      level: "error",
+      message: "Canvas is blank across all sampled timestamps — check camera position or colors.",
+    })
+  } else {
+    findings.push({
+      level: "pass",
+      message: `Rendered ${n} timestamps (${canvasWidth}×${canvasHeight}) cleanly.`,
+    })
+  }
+
+  // 2. Dead holds / static intervals check
+  if (movingRatio < 0.25) {
+    findings.push({
+      level: "warn",
+      message: `Static hold detected (${Math.round(movingRatio * 100)}% active motion)${
+        deadSpans.length > 0 ? ` around ${deadSpans.slice(0, 2).join(", ")}` : ""
+      }.`,
+    })
+  } else if (deadSpans.length > 0 && movingRatio < 0.85) {
+    findings.push({
+      level: "warn",
+      message: `Motion stops dead around ${deadSpans.slice(0, 2).join(", ")} — add subtle secondary motion or smoother easing.`,
+    })
+  } else {
+    findings.push({
+      level: "pass",
+      message: `Continuous motion verified (${Math.round(movingRatio * 100)}% active intervals).`,
+    })
+  }
+
+  // 3. Sudden frame jump / glitch check
+  if (maxJumpPct > 38) {
+    findings.push({
+      level: "warn",
+      message: `Abrupt visual jump (${maxJumpPct.toFixed(1)}% delta) around t=${maxJumpAtSec.toFixed(2)}s.`,
+    })
+  }
+
+  // 4.Seamless loop boundary check
+  if (loopDeltaPercent !== null) {
+    if (loopDeltaPercent <= 4.5) {
+      findings.push({
+        level: "pass",
+        message: `Seamless loop boundary clean (seam delta ${loopDeltaPercent}%).`,
+      })
+    } else {
+      findings.push({
+        level: "warn",
+        message: `Loop jump at seam (${loopDeltaPercent}% delta between start & end). Use periodic \`api.progress * api.tau\`.`,
+      })
+    }
+  }
+
+  currentTimeSec = savedTime
+  renderSingleFrame(currentTimeSec)
+  isPlaying = wasPlaying
+  lastPerfNow = performance.now()
+
+  return {
+    ok: nonEmptyFrames > 0,
+    sampledFrames: n,
+    movingRatio,
+    loopDeltaPercent,
+    findings,
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Atomic Scene Compiler & Loader (Zero Ghost-Scene Race Conditions)
+// -----------------------------------------------------------------------------
+
 let activeLoadSeq = 0
 
 async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: "MOTION_LOAD_SCENE" }>) {
   const myLoadSeq = ++activeLoadSeq
   isPlaying = false
 
-  // Step 1: Perform ALL async work (reference image + dynamic Blob ESM import)
-  // BEFORE touching or creating `stageCanvas`, `glRenderer`, or `glScene`.
-  // If a newer `MOTION_LOAD_SCENE` arrives while we await, abort cleanly so two
-  // scenes can NEVER overlap or leak geometry into the same `THREE.Scene`!
-  const loadedImg = await fetchImageElement(msg.referenceImageDataUrl)
+  const loadedAssets = await fetchReferenceAssetImages(
+    msg.referenceAssets,
+    msg.referenceImageDataUrl
+  )
   if (myLoadSeq !== activeLoadSeq) return
 
   let mod: Record<string, unknown>
@@ -524,8 +767,6 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
     return
   }
 
-  // Step 2: Atomic synchronous swap — dispose previous scene, create fresh canvas & context,
-  // and run `setup(api)` exclusively on the brand-new isolated `glScene`.
   disposeThreeResources()
   ctx2d = null
   userState = undefined
@@ -546,13 +787,14 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
 
   recreateCanvasElement()
 
-  refImageEl = loadedImg
-  if (loadedImg) {
-    const tex = new THREE.Texture(loadedImg)
+  refImageEls = loadedAssets.map((a) => a.img)
+  refAssetNames = loadedAssets.map((a) => a.name)
+  refTextures = loadedAssets.map((a) => {
+    const tex = new THREE.Texture(a.img)
     tex.colorSpace = THREE.SRGBColorSpace
     tex.needsUpdate = true
-    refTexture = tex
-  }
+    return tex
+  })
 
   if (activeDimension === "2d") {
     ctx2d = stageCanvas.getContext("2d", { alpha: true, willReadFrequently: false })
@@ -627,7 +869,7 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
 
     if (!renderFn) {
       throw new Error(
-        "Scene code must define `export function renderAt(t, api) { ... }` (or `function renderAt(t, api)`)."
+        "Scene code must define `export function renderAt(t, api) { ... }`."
       )
     }
 
@@ -649,6 +891,8 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
     const okFirstFrame = renderSingleFrame(0)
     if (!okFirstFrame) return
 
+    const autoCheckReport = msg.autoRunCheck ? runMotionHealthCheck(16) : undefined
+
     isPlaying = true
     lastPerfNow = performance.now()
 
@@ -657,6 +901,7 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
       requestId: msg.requestId,
       ok: true,
       discoveredParams,
+      autoCheckReport,
     })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
@@ -671,150 +916,11 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
 }
 
 // -----------------------------------------------------------------------------
-// `motlab check` Equivalent — Automated Frame Motion & Seamless Loop Inspector
-// -----------------------------------------------------------------------------
-
-function runMotionHealthCheck(sampleCount = 16): MotionCheckReport {
-  const findings: MotionCheckFinding[] = []
-  if (!activeModule) {
-    return {
-      ok: false,
-      sampledFrames: 0,
-      movingRatio: 0,
-      loopDeltaPercent: null,
-      findings: [{ level: "error", message: "No active compiled scene to inspect." }],
-    }
-  }
-
-  const probeW = 48
-  const probeH = 27
-  const probeCanvas = document.createElement("canvas")
-  probeCanvas.width = probeW
-  probeCanvas.height = probeH
-  const probeCtx = probeCanvas.getContext("2d", { willReadFrequently: true })!
-
-  const wasPlaying = isPlaying
-  const savedTime = currentTimeSec
-  isPlaying = false
-
-  const frames: Uint8ClampedArray[] = []
-  const n = Math.max(6, Math.min(32, sampleCount))
-  const frameStep = durationSec / n
-  let nonEmptyFrames = 0
-
-  for (let i = 0; i < n; i++) {
-    const t = i * frameStep
-    if (!renderSingleFrame(t)) {
-      return {
-        ok: false,
-        sampledFrames: i,
-        movingRatio: 0,
-        loopDeltaPercent: null,
-        findings: [{ level: "error", message: `Runtime error at t = ${t.toFixed(2)}s.` }],
-      }
-    }
-    probeCtx.clearRect(0, 0, probeW, probeH)
-    probeCtx.drawImage(stageCanvas, 0, 0, probeW, probeH)
-    const data = new Uint8ClampedArray(probeCtx.getImageData(0, 0, probeW, probeH).data)
-    frames.push(data)
-
-    let visiblePixels = 0
-    for (let p = 3; p < data.length; p += 4) {
-      if (data[p] > 8) visiblePixels++
-    }
-    if (visiblePixels > 8) nonEmptyFrames++
-  }
-
-  // Also sample final frame (`duration - 1/fps`) for seamless loop delta check
-  let loopDeltaPercent: number | null = null
-  if (seamlessLoop && frames.length > 0) {
-    const endT = Math.max(0, durationSec - 1 / Math.max(1, fps))
-    if (renderSingleFrame(endT)) {
-      probeCtx.clearRect(0, 0, probeW, probeH)
-      probeCtx.drawImage(stageCanvas, 0, 0, probeW, probeH)
-      const endData = probeCtx.getImageData(0, 0, probeW, probeH).data
-      const startData = frames[0]
-      let diffSum = 0
-      for (let p = 0; p < startData.length; p++) {
-        diffSum += Math.abs(startData[p] - endData[p])
-      }
-      loopDeltaPercent = Number(((diffSum / (startData.length * 255)) * 100).toFixed(2))
-    }
-  }
-
-  let movingPairs = 0
-  for (let i = 1; i < frames.length; i++) {
-    const prev = frames[i - 1]
-    const curr = frames[i]
-    let diff = 0
-    for (let p = 0; p < curr.length; p++) {
-      diff += Math.abs(curr[p] - prev[p])
-    }
-    const avgChannelDiff = diff / curr.length
-    if (avgChannelDiff > 0.35) movingPairs++
-  }
-
-  const movingRatio = frames.length > 1 ? movingPairs / (frames.length - 1) : 0
-
-  if (nonEmptyFrames === 0) {
-    findings.push({
-      level: "error",
-      message: "Canvas appears completely blank across all sampled timestamps.",
-    })
-  } else {
-    findings.push({
-      level: "pass",
-      message: `Rendered ${n} deterministic timestamps (${canvasWidth}×${canvasHeight}) with zero errors.`,
-    })
-  }
-
-  if (movingRatio < 0.25) {
-    findings.push({
-      level: "warn",
-      message: `Low motion activity (${Math.round(movingRatio * 100)}% active intervals) — scene may contain static holds.`,
-    })
-  } else {
-    findings.push({
-      level: "pass",
-      message: `Smooth continuous motion verified (${Math.round(movingRatio * 100)}% active intervals).`,
-    })
-  }
-
-  if (loopDeltaPercent !== null) {
-    if (loopDeltaPercent <= 4.5) {
-      findings.push({
-        level: "pass",
-        message: `Seamless loop boundary verified (start/end delta ${loopDeltaPercent}%).`,
-      })
-    } else {
-      findings.push({
-        level: "warn",
-        message: `Loop jump detected at seam (start/end delta ${loopDeltaPercent}%). Use \`api.progress * api.tau\` for periodic loops.`,
-      })
-    }
-  }
-
-  // Restore user playback state
-  currentTimeSec = savedTime
-  renderSingleFrame(currentTimeSec)
-  isPlaying = wasPlaying
-  lastPerfNow = performance.now()
-
-  return {
-    ok: nonEmptyFrames > 0,
-    sampledFrames: n,
-    movingRatio,
-    loopDeltaPercent,
-    findings,
-  }
-}
-
-// -----------------------------------------------------------------------------
 // Animation Loop & PostMessage Listener
 // -----------------------------------------------------------------------------
 
 function tick(now: number) {
-  rafHandle = requestAnimationFrame(tick)
+  requestAnimationFrame(tick)
   if (!isPlaying || !activeModule) return
 
   const dt = Math.min(0.1, Math.max(0, (now - lastPerfNow) / 1000))
@@ -892,7 +998,7 @@ window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>)
       break
 
     case "MOTION_RUN_CHECK": {
-      const report = runMotionHealthCheck(msg.samples ?? 16)
+      const report = runMotionHealthCheck(msg.samples ?? 20)
       postToParent({
         type: "MOTION_CHECK_RESULT",
         requestId: msg.requestId,
@@ -901,12 +1007,11 @@ window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>)
       break
     }
 
-    case "MOTION_CAPTURE_FRAME": {
-      isPlaying = false
+    case "MOTION_CAPTURE_FRAME":
       void captureDeterministicFrameDataUrl(
         msg.timeSec,
         Boolean(msg.supersample),
-        msg.mimeType ?? "image/png"
+        msg.mimeType || "image/png"
       )
         .then((dataUrl) => {
           postToParent({
@@ -923,14 +1028,12 @@ window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>)
             requestId: msg.requestId,
             frameIndex: msg.frameIndex,
             ok: false,
-            error: err instanceof Error ? err.message : "Canvas capture error.",
+            error: err instanceof Error ? err.message : String(err),
           })
         })
       break
-    }
   }
 })
 
-rafHandle = requestAnimationFrame(tick)
-void rafHandle
+requestAnimationFrame(tick)
 postToParent({ type: "MOTION_SANDBOX_READY" })

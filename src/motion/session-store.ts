@@ -1,86 +1,56 @@
 // =============================================================================
-// StockStudio Pro — Persistent Motion Studio Workspace Session Store
+// StockStudio Pro — Persistent Motion Studio v2 Workspace Session Store
 //
-// Preserves active preset, scene code, parameters, AI prompt, reference image,
-// and frame revision notes when jumping between Motion Studio and Web Accounts
-// (ChatGPT / Claude / Gemini Web Co-Pilot Bridge) or other sidebar tools.
+// Preserves Theme/Keyword, Style selection, Version History (`v1`, `v2`, ...),
+// Reference Assets, Frame Annotations (`pin`, `box`, `pencil`), and Output Folder
+// across view switches (such as jumping to Free Web AI Accounts and back).
 // =============================================================================
 
-import type { MotionHubCardId } from "./hub-cards"
 import type {
-  Cpp3dStyleRecipe,
   MotionAnnotationNote,
-  MotionCharacterPreset,
+  MotionAnnotationTool,
+  MotionBackdropMode,
+  MotionCutVersion,
   MotionDimension,
   MotionExportFormat,
   MotionParamValues,
   MotionProjectConfig,
+  MotionRefAsset,
 } from "./types"
 
-export type MotionAiMode = "api_key" | "web_account"
-export type ThreeDSubView = "atlas" | "templates"
-
-export interface PersistedCatalogRecipeDetail {
-  mood?: string
-  scale?: string
-  camera?: string
-  movement?: string
-  light?: string
-  signature?: string
-  form?: string
-  surface?: string
-  optics?: string
-  timing?: string
-  action?: string
-  mechanism?: string
-  check?: string
-  bypass?: string
-}
-
-export interface PersistedCatalogEntry {
-  id: string
-  number?: number
-  name: string
-  style?: string
-  look: string
-  subjects: string[]
-  terms: string[]
-  cues: string[]
-  palette?: string[]
-  brightness?: number
-  tile?: string
-  recipe?: PersistedCatalogRecipeDetail
-}
+export type MotionAiMode = "web_account" | "api_key"
 
 export interface PersistedMotionSession {
-  selectedCatalogEntry: PersistedCatalogEntry | null
-  atlasRecipeOverride: Cpp3dStyleRecipe | null
-  activeHubCard: MotionHubCardId | null
-  threeDSubView: ThreeDSubView
-  activePreset: MotionCharacterPreset | null
+  themePrompt: string
+  styleId: string
+  versions: MotionCutVersion[]
+  activeVersionId: string | null
+  compareVersionId: string | null
   dimension: MotionDimension
   config: MotionProjectConfig
   codeDraft: string
   activeCode: string
   paramValues: MotionParamValues
-  refImageDataUrl: string | null
-  refImageName: string
+  refAssets: MotionRefAsset[]
+  outputDir: string
   exportFormat: MotionExportFormat
+  supersample: boolean
+  backdropMode: MotionBackdropMode
   aiMode: MotionAiMode
-  aiPrompt: string
   selectedProvider: string
   selectedModel: string
   selectedWebAccountId: string
+  annotatorTool: MotionAnnotationTool
   revisionNotes: MotionAnnotationNote[]
   pendingClipboardAutoApply: boolean
 }
 
 let sessionSnapshot: PersistedMotionSession = {
-  selectedCatalogEntry: null,
-  atlasRecipeOverride: null,
-  activeHubCard: null,
-  threeDSubView: "atlas",
-  activePreset: null,
+  themePrompt: "",
+  styleId: "auto",
+  versions: [],
+  activeVersionId: null,
+  compareVersionId: null,
   dimension: "2d",
   config: {
     aspect: "16:9",
@@ -93,14 +63,16 @@ let sessionSnapshot: PersistedMotionSession = {
   codeDraft: "",
   activeCode: "",
   paramValues: {},
-  refImageDataUrl: null,
-  refImageName: "",
+  refAssets: [],
+  outputDir: "",
   exportFormat: "mp4",
+  supersample: true,
+  backdropMode: "dark",
   aiMode: "web_account",
-  aiPrompt: "",
   selectedProvider: "Gemini",
   selectedModel: "gemini-2.5-flash",
   selectedWebAccountId: "",
+  annotatorTool: "none",
   revisionNotes: [],
   pendingClipboardAutoApply: false,
 }

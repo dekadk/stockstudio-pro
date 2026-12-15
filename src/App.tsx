@@ -1606,7 +1606,7 @@ export default function App() {
                 : view === "asset-creator"
                 ? "Generate backgrounds, icons, mascots, and patterns directly in Google Flow."
                 : view === "motion-studio"
-                ? "Code-to-Video 2D & 3D motion graphics studio powered by motlab & cpp-3d-styles recipes."
+                ? "Code-to-Video motion graphics studio powered by motlab — frame-by-frame review, visual revision notes, and 4K export."
                 : view === "mastering"
                 ? "Upscale images, remove backgrounds, auto-trace images, and optimize vectors for microstock."
                 : view === "converter"

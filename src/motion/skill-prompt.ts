@@ -1,147 +1,125 @@
 // =============================================================================
-// StockStudio Pro — Motion Studio Code-to-Video Skill Prompt Compiler
+// StockStudio Pro — motlab Code-to-Video Skill Prompt Compiler
 //
 // Shared by:
-// 1. Direct API Key Generator (`motion_generate_scene_ai` in Rust)
-// 2. Free Web Account Co-Pilot Bridge (ChatGPT / Claude / Gemini Web sessions)
+// 1. Free Web AI Co-Pilot Bridge (ChatGPT / Claude / Gemini Web — Zero API Key)
+// 2. Direct API Key Generator (`motion_ai_generate_scene` in Rust)
 // =============================================================================
 
 import type {
-  Cpp3dStyleRecipe,
   MotionAnnotationNote,
   MotionCheckReport,
   MotionDimension,
   MotionProjectConfig,
-  resolveCanvasDimensions as ResolveDimsType,
+  MotionRefAsset,
+  MotionStyleDefinition,
 } from "./types"
 import { resolveCanvasDimensions } from "./types"
 
 export interface BuildMotionSkillPromptInput {
   userPrompt: string
-  dimension: MotionDimension
+  style: MotionStyleDefinition
+  preferredDimension: "auto" | MotionDimension
   config: MotionProjectConfig
-  recipe3d?: Cpp3dStyleRecipe | null
-  hasReferenceImage: boolean
+  refAssets?: MotionRefAsset[]
   existingCode?: string | null
   revisionNotes?: MotionAnnotationNote[]
   runtimeError?: string | null
   checkReport?: MotionCheckReport | null
 }
 
+function formatAnnotationNote(n: MotionAnnotationNote, index: number): string {
+  const pct = (v: number) => `${Math.round(v * 100)}%`
+  const tStr = `t=${n.timeSec.toFixed(2)}s`
+  const text = n.note.trim() || "(apply visual adjustment indicated here)"
+
+  if (n.kind === "box") {
+    const x1 = pct(n.xNorm)
+    const y1 = pct(n.yNorm)
+    const x2 = pct(Math.min(1, n.xNorm + (n.wNorm ?? 0.1)))
+    const y2 = pct(Math.min(1, n.yNorm + (n.hNorm ?? 0.1)))
+    return `#${index + 1} [REGION BOX @ ${tStr}, bounds x=${x1}..${x2}, y=${y1}..${y2}]: ${text}`
+  }
+
+  if (n.kind === "pencil" && n.points && n.points.length >= 2) {
+    const first = n.points[0]
+    const mid = n.points[Math.floor(n.points.length / 2)]
+    const last = n.points[n.points.length - 1]
+    return `#${index + 1} [DIRECTIONAL STROKE @ ${tStr}, start=(${pct(first.x)}, ${pct(
+      first.y
+    )}) -> mid=(${pct(mid.x)}, ${pct(mid.y)}) -> arrow_end=(${pct(last.x)}, ${pct(
+      last.y
+    )})]: ${text}`
+  }
+
+  return `#${index + 1} [POINT PIN @ ${tStr}, pos=(${pct(n.xNorm)}, ${pct(n.yNorm)})]: ${text}`
+}
+
 export function buildMotionSkillPrompt(input: BuildMotionSkillPromptInput): string {
-  const dims: ReturnType<typeof ResolveDimsType> = resolveCanvasDimensions(
-    input.config.aspect,
-    input.config.resolution
-  )
+  const dims = resolveCanvasDimensions(input.config.aspect, input.config.resolution)
+  const hasNotes = Boolean(input.revisionNotes && input.revisionNotes.length > 0)
   const isRevision = Boolean(
-    (input.existingCode && input.existingCode.trim()) &&
-      ((input.revisionNotes && input.revisionNotes.length > 0) ||
-        input.runtimeError ||
-        input.userPrompt.trim().toLowerCase().startsWith("revisi") ||
-        input.userPrompt.trim().toLowerCase().startsWith("ubah") ||
-        input.userPrompt.trim().toLowerCase().startsWith("perbaiki"))
-  )
-
-  const engineContract2d = `ENGINE: 2D HTML5 Canvas (\`dimension = "2d"\`)
-- Define \`export const params = [...]\` with 3 to 6 user-friendly interactive controls (\`type: "color" | "number" | "text" | "boolean"\`).
-- Define \`export function renderAt(t, api)\` which draws the exact frame at timestamp \`t\`.
-- \`api\` provides:
-  • \`api.ctx\` (CanvasRenderingContext2D — already cleared before each frame)
-  • \`api.width\` (${dims.width}), \`api.height\` (${dims.height}), \`api.duration\` (${input.config.durationSec}s), \`api.fps\` (${input.config.fps})
-  • \`api.progress\` (0.0 -> 1.0 normalized timeline phase), \`api.tau\` (Math.PI * 2)
-  • \`api.transparentBg\` (${input.config.transparentBg}) — when true, DO NOT paint a solid full-canvas background so alpha transparency is preserved for .MOV Alpha / .GIF!
-  • \`api.params\` (live values matching keys in \`params\`)
-  • \`api.refImage\` (HTMLImageElement | null — uploaded reference image if provided)
-  • \`api.math\` (\`clamp, lerp, smoothstep, remap, easeOutCubic, easeInOutCubic, easeOutQuint, easeInOutQuint, easeOutBack, spring, noise2D, noise3D, fbm3D\`)`
-
-  const engineContract3d = `ENGINE: 3D WebGL2 Three.js + Custom GLSL Shaders (\`dimension = "3d"\`)
-- Global \`THREE\` and \`api.THREE\` are pre-loaded (DO NOT write \`import * as THREE from 'three'\` or any external URL imports!).
-- Define \`export const params = [...]\` with 4 to 6 interactive controls (\`type: "color" | "number" | "boolean"\`).
-- Define \`export function setup(api)\` to build the scene on \`api.scene\` and return a state object \`{ ... }\`. You have FULL access to:
-  • Custom GLSL \`THREE.ShaderMaterial\` (fullscreen optical/raymarching/fluid/microscopy/painterly shaders OR custom per-pixel surface relief/refraction/subsurface/toon shaders — write standard GLSL ES 1.0 \`varying\`/\`gl_FragColor\`, or set \`glslVersion: THREE.GLSL3\` if using \`in\`/\`out\`)
-  • Procedural \`THREE.BufferGeometry\`, \`THREE.InstancedMesh\`, \`THREE.CatmullRomCurve3\`, \`THREE.TubeGeometry\`, \`THREE.ExtrudeGeometry\`, \`THREE.LatheGeometry\`
-  • \`THREE.MeshPhysicalMaterial\` (transmission, thickness, ior, iridescence, clearcoat, sheen, attenuationColor)
-- Define \`export function renderAt(t, api)\` to update shader uniforms, procedural vertex/instance transforms, camera choreography, lights, and live \`api.params\` values using \`api.state\`. (The host calls \`renderer.render(scene, camera)\` automatically after \`renderAt\`).
-- \`api\` provides:
-  • \`api.THREE\`, \`api.scene\`, \`api.camera\` (PerspectiveCamera), \`api.renderer\` (ACESFilmicToneMapping + PCFSoftShadowMap enabled)
-  • \`api.state\` (the object returned from \`setup(api)\`)
-  • \`api.width\` (${dims.width}), \`api.height\` (${dims.height}), \`api.duration\` (${input.config.durationSec}s), \`api.fps\` (${input.config.fps})
-  • \`api.progress\` (0.0 -> 1.0 normalized phase), \`api.tau\` (Math.PI * 2)
-  • \`api.transparentBg\` (${input.config.transparentBg}) — if \`!api.transparentBg\`, set \`api.scene.background = new THREE.Color(...)\`; if \`api.transparentBg\`, keep \`api.scene.background = null\`.
-  • \`api.refTexture\` (THREE.Texture | null — uploaded reference image texture if provided)
-  • \`api.math\` (\`clamp, lerp, smoothstep, remap, easeOutCubic, easeInOutCubic, easeOutQuint, easeInOutQuint, easeOutBack, spring, noise2D, noise3D, fbm3D\`)`
-
-  const r3 = input.dimension === "3d" ? input.recipe3d : null
-  const isBrightOrTransmittedField = Boolean(
-    r3 &&
-      ((typeof r3.brightness === "number" && r3.brightness >= 62) ||
-        /transmit|backlit|bright|daylight|overcast|paper|slide/i.test(
-          `${r3.light} ${r3.signature || ""} ${r3.optics}`
+    input.existingCode &&
+      input.existingCode.trim() &&
+      (hasNotes ||
+        Boolean(input.runtimeError) ||
+        /^(?:revisi|ubah|ganti|perbaiki|tambah|kurangi|geser|buat lebih|fix|update|change|make it)/i.test(
+          input.userPrompt.trim()
         ))
   )
-  const primaryBgHex = r3?.palette?.[0] || "#14171f"
-  const accentHexes = r3?.palette?.slice(1) || []
 
-  const recipeSection = r3
-    ? `\nAUTHENTIC 3D VISUAL RECIPE (from cpp-3d-styles #${
-        r3.number ? `${String(r3.number).padStart(3, "0")} / ` : ""
-      }${r3.id} — "${r3.style}"):
-- Collection / Mood / Scale: ${r3.collection} · ${r3.mood}${r3.scale ? ` · Scale: ${r3.scale}` : ""}
-${r3.signature ? `- Visual Signature (MUST LOOK LIKE THIS): ${r3.signature}\n` : ""}${
-        r3.mechanism ? `- Core Optical / Physical Mechanism: ${r3.mechanism}\n` : ""
-      }- Form Construction: ${r3.form}
-- Surface & Material Behavior: ${r3.surface}
-- Optics, Camera & Lighting: ${r3.optics} (Camera: ${r3.camera}, Light: ${r3.light})
-- Movement & Timing Choreography: ${r3.timing}
-${
-  r3.referenceAction
-    ? `- Original Reference Study (transfer the VISUAL TECHNIQUE above to the user's subject, do not copy the old subject): ${r3.referenceAction}\n`
-    : ""
-}${r3.qualityCheck ? `- Visual Self-Check: ${r3.qualityCheck}\n` : ""}${
-        r3.avoidBypass
-          ? `- FORBIDDEN CHEAP SHORTCUT (DO NOT DO THIS): Never settle for "${r3.avoidBypass}" or generic lit 3D balls floating in dark space!\n`
-          : ""
-      }- MANDATORY AUTHENTIC COLOR PALETTE (use these EXACT hex colors as defaults in \`export const params\` — DO NOT invent neon/dark space colors!):
-  • Primary Field / Background Color: ${primaryBgHex} (${
-        isBrightOrTransmittedField
-          ? "BRIGHT / TRANSMITTED FIELD — keep the background bright/luminous like paper, glass slide, or daylight; DO NOT add a dark space backdrop or dark stage floor shadows!"
-          : "Use this exact base field tone for the environment/background"
-      })
-  • Subject & Optical Stain / Accent Colors: ${accentHexes.join(", ") || primaryBgHex}
-- RENDERING FIDELITY DIRECTIVE:
-  Reproduce the exact look of this style! Whenever the mechanism involves optical path difference (DIC/Nomarski directional relief), refraction/dispersion, implicit metaballs/fluid, watercolour/impasto pigment, X-ray/interference, or custom cel/hatching relief, implement a custom GLSL \`THREE.ShaderMaterial\` (fullscreen analytical/raymarched optical field or custom per-pixel optical surface shader) so the rendered frames genuinely match the "${
-    r3.style
-  }" aesthetic in the Atlas rather than generic standard-lit polygons.`
-    : ""
+  const targetMode =
+    input.preferredDimension !== "auto"
+      ? input.preferredDimension
+      : input.style.enginePreference
+
+  const spec2d = `OPTION A — 2D HTML5 Canvas (\`export const dimension = "2d";\`):
+- Best for: crisp flat vector motion, animated icons/stickers, kinetic typography, infographics, HUD overlays, & seamless abstract wave/bokeh backgrounds.
+- \`api.ctx\` (CanvasRenderingContext2D — cleared automatically before each frame)
+- \`api.camera2d.apply({ zoom, panX, panY, shake, rotation })\` & \`api.camera2d.restore()\` for smooth 2D camera choreography
+- \`api.refImage\` (primary uploaded HTMLImageElement | null) & \`api.refImages\` (array of all uploaded reference images/logos)`
+
+  const spec3d = `OPTION B — 3D WebGL2 Three.js + GLSL Shaders (\`export const dimension = "3d";\`):
+- Best for: tactile 3D product/clay dioramas, prismatic glass & caustics, camera flythroughs, depth parallax, & custom GLSL \`THREE.ShaderMaterial\` optical/fluid visuals.
+- Global \`THREE\` and \`api.THREE\` are pre-loaded (DO NOT write external \`import\` URLs).
+- Define \`export function setup(api)\` to build meshes, lights, or custom GLSL \`THREE.ShaderMaterial\` on \`api.scene\` and return a state object \`{ ... }\` (accessible as \`api.state\` inside \`renderAt\`).
+- Host calls \`renderer.render(scene, camera)\` automatically after \`renderAt(t, api)\`.
+- \`api.refTexture\` (primary uploaded THREE.Texture | null) & \`api.refTextures\` (array of uploaded textures)`
+
+  const engineSection =
+    targetMode === "2d"
+      ? `SELECTED ENGINE: 2D HTML5 Canvas (\`export const dimension = "2d";\`)\n${spec2d}`
+      : targetMode === "3d"
+      ? `SELECTED ENGINE: 3D WebGL2 Three.js (\`export const dimension = "3d";\`)\n${spec3d}`
+      : `ENGINE SELECTION (AUTO — pick the best engine for the brief and declare \`export const dimension = "2d";\` OR \`export const dimension = "3d";\` at the top of your code):\n${spec2d}\n\n${spec3d}`
 
   const loopRule = input.config.seamlessLoop
-    ? `- SEAMLESS LOOP REQUIRED: Every motion, rotation, wave, and camera orbit MUST be strictly periodic over \`phase = api.progress * api.tau\` (integer multiples of \`phase\`, or smooth enter+exit returning to exact initial state at \`progress = 1.0\`) so \`frame(0)\` and \`frame(end)\` connect with ZERO jump!`
-    : `- Timeline runs once from \`t = 0\` to \`t = ${input.config.durationSec}\` seconds with expressive easing.`
+    ? `- SEAMLESS LOOP REQUIRED: Every motion, wave, rotation, and camera move MUST be strictly periodic over \`phase = api.progress * api.tau\` (integer multiples of \`phase\`, or smooth enter+exit returning to the exact frame-0 state at \`progress = 1.0\`) with ZERO seam jump.`
+    : `- Timeline plays from \`t = 0\` to \`t = ${input.config.durationSec}s\` with expressive choreographed easing (no dead static holds or robotic linear speed).`
 
-  const refRule = input.hasReferenceImage
-    ? `- REFERENCE IMAGE ATTACHED: Match its color mood/subject, and if appropriate integrate \`api.refImage\` (2D) or \`api.refTexture\` (3D plane/billboard/displacement/material) gracefully with a fallback if null.`
-    : ""
-
-  const notesBlock =
-    input.revisionNotes && input.revisionNotes.length > 0
-      ? `\nFRAME REVISION NOTES (motlab selection notes — address EVERY numbered note while keeping approved work intact):\n` +
-        input.revisionNotes
-          .map(
-            (n, i) =>
-              `#${i + 1} @ t=${n.timeSec.toFixed(2)}s (frame position x=${Math.round(
-                n.xNorm * 100
-              )}%, y=${Math.round(n.yNorm * 100)}%): ${n.note}`
-          )
-          .join("\n")
+  const assets = input.refAssets || []
+  const refSection =
+    assets.length > 0
+      ? `\nUPLOADED REFERENCE ASSETS (${assets.length} file(s): ${assets
+          .map((a, idx) => `[${idx}] "${a.name}"`)
+          .join(", ")}):
+- Integrate the uploaded image(s)/logo(s) via \`api.refImages[i]\` (2D) or \`api.refTextures[i]\` (3D) (always guard against null so the scene still renders standalone), and match their brand palette.`
       : ""
 
-  const errorBlock = input.runtimeError
-    ? `\nCRITICAL RUNTIME ERROR TO FIX IMMEDIATELY:\n\`\`\`\n${input.runtimeError}\n\`\`\`\nFix the bug cleanly while preserving the visual design.`
+  const notesBlock = hasNotes
+    ? `\nMOTLAB FRAME REVISION NOTES (selection.json — apply EVERY numbered spatial/directional note accurately while keeping approved parts of the scene intact):\n` +
+      input.revisionNotes!.map((n, i) => formatAnnotationNote(n, i)).join("\n")
     : ""
 
-  const checkWarnings =
-    input.checkReport && input.checkReport.findings.some((f) => f.level !== "pass")
-      ? `\nMOTION CHECK DIAGNOSTICS TO IMPROVE:\n` +
+  const errorBlock = input.runtimeError
+    ? `\nCRITICAL RUNTIME ERROR TO FIX IMMEDIATELY:\n\`\`\`\n${input.runtimeError}\n\`\`\`\nFix this error cleanly while preserving the visual design.`
+    : ""
+
+  const checkBlock =
+    isRevision &&
+    input.checkReport &&
+    input.checkReport.findings.some((f) => f.level !== "pass")
+      ? `\nMOTLAB CHECK QA WARNINGS TO RESOLVE:\n` +
         input.checkReport.findings
           .filter((f) => f.level !== "pass")
           .map((f) => `- [${f.level.toUpperCase()}] ${f.message}`)
@@ -149,84 +127,73 @@ ${
       : ""
 
   const existingCodeBlock =
-    (isRevision || input.runtimeError || (input.revisionNotes && input.revisionNotes.length > 0)) &&
-    input.existingCode
-      ? `\nCURRENT SCENE CODE TO REVISE:\n\`\`\`javascript\n${input.existingCode.trim()}\n\`\`\``
+    isRevision && input.existingCode
+      ? `\nCURRENT SCENE CODE TO REVISE (produce the updated complete module):\n\`\`\`javascript\n${input.existingCode.trim()}\n\`\`\``
       : ""
 
-  return `You are a Principal Motion Graphics & Procedural 3D Shader Director creating commercial microstock animations for StockStudio Pro Motion Studio.
+  return `You are a Principal Motion Graphics Director using the motlab deterministic \`renderAt(t, api)\` engine inside StockStudio Pro Motion Studio.
 
-USER CREATIVE BRIEF:
+THEME / CREATIVE BRIEF:
 "${input.userPrompt.trim() || "Create a captivating commercial microstock motion graphic loop."}"
 
-TECHNICAL SPECIFICATION:
-${input.dimension === "3d" ? engineContract3d : engineContract2d}
-${recipeSection}
+VISUAL STYLE DIRECTION (${input.style.name}):
+${input.style.styleDirective}
 
-STRICT QUALITY & SAFETY RULES:
-1. Pure deterministic function of \`t\` / \`api.progress\`: NEVER use \`requestAnimationFrame\`, \`setInterval\`, \`Date.now()\`, or unseeded \`Math.random()\` inside \`renderAt\`! Any randomness in \`setup\` MUST use a deterministic formula (e.g. \`Math.sin(i * 127.1) * 43758.5453\`).
-2. ZERO external \`import\` statements — everything runs offline inside StockStudio Pro's sandbox.
-3. Scale all sizes/typography proportionally to \`Math.min(api.width, api.height)\` so the scene renders crisply at both 1080p and 4K.
+${engineSection}
+
+SHARED \`api\` CONTRACT IN \`renderAt(t, api)\`:
+- Canvas: \`api.width\` (${dims.width}), \`api.height\` (${dims.height}), \`api.aspect\`, \`api.duration\` (${input.config.durationSec}s), \`api.fps\` (${input.config.fps})
+- Phase: \`t\` (seconds), \`api.progress\` (0.0 -> 1.0), \`api.tau\` (Math.PI * 2)
+- Alpha: \`api.transparentBg\` (${input.config.transparentBg}) — when \`true\`, DO NOT paint a solid full-frame background so transparent alpha is preserved for .MOV ProRes 4444 Alpha / .GIF!
+- Interactive Controls: Define \`export const params = [...]\` with 4 to 6 live user controls (\`{ key, label, type: "color" | "number" | "text" | "boolean", default, min?, max?, step? }\`) and read them via \`api.params.<key>\`.
+- Procedural Math & Easing: \`api.math\` provides \`clamp, lerp, smoothstep, remap, easeOutCubic, easeInOutCubic, easeOutQuint, easeInOutQuint, easeOutBack, spring, noise2D, noise3D, fbm3D\`.
+${refSection}
+
+MOTLAB MOTION QUALITY RULES (verified automatically by \`motlab check\`):
+1. Pure deterministic function of \`t\` / \`api.progress\`: NEVER use \`requestAnimationFrame\`, \`setInterval\`, \`Date.now()\`, or unseeded \`Math.random()\` inside \`renderAt\`!
+2. Expressive Motion & Secondary Overlap: Layer anticipation, follow-through, and secondary ambient motion so no interval freezes dead or moves linearly like a robot.
+3. Resolution-Independent Scaling: Scale all geometry, strokes, and typography proportionally to \`Math.min(api.width, api.height)\` for crisp 1080p & 4K export; keep any text legible and well-contrasted.
 ${loopRule}
-${refRule}
-${errorBlock}${checkWarnings}${notesBlock}${existingCodeBlock}
+${errorBlock}${checkBlock}${notesBlock}${existingCodeBlock}
 
 OUTPUT FORMAT:
-Return ONLY ONE clean \`\`\`javascript code block containing \`export const params = [...]\`${
-    input.dimension === "3d" ? ", `export function setup(api) { ... }`," : ""
-  } and \`export function renderAt(t, api) { ... }\`. Do not include prose outside the code block.`
-}
-
-export interface ParsedAtlasRecipe {
-  id: string
-  style: string
-  signature: string
-  form: string
-  surface: string
-  optics: string
-  timing: string
-  referenceScene: string
+Return ONLY ONE clean \`\`\`javascript code block exporting \`dimension\` (\`"2d"\` or \`"3d"\`), \`params\`, optional \`setup(api)\` (for 3D), and \`renderAt(t, api)\`. Do not include explanation outside the code block.`
 }
 
 /**
- * Parses the text produced by the "Copy recipe" button of the official
- * cpp-3d-styles Atlas (a C++ oriented brief) so it can be re-targeted to the
- * Motion Studio Three.js / WebGL2 skill prompt.
+ * Automatically detects whether AI scene code targets `"2d"` Canvas or `"3d"` Three.js.
  */
-export function parseAtlasCopiedRecipe(raw: string): ParsedAtlasRecipe | null {
-  if (!raw || typeof raw !== "string") return null
-  const head = /visual language of\s+(.+?)\s+\(C\+\+ 3D Styles #([0-9a-z]+)\)/i.exec(raw)
-  if (!head) return null
-  const pick = (label: string): string => {
-    const m = new RegExp(`^${label}\\s+[\\u2014\\u2013-]\\s+(.+)$`, "im").exec(raw)
-    return m ? m[1].trim() : ""
+export function inferDimensionFromSceneCode(
+  code: string,
+  fallback: MotionDimension = "2d"
+): MotionDimension {
+  const explicit = /\bexport\s+const\s+dimension\s*=\s*["'](2d|3d)["']/i.exec(code)
+  if (explicit) {
+    return explicit[1].toLowerCase() === "3d" ? "3d" : "2d"
   }
-  const lines = raw.split(/\r?\n/)
-  return {
-    style: head[1].trim(),
-    id: head[2].trim().toLowerCase(),
-    signature: (lines[1] ?? "").trim(),
-    form: pick("Form"),
-    surface: pick("Surface"),
-    optics: pick("Light and camera"),
-    timing: pick("Movement"),
-    referenceScene: pick("Reference scene"),
-  }
+  const has3d =
+    /\b(?:api\.THREE|THREE\.|api\.scene\b|ShaderMaterial|MeshPhysicalMaterial|MeshStandardMaterial|PerspectiveCamera)\b/.test(
+      code
+    )
+  const has2d = /\b(?:api\.ctx\b|ctx\.(?:beginPath|fillRect|strokeRect|arc|roundRect|fillText|createLinearGradient|createRadialGradient))\b/.test(
+    code
+  )
+  if (has3d && !has2d) return "3d"
+  if (has2d && !has3d) return "2d"
+  if (has3d) return "3d"
+  return fallback
 }
 
-/** True when an AI answered in C++/Python instead of JavaScript scene code. */
 export function looksLikeNonJsAnswer(raw: string): boolean {
-  return /#include\s*[<"]|int\s+main\s*\(|std::|^\s*import\s+numpy|^\s*def\s+\w+\(/m.test(raw || "")
+  return /#include\s*[<"]|int\s+main\s*\(|std::|^\s*import\s+numpy|^\s*def\s+\w+\(/m.test(
+    raw || ""
+  )
 }
 
-/**
- * Extracts executable scene JavaScript from an AI response (API or Web Account clipboard).
- */
 export function extractMotionCodeFromAiResponse(raw: string): string | null {
   if (!raw || typeof raw !== "string") return null
   const trimmed = raw.trim()
 
-  // Prefer fenced code block containing `renderAt`
   const fenceRegex = /```(?:javascript|js|typescript|ts)?\s*([\s\S]*?)```/gi
   let match: RegExpExecArray | null
   while ((match = fenceRegex.exec(trimmed)) !== null) {
@@ -236,7 +203,6 @@ export function extractMotionCodeFromAiResponse(raw: string): string | null {
     }
   }
 
-  // Fallback: raw code directly containing `function renderAt` or `renderAt =`
   if (
     /\b(?:export\s+function\s+renderAt|function\s+renderAt|const\s+renderAt)\b/.test(trimmed)
   ) {

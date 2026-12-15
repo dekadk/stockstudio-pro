@@ -1,14 +1,8 @@
 // =============================================================================
 // StockStudio Pro — Direct Canvas Hover-to-Play Engine (0ms Boot, 100% WYSIWYG)
-//
-// Runs the EXACT `preset.starterCode` (`setup` + `renderAt`) directly on a
-// lightweight 384x216 card `<canvas>` when hovered (max 1 active at a time):
-// - Zero iframe cold-boot delay or `Origin: null` CORS issues
-// - Lazy-loads `three` once on first 3D hover (keeps initial app bundle small)
-// - Cleanly disposes WebGL resources on mouse-leave (0 idle GPU load)
 // =============================================================================
 
-import type { MotionCharacterPreset, MotionParamValues } from "./types"
+import type { MotionParamValues, MotionPreviewableSpec } from "./types"
 
 type ThreeModule = typeof import("three")
 
@@ -31,7 +25,6 @@ function loadThreeLazy(): Promise<ThreeModule> {
   return cachedThreePromise
 }
 
-// Deterministic math helpers identical to `sandbox-runtime.ts`
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v
 }
@@ -123,17 +116,17 @@ const PREVIEW_MATH = {
 }
 
 async function compilePresetModule(
-  preset: MotionCharacterPreset,
+  spec: MotionPreviewableSpec,
   threeMod: ThreeModule | null
 ): Promise<CompiledPreviewModule> {
-  const existing = compiledPresetCache.get(preset.id)
+  const existing = compiledPresetCache.get(spec.id)
   if (existing) return existing
 
   const promise = (async () => {
     if (threeMod) {
       ;(globalThis as unknown as Record<string, unknown>).THREE = threeMod
     }
-    const esm = `const THREE = globalThis.THREE;\n${preset.starterCode}`
+    const esm = `${spec.starterCode}`
     const blob = new Blob([esm], { type: "text/javascript" })
     const url = URL.createObjectURL(blob)
     try {
@@ -147,7 +140,7 @@ async function compilePresetModule(
         }
       }
       if (typeof mod.renderAt !== "function") {
-        throw new Error(`Preset '${preset.id}' missing renderAt(t, api).`)
+        throw new Error(`Style '${spec.id}' missing renderAt(t, api).`)
       }
       return {
         params,
@@ -159,8 +152,8 @@ async function compilePresetModule(
     }
   })()
 
-  compiledPresetCache.set(preset.id, promise)
-  promise.catch(() => compiledPresetCache.delete(preset.id))
+  compiledPresetCache.set(spec.id, promise)
+  promise.catch(() => compiledPresetCache.delete(spec.id))
   return promise
 }
 
@@ -168,13 +161,9 @@ export interface HoverPreviewController {
   stop: () => void
 }
 
-/**
- * Starts a direct 60fps hover preview on `canvas` using the preset's exact
- * `setup` and `renderAt` implementation. Returns a `stop()` disposer.
- */
 export function startDirectHoverPreview(
   canvas: HTMLCanvasElement,
-  preset: MotionCharacterPreset,
+  spec: MotionPreviewableSpec,
   callbacks: {
     onReady?: () => void
     onError?: (err: string) => void
@@ -193,20 +182,20 @@ export function startDirectHoverPreview(
 
   void (async () => {
     try {
-      const THREE = preset.dimension === "3d" ? await loadThreeLazy() : null
+      const THREE = spec.dimension === "3d" ? await loadThreeLazy() : null
       if (stopped) return
 
-      const compiled = await compilePresetModule(preset, THREE)
+      const compiled = await compilePresetModule(spec, THREE)
       if (stopped) return
 
-      const duration = Math.max(1, preset.defaultConfig.durationSec)
-      const fps = preset.defaultConfig.fps
-      const transparentBg = preset.defaultConfig.transparentBg
+      const duration = Math.max(1, spec.defaultConfig.durationSec)
+      const fps = spec.defaultConfig.fps
+      const transparentBg = spec.defaultConfig.transparentBg
 
       let ctx2d: CanvasRenderingContext2D | null = null
       let glCamera: import("three").PerspectiveCamera | null = null
 
-      if (preset.dimension === "2d") {
+      if (spec.dimension === "2d") {
         ctx2d = canvas.getContext("2d", { alpha: true })
         if (!ctx2d) throw new Error("2D canvas context unavailable.")
       } else if (THREE) {
@@ -257,13 +246,15 @@ export function startDirectHoverPreview(
           state: stateVal,
           refImage: null,
           refTexture: null,
+          refImages: [],
+          refTextures: [],
         }
       }
 
       const userState = compiled.setup ? compiled.setup(makeApi(0, undefined)) : undefined
       if (stopped) return
 
-      let elapsed = duration * 0.12 // start slightly into motion for instant visual punch
+      let elapsed = duration * 0.12
       let lastNow = performance.now()
       let notifiedReady = false
 
@@ -274,13 +265,13 @@ export function startDirectHoverPreview(
         elapsed = (elapsed + dt) % duration
 
         const api = makeApi(elapsed, userState)
-        if (preset.dimension === "2d" && ctx2d) {
+        if (spec.dimension === "2d" && ctx2d) {
           ctx2d.save()
           ctx2d.setTransform(1, 0, 0, 1, 0, 0)
           ctx2d.clearRect(0, 0, width, height)
           compiled.renderAt(api.t, api)
           ctx2d.restore()
-        } else if (preset.dimension === "3d" && glRenderer && glScene && glCamera) {
+        } else if (spec.dimension === "3d" && glRenderer && glScene && glCamera) {
           if (transparentBg) {
             glScene.background = null
             glRenderer.setClearColor(0x000000, 0)
@@ -327,18 +318,12 @@ export function startDirectHoverPreview(
   }
 }
 
-/**
- * Captures a 100% real WYSIWYG thumbnail frame directly from `preset.starterCode`
- * (`setup` + `renderAt(posterTime)`). Runs sequentially through a single shared
- * queue so at most 1 offscreen WebGL context is ever created, then immediately
- * disposes GPU resources and caches the resulting PNG DataURL in memory.
- */
 export function captureRealPresetPoster(
-  preset: MotionCharacterPreset,
+  spec: MotionPreviewableSpec,
   paramOverrides?: MotionParamValues,
   cacheKey?: string
 ): Promise<string> {
-  const key = cacheKey ? `${preset.id}::${cacheKey}` : preset.id
+  const key = cacheKey ? `${spec.id}::${cacheKey}` : spec.id
   const cached = realPosterCache.get(key)
   if (cached) return Promise.resolve(cached)
 
@@ -365,18 +350,18 @@ export function captureRealPresetPoster(
         let glScene: import("three").Scene | null = null
 
         try {
-          const THREE = preset.dimension === "3d" ? await loadThreeLazy() : null
-          const compiled = await compilePresetModule(preset, THREE)
+          const THREE = spec.dimension === "3d" ? await loadThreeLazy() : null
+          const compiled = await compilePresetModule(spec, THREE)
 
-          const duration = Math.max(1, preset.defaultConfig.durationSec)
-          const fps = preset.defaultConfig.fps
-          const transparentBg = preset.defaultConfig.transparentBg
+          const duration = Math.max(1, spec.defaultConfig.durationSec)
+          const fps = spec.defaultConfig.fps
+          const transparentBg = spec.defaultConfig.transparentBg
           const posterTime = duration * 0.32
 
           let ctx2d: CanvasRenderingContext2D | null = null
           let glCamera: import("three").PerspectiveCamera | null = null
 
-          if (preset.dimension === "2d") {
+          if (spec.dimension === "2d") {
             ctx2d = canvas.getContext("2d", { alpha: true })
             if (!ctx2d) throw new Error("2D canvas unavailable")
           } else if (THREE) {
@@ -427,18 +412,20 @@ export function captureRealPresetPoster(
             state: stateVal,
             refImage: null,
             refTexture: null,
+            refImages: [],
+            refTextures: [],
           })
 
           const userState = compiled.setup ? compiled.setup(makeApi(0, undefined)) : undefined
           const api = makeApi(posterTime, userState)
 
-          if (preset.dimension === "2d" && ctx2d) {
+          if (spec.dimension === "2d" && ctx2d) {
             ctx2d.save()
             ctx2d.setTransform(1, 0, 0, 1, 0, 0)
             ctx2d.clearRect(0, 0, width, height)
             compiled.renderAt(posterTime, api)
             ctx2d.restore()
-          } else if (preset.dimension === "3d" && glRenderer && glScene && glCamera) {
+          } else if (spec.dimension === "3d" && glRenderer && glScene && glCamera) {
             if (transparentBg) {
               glScene.background = null
               glRenderer.setClearColor(0x000000, 0)
