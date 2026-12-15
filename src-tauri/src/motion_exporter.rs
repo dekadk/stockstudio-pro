@@ -96,6 +96,15 @@ pub struct MotionExportResult {
     pub elapsed_ms: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MotionAnnexBMuxReq {
+    pub output_path: String,
+    pub fps: u32,
+    pub total_frames: u32,
+    pub full_range: bool,
+    pub annexb_base64: String,
+}
+
 enum ExportBackend {
     StreamingPipe {
         child: Child,
@@ -253,6 +262,80 @@ pub fn build_gif_ffmpeg_args(
         "0".to_string(),
         output_path.to_string_lossy().to_string(),
     ]
+}
+
+/// Builds zero-reencode (`-c:v copy`) FFmpeg muxer arguments wrapping a WebCodecs H.264
+/// Annex-B bitstream into a broadcast-compliant BT.709 `+faststart` `.mp4` container.
+pub fn build_annexb_mp4_mux_args(
+    fps: u32,
+    raw_h264_path: &Path,
+    full_range: bool,
+    include_vui_bsf: bool,
+    output_path: &Path,
+) -> Vec<String> {
+    let fps_str = fps.max(1).to_string();
+    let range_flag = if full_range { "1" } else { "0" };
+    let color_range = if full_range { "pc" } else { "tv" };
+
+    let mut args = vec![
+        "-y".to_string(),
+        "-hide_banner".to_string(),
+        "-loglevel".to_string(),
+        "error".to_string(),
+        "-f".to_string(),
+        "h264".to_string(),
+        "-framerate".to_string(),
+        fps_str,
+        "-i".to_string(),
+        raw_h264_path.to_string_lossy().to_string(),
+        "-map".to_string(),
+        "0:v:0".to_string(),
+        "-c:v".to_string(),
+        "copy".to_string(),
+    ];
+
+    if include_vui_bsf {
+        args.extend([
+            "-bsf:v".to_string(),
+            format!(
+                "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag={range_flag}"
+            ),
+        ]);
+    }
+
+    args.extend([
+        "-color_primaries".to_string(),
+        "bt709".to_string(),
+        "-color_trc".to_string(),
+        "bt709".to_string(),
+        "-colorspace".to_string(),
+        "bt709".to_string(),
+        "-color_range".to_string(),
+        color_range.to_string(),
+        "-movflags".to_string(),
+        "+faststart".to_string(),
+        "-f".to_string(),
+        "mp4".to_string(),
+        output_path.to_string_lossy().to_string(),
+    ]);
+
+    args
+}
+
+pub fn decode_annexb_payload(raw: &str) -> Result<Vec<u8>, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Empty H.264 Annex-B payload.".to_string());
+    }
+    let bytes = BASE64_STANDARD
+        .decode(trimmed)
+        .map_err(|e| format!("Invalid H.264 Annex-B base64 payload: {e}"))?;
+    let has_start_code = (bytes.len() >= 4 && bytes[0..4] == [0, 0, 0, 1])
+        || (bytes.len() >= 3 && bytes[0..3] == [0, 0, 1]);
+    if !has_start_code {
+        return Err("Buffer does not start with a valid H.264 Annex-B start code.".to_string());
+    }
+    Ok(bytes)
 }
 
 pub fn decode_png_payload(raw: &str) -> Result<Vec<u8>, String> {
@@ -645,6 +728,97 @@ pub fn motion_export_cancel(
     Ok(())
 }
 
+#[tauri::command]
+pub async fn motion_export_mux_h264_annexb(
+    req: MotionAnnexBMuxReq,
+) -> Result<MotionExportResult, String> {
+    if req.fps == 0 || req.fps > 120 {
+        return Err(format!("Invalid FPS '{}' (supported: 1..120).", req.fps));
+    }
+    if req.total_frames == 0 || req.total_frames > 18_000 {
+        return Err(format!(
+            "Invalid frame count '{}' (supported: 1..18000).",
+            req.total_frames
+        ));
+    }
+
+    let ffmpeg_bin = resolve_tool_path("ffmpeg").ok_or_else(|| {
+        "FFMPEG_NOT_INSTALLED: FFmpeg engine is required to mux .MP4 videos. Click 'Install FFmpeg Engine' to set it up automatically.".to_string()
+    })?;
+
+    let output_path = ensure_output_extension(&req.output_path, MotionVideoFormat::Mp4)?;
+    let annexb_bytes = decode_annexb_payload(&req.annexb_base64)?;
+    let fps = req.fps;
+    let total_frames = req.total_frames;
+    let full_range = req.full_range;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let started_at = Instant::now();
+        let temp_h264 =
+            std::env::temp_dir().join(format!("sspro-wc-{}.h264", Uuid::new_v4().simple()));
+
+        let write_res = (|| -> Result<(), String> {
+            let mut f = File::create(&temp_h264)
+                .map_err(|e| format!("Failed creating temporary H.264 bitstream file: {e}"))?;
+            f.write_all(&annexb_bytes)
+                .map_err(|e| format!("Failed writing temporary H.264 bitstream: {e}"))?;
+            f.flush()
+                .map_err(|e| format!("Failed flushing temporary H.264 bitstream: {e}"))?;
+            Ok(())
+        })();
+
+        if let Err(e) = write_res {
+            let _ = fs::remove_file(&temp_h264);
+            return Err(e);
+        }
+
+        let primary_args =
+            build_annexb_mp4_mux_args(fps, &temp_h264, full_range, true, &output_path);
+        let mut out = new_silent_command(&ffmpeg_bin).args(&primary_args).output();
+
+        // Fallback without `h264_metadata` bitstream filter if stripped FFmpeg build lacks it
+        if let Ok(ref res) = out {
+            if !res.status.success() {
+                let fallback_args =
+                    build_annexb_mp4_mux_args(fps, &temp_h264, full_range, false, &output_path);
+                out = new_silent_command(&ffmpeg_bin)
+                    .args(&fallback_args)
+                    .output();
+            }
+        }
+
+        let _ = fs::remove_file(&temp_h264);
+
+        let out = out.map_err(|e| format!("Failed running FFmpeg MP4 muxer: {e}"))?;
+        if !out.status.success() {
+            let _ = fs::remove_file(&output_path);
+            let stderr_text = String::from_utf8_lossy(&out.stderr);
+            return Err(format!(
+                "FFmpeg H.264 MP4 mux failed ({}): {}",
+                out.status,
+                stderr_text.trim()
+            ));
+        }
+
+        let meta = fs::metadata(&output_path)
+            .map_err(|e| format!("Muxed MP4 file missing after FFmpeg exit: {e}"))?;
+        if meta.len() == 0 {
+            let _ = fs::remove_file(&output_path);
+            return Err("FFmpeg muxer produced a 0-byte MP4 file.".to_string());
+        }
+
+        let elapsed_ms = (started_at.elapsed().as_millis() as u64).max(1);
+        Ok(MotionExportResult {
+            output_path: output_path.to_string_lossy().to_string(),
+            bytes: meta.len(),
+            frames_encoded: total_frames,
+            elapsed_ms,
+        })
+    })
+    .await
+    .map_err(|e| format!("MP4 mux task join error: {e}"))?
+}
+
 // -----------------------------------------------------------------------------
 // Unit Tests (Tahap 2 Verification)
 // -----------------------------------------------------------------------------
@@ -709,5 +883,27 @@ mod tests {
             BASE64_STANDARD.encode(b"NOT_A_PNG_FILE")
         );
         assert!(decode_png_payload(&bad).is_err());
+    }
+
+    #[test]
+    fn builds_webcodecs_annexb_stream_copy_mp4_args_and_validates_start_code() {
+        let mux_args = build_annexb_mp4_mux_args(
+            30,
+            Path::new("C:/temp/raw.h264"),
+            false,
+            true,
+            Path::new("C:/out/fast.mp4"),
+        );
+        assert!(mux_args.contains(&"copy".to_string()));
+        assert!(mux_args.contains(&"bt709".to_string()));
+        assert!(mux_args.contains(&"tv".to_string()));
+        assert!(mux_args.contains(&"+faststart".to_string()));
+        assert!(mux_args.iter().any(|a| a.starts_with("h264_metadata=")));
+
+        let valid_annexb = BASE64_STANDARD.encode([0u8, 0, 0, 1, 0x67, 0x64, 0x00, 0x28]);
+        assert!(decode_annexb_payload(&valid_annexb).is_ok());
+
+        let invalid_annexb = BASE64_STANDARD.encode(b"NOT_ANNEXB");
+        assert!(decode_annexb_payload(&invalid_annexb).is_err());
     }
 }

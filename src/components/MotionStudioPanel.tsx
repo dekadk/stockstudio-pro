@@ -326,6 +326,15 @@ export default function MotionStudioPanel({
   const pendingCaptureMapRef = useRef<
     Map<string, { resolve: (dataUrl: string) => void; reject: (err: Error) => void }>
   >(new Map())
+  const pendingWebCodecsRef = useRef<{
+    requestId: string
+    resolve: (res: {
+      annexBBuffer: ArrayBuffer
+      fullRange: boolean
+      encoderMode: "hardware" | "software"
+    }) => void
+    reject: (err: Error) => void
+  } | null>(null)
   const cancelExportRef = useRef(false)
 
   const selectedStyle = useMemo(() => getMotionStyleById(styleId), [styleId])
@@ -721,12 +730,45 @@ export default function MotionStudioPanel({
           }
           break
         }
+
+        case "MOTION_WEBCODECS_PROGRESS": {
+          if (pendingWebCodecsRef.current?.requestId === msg.requestId) {
+            const fIdx = Math.max(0, msg.frame - 1)
+            setCurrentFrame(fIdx)
+            setCurrentTime(fIdx / Math.max(1, config.fps))
+            setExportProgress({
+              frame: msg.frame,
+              total: msg.totalFrames,
+              stage: `Encoding frame ${msg.frame}/${msg.totalFrames} (${
+                msg.encoderMode === "hardware" ? "GPU WebCodecs" : "WebCodecs"
+              })`,
+            })
+          }
+          break
+        }
+
+        case "MOTION_WEBCODECS_DONE": {
+          const pendingWc = pendingWebCodecsRef.current
+          if (pendingWc && pendingWc.requestId === msg.requestId) {
+            pendingWebCodecsRef.current = null
+            if (msg.ok && msg.annexBBuffer) {
+              pendingWc.resolve({
+                annexBBuffer: msg.annexBBuffer,
+                fullRange: Boolean(msg.fullRange),
+                encoderMode: msg.encoderMode || "hardware",
+              })
+            } else {
+              pendingWc.reject(new Error(msg.error || "WebCodecs H.264 encode failed."))
+            }
+          }
+          break
+        }
       }
     }
 
     window.addEventListener("message", onMessage)
     return () => window.removeEventListener("message", onMessage)
-  }, [activeVersionId, dims.height, dims.width, showToast, themePrompt])
+  }, [activeVersionId, config.fps, dims.height, dims.width, showToast, themePrompt])
 
   const totalFrames = Math.max(1, Math.round(config.durationSec * config.fps))
 
@@ -1083,11 +1125,71 @@ export default function MotionStudioPanel({
       })
     })
 
+  const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
+    const bytes = new Uint8Array(buffer)
+    const chunkSize = 0x8000
+    const parts: string[] = []
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length))
+      let chunkStr = ""
+      for (let j = 0; j < slice.length; j++) {
+        chunkStr += String.fromCharCode(slice[j])
+      }
+      parts.push(chunkStr)
+    }
+    return window.btoa(parts.join(""))
+  }
+
+  const requestWebCodecsH264 = (
+    width: number,
+    height: number,
+    fpsVal: number,
+    framesTotal: number,
+    useSsaa: boolean
+  ): Promise<{
+    annexBBuffer: ArrayBuffer
+    fullRange: boolean
+    encoderMode: "hardware" | "software"
+  }> =>
+    new Promise((resolve, reject) => {
+      const reqId = `wc_${++reqSeqRef.current}`
+      const timeoutMs = Math.max(60_000, framesTotal * 1200)
+      const timer = window.setTimeout(() => {
+        if (pendingWebCodecsRef.current?.requestId === reqId) {
+          pendingWebCodecsRef.current = null
+        }
+        postToSandbox({ type: "MOTION_WEBCODECS_ABORT" })
+        reject(new Error("Timed out encoding video via WebCodecs."))
+      }, timeoutMs)
+
+      pendingWebCodecsRef.current = {
+        requestId: reqId,
+        resolve: (res) => {
+          window.clearTimeout(timer)
+          resolve(res)
+        },
+        reject: (err) => {
+          window.clearTimeout(timer)
+          reject(err)
+        },
+      }
+
+      postToSandbox({
+        type: "MOTION_WEBCODECS_ENCODE",
+        requestId: reqId,
+        width,
+        height,
+        fps: fpsVal,
+        totalFrames: framesTotal,
+        supersample: useSsaa,
+      })
+    })
+
   const handleRenderVideo = async () => {
     if (exportBusy || !activeCode.trim()) return
     if (!ffmpegInfo?.installed) {
       setOpenSections((s) => ({ ...s, output: true }))
-      showToast("Instal FFmpeg terlebih dahulu di bagian Output & Export Setting.")
+      showToast("Install FFmpeg first in Output & Export Setting.")
       return
     }
 
@@ -1121,10 +1223,65 @@ export default function MotionStudioPanel({
 
     cancelExportRef.current = false
     setExportBusy(true)
-    setExportProgress({ frame: 0, total: totalFrames, stage: "Starting FFmpeg…" })
+    const useSsaa = supersample && Math.max(dims.width, dims.height) <= 2160
 
     let sessionId: string | null = null
     try {
+      // Fast Path (`motlab` WebCodecs GPU H.264 -> FFmpeg `-c:v copy` mux) for `.MP4`
+      if (exportFormat === "mp4") {
+        setExportProgress({
+          frame: 0,
+          total: totalFrames,
+          stage: "Starting GPU WebCodecs H.264 encoder…",
+        })
+        try {
+          const wcOut = await requestWebCodecsH264(
+            dims.width,
+            dims.height,
+            config.fps,
+            totalFrames,
+            useSsaa
+          )
+          if (cancelExportRef.current) {
+            showToast("Video export cancelled.")
+            return
+          }
+          setExportProgress({
+            frame: totalFrames,
+            total: totalFrames,
+            stage: "Muxing fast-start MP4 container…",
+          })
+          const annexbBase64 = arrayBufferToBase64(wcOut.annexBBuffer)
+          const res = await invoke<MotionExportResult>(
+            "motion_export_mux_h264_annexb",
+            {
+              req: {
+                output_path: targetPath,
+                fps: config.fps,
+                total_frames: totalFrames,
+                full_range: wcOut.fullRange,
+                annexb_base64: annexbBase64,
+              },
+            }
+          )
+          setLastExportResult(res)
+          showToast(
+            `✓ MP4 exported (${(res.bytes / (1024 * 1024)).toFixed(2)} MB · ${
+              wcOut.encoderMode === "hardware" ? "GPU WebCodecs" : "WebCodecs"
+            })`
+          )
+          return
+        } catch (wcErr) {
+          const wcMsg = wcErr instanceof Error ? wcErr.message : String(wcErr)
+          if (cancelExportRef.current || wcMsg.includes("EXPORT_ABORTED")) {
+            showToast("Video export cancelled.")
+            return
+          }
+          // Fall through seamlessly to deterministic PNG -> FFmpeg libx264 pipe
+        }
+      }
+
+      setExportProgress({ frame: 0, total: totalFrames, stage: "Starting FFmpeg…" })
       const effectiveAlpha = config.transparentBg || exportFormat === "mov_alpha"
       const session = await invoke<MotionExportSessionInfo>("motion_export_start", {
         req: {
@@ -1139,12 +1296,11 @@ export default function MotionStudioPanel({
       })
       sessionId = session.session_id
 
-      const useSsaa = supersample && Math.max(dims.width, dims.height) <= 2160
       for (let f = 0; f < totalFrames; f++) {
         if (cancelExportRef.current) {
           await invoke("motion_export_cancel", { sessionId })
           sessionId = null
-          showToast("Export video dibatalkan.")
+          showToast("Video export cancelled.")
           return
         }
         const tSec = f / config.fps
@@ -1176,7 +1332,7 @@ export default function MotionStudioPanel({
       })
       sessionId = null
       setLastExportResult(res)
-      showToast(`✓ Export selesai (${(res.bytes / (1024 * 1024)).toFixed(2)} MB)!`)
+      showToast(`✓ Export complete (${(res.bytes / (1024 * 1024)).toFixed(2)} MB)`)
     } catch (err) {
       if (sessionId) {
         try {
@@ -2678,6 +2834,7 @@ export default function MotionStudioPanel({
               className="md-btn md-btn--danger"
               onClick={() => {
                 cancelExportRef.current = true
+                postToSandbox({ type: "MOTION_WEBCODECS_ABORT" })
               }}
             >
               Stop Export
@@ -2735,18 +2892,20 @@ export default function MotionStudioPanel({
             <div className="md-modal-body" style={{ overflowY: "auto" }}>
               <div className="ms2-style-toolbar">
                 <div className="md-segmented">
-                  {["All", "Auto", "2D Motion", "3D & Shader"].map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      className={`md-seg-btn ${
-                        styleCategoryFilter === cat ? "is-active" : ""
-                      }`}
-                      onClick={() => setStyleCategoryFilter(cat)}
-                    >
-                      {cat}
-                    </button>
-                  ))}
+                  {["All", "Auto", "2D Motion", "3D & Shader", "Retro & Craft"].map(
+                    (cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`md-seg-btn ${
+                          styleCategoryFilter === cat ? "is-active" : ""
+                        }`}
+                        onClick={() => setStyleCategoryFilter(cat)}
+                      >
+                        {cat}
+                      </button>
+                    )
+                  )}
                 </div>
 
                 <div className="md-search-wrap" style={{ width: 240 }}>

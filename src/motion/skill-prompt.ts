@@ -6,6 +6,7 @@
 // 2. Direct API Key Generator (`motion_ai_generate_scene` in Rust)
 // =============================================================================
 
+import { resolveAutoMotlabCraftHint } from "./styles-catalog"
 import type {
   MotionAnnotationNote,
   MotionCheckReport,
@@ -93,6 +94,12 @@ export function buildMotionSkillPrompt(input: BuildMotionSkillPromptInput): stri
       ? `SELECTED ENGINE: 3D WebGL2 Three.js (\`export const dimension = "3d";\`)\n${spec3d}`
       : `ENGINE SELECTION (AUTO — pick the best engine for the brief and declare \`export const dimension = "2d";\` OR \`export const dimension = "3d";\` at the top of your code):\n${spec2d}\n\n${spec3d}`
 
+  const autoDomainHint =
+    input.style.id === "auto" ? resolveAutoMotlabCraftHint(input.userPrompt) : ""
+  const effectiveStyleDirective = autoDomainHint
+    ? `${input.style.styleDirective}\n\nAUTO-MATCHED DOMAIN CRAFT GUIDE:\n${autoDomainHint}`
+    : input.style.styleDirective
+
   const loopRule = input.config.seamlessLoop
     ? `- SEAMLESS LOOP REQUIRED: Every motion, wave, rotation, and camera move MUST be strictly periodic over \`phase = api.progress * api.tau\` (integer multiples of \`phase\`, or smooth enter+exit returning to the exact frame-0 state at \`progress = 1.0\`) with ZERO seam jump.`
     : `- Timeline plays from \`t = 0\` to \`t = ${input.config.durationSec}s\` with expressive choreographed easing (no dead static holds or robotic linear speed).`
@@ -150,7 +157,7 @@ THEME / CREATIVE BRIEF:
 "${input.userPrompt.trim() || "Create a captivating commercial microstock motion graphic loop."}"
 
 VISUAL STYLE DIRECTION (${input.style.name}):
-${input.style.styleDirective}
+${effectiveStyleDirective}
 
 ${engineSection}
 

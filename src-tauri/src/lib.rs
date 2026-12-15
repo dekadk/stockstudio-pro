@@ -718,6 +718,7 @@ pub fn run() {
             motion_exporter::motion_export_push_frame,
             motion_exporter::motion_export_finalize,
             motion_exporter::motion_export_cancel,
+            motion_exporter::motion_export_mux_h264_annexb,
             motion_ai::motion_ai_get_providers_status,
             motion_ai::motion_ai_generate_scene
         ])

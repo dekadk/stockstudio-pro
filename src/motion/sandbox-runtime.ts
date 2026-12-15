@@ -73,8 +73,12 @@ function buildThreeCompat(): Record<string, unknown> {
 const THREE_COMPAT = buildThreeCompat()
 ;(globalThis as unknown as Record<string, unknown>).THREE = THREE_COMPAT
 
-function postToParent(msg: SandboxToParentMessage) {
-  window.parent.postMessage(msg, "*")
+function postToParent(msg: SandboxToParentMessage, transfer?: Transferable[]) {
+  if (transfer && transfer.length > 0) {
+    window.parent.postMessage(msg, "*", transfer)
+  } else {
+    window.parent.postMessage(msg, "*")
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -539,6 +543,359 @@ async function captureDeterministicFrameDataUrl(
       mimeType
     )
   })
+}
+
+// -----------------------------------------------------------------------------
+// `motlab` Fast GPU WebCodecs H.264 High-Profile Annex-B Encoder
+// -----------------------------------------------------------------------------
+
+interface WebCodecsChunkLike {
+  readonly byteLength: number
+  copyTo(destination: BufferSource): void
+}
+
+interface WebCodecsChunkMetaLike {
+  decoderConfig?: {
+    colorSpace?: {
+      fullRange?: boolean | null
+    }
+  }
+}
+
+interface WebCodecsEncoderConfigLike {
+  codec: string
+  width: number
+  height: number
+  bitrate: number
+  bitrateMode?: "variable" | "constant"
+  framerate: number
+  latencyMode?: "quality" | "realtime"
+  hardwareAcceleration?: "prefer-hardware" | "prefer-software" | "no-preference"
+  avc?: { format: "annexb" | "avc" }
+}
+
+interface WebCodecsVideoFrameLike {
+  close(): void
+}
+
+interface WebCodecsVideoEncoderLike {
+  readonly state: "unconfigured" | "configured" | "closed"
+  readonly encodeQueueSize: number
+  ondequeue: (() => void) | null
+  configure(config: WebCodecsEncoderConfigLike): void
+  encode(frame: WebCodecsVideoFrameLike, options?: { keyFrame?: boolean }): void
+  flush(): Promise<void>
+  close(): void
+}
+
+interface WebCodecsVideoEncoderCtor {
+  new (init: {
+    output: (chunk: WebCodecsChunkLike, meta?: WebCodecsChunkMetaLike) => void
+    error: (err: Error) => void
+  }): WebCodecsVideoEncoderLike
+  isConfigSupported(
+    config: WebCodecsEncoderConfigLike
+  ): Promise<{ supported?: boolean; config?: WebCodecsEncoderConfigLike }>
+}
+
+interface WebCodecsVideoFrameCtor {
+  new (
+    source: HTMLCanvasElement,
+    init: { timestamp: number; duration?: number }
+  ): WebCodecsVideoFrameLike
+}
+
+// ITU-T H.264 Table A-1 levels (High Profile `avc1.6400xx`) matching `motlab/src/codecs.js`
+const AVC_LEVELS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [31, 3600, 108000, 14_000_000],
+  [32, 5120, 216000, 20_000_000],
+  [40, 8192, 245760, 25_000_000],
+  [41, 8192, 245760, 62_500_000],
+  [42, 8704, 522240, 62_500_000],
+  [50, 22080, 589824, 168_750_000],
+  [51, 36864, 983040, 300_000_000],
+  [52, 36864, 2073600, 300_000_000],
+  [60, 139264, 4177920, 300_000_000],
+  [61, 139264, 8355840, 600_000_000],
+  [62, 139264, 16711680, 1_000_000_000],
+]
+
+function defaultH264Bitrate(width: number, height: number, targetFps: number): number {
+  const areaRatio = Math.max(0.15, (width * height) / (1920 * 1080))
+  const fpsRatio = Math.max(0.5, targetFps / 30)
+  return Math.round(24_000_000 * Math.pow(areaRatio, 0.75) * Math.sqrt(fpsRatio))
+}
+
+function h264CodecString(
+  width: number,
+  height: number,
+  targetFps: number,
+  bitrate: number
+): string {
+  const mbs = Math.ceil(width / 16) * Math.ceil(height / 16)
+  const mbps = mbs * targetFps
+  for (let i = 0; i < AVC_LEVELS.length; i++) {
+    const [idc, maxFs, maxMbps, maxBr] = AVC_LEVELS[i]
+    if (mbs <= maxFs && mbps <= maxMbps && bitrate <= maxBr) {
+      return `avc1.6400${idc.toString(16).padStart(2, "0")}`
+    }
+  }
+  return "avc1.64003e" // Level 6.2 fallback
+}
+
+let webCodecsAborted = false
+
+async function encodeWebCodecsH264(
+  msg: Extract<ParentToSandboxMessage, { type: "MOTION_WEBCODECS_ENCODE" }>
+) {
+  if (!activeModule) {
+    postToParent({
+      type: "MOTION_WEBCODECS_DONE",
+      requestId: msg.requestId,
+      ok: false,
+      error: "WEBCODECS_UNAVAILABLE: No compiled scene loaded in sandbox.",
+    })
+    return
+  }
+
+  const g = globalThis as unknown as {
+    VideoEncoder?: WebCodecsVideoEncoderCtor
+    VideoFrame?: WebCodecsVideoFrameCtor
+  }
+  const VideoEncoderCtor = g.VideoEncoder
+  const VideoFrameCtor = g.VideoFrame
+
+  if (typeof VideoEncoderCtor !== "function" || typeof VideoFrameCtor !== "function") {
+    postToParent({
+      type: "MOTION_WEBCODECS_DONE",
+      requestId: msg.requestId,
+      ok: false,
+      error: "WEBCODECS_UNAVAILABLE: VideoEncoder API is not available in this WebView.",
+    })
+    return
+  }
+
+  const encW = Math.max(64, Math.round(msg.width) & ~1)
+  const encH = Math.max(64, Math.round(msg.height) & ~1)
+  const encFps = Math.max(1, Math.round(msg.fps))
+  const totalFrames = Math.max(1, Math.round(msg.totalFrames))
+  const bitrate = defaultH264Bitrate(encW, encH, encFps)
+  const codec = h264CodecString(encW, encH, encFps, bitrate)
+
+  const baseConfig: Omit<WebCodecsEncoderConfigLike, "hardwareAcceleration"> = {
+    codec,
+    width: encW,
+    height: encH,
+    bitrate,
+    bitrateMode: "variable",
+    framerate: encFps,
+    latencyMode: "quality",
+    avc: { format: "annexb" },
+  }
+
+  let selectedConfig: WebCodecsEncoderConfigLike | null = null
+  let encoderMode: "hardware" | "software" = "hardware"
+
+  for (const accel of ["prefer-hardware", "prefer-software"] as const) {
+    try {
+      const candidate: WebCodecsEncoderConfigLike = {
+        ...baseConfig,
+        hardwareAcceleration: accel,
+      }
+      const res = await VideoEncoderCtor.isConfigSupported(candidate)
+      if (res?.supported) {
+        selectedConfig = candidate
+        encoderMode = accel === "prefer-hardware" ? "hardware" : "software"
+        break
+      }
+    } catch {
+      // Try next acceleration mode
+    }
+  }
+
+  if (!selectedConfig) {
+    postToParent({
+      type: "MOTION_WEBCODECS_DONE",
+      requestId: msg.requestId,
+      ok: false,
+      error: `WEBCODECS_UNSUPPORTED_CONFIG: ${codec} (${encW}x${encH}@${encFps}fps) is not supported.`,
+    })
+    return
+  }
+
+  webCodecsAborted = false
+  const wasPlaying = isPlaying
+  const savedTime = currentTimeSec
+  isPlaying = false
+
+  const canSupersample = Boolean(msg.supersample) && Math.max(encW, encH) * 2 <= 4320
+  const factor = canSupersample ? 2 : 1
+  const needsResizeBlit = factor === 2 || canvasWidth !== encW || canvasHeight !== encH
+
+  const chunks: Uint8Array[] = []
+  let totalBytes = 0
+  let fullRange = false
+  let asyncEncoderErr: Error | null = null
+  let encoder: WebCodecsVideoEncoderLike | null = null
+
+  try {
+    encoder = new VideoEncoderCtor({
+      output: (chunk, meta) => {
+        if (typeof meta?.decoderConfig?.colorSpace?.fullRange === "boolean") {
+          fullRange = meta.decoderConfig.colorSpace.fullRange
+        }
+        const bytes = new Uint8Array(chunk.byteLength)
+        chunk.copyTo(bytes)
+        chunks.push(bytes)
+        totalBytes += bytes.byteLength
+      },
+      error: (err) => {
+        asyncEncoderErr = err instanceof Error ? err : new Error(String(err))
+      },
+    })
+    encoder.configure(selectedConfig)
+
+    if (factor === 2) {
+      if (activeDimension === "2d") {
+        stageCanvas.width = canvasWidth * 2
+        stageCanvas.height = canvasHeight * 2
+      } else if (glRenderer) {
+        glRenderer.setSize(canvasWidth * 2, canvasHeight * 2, false)
+      }
+    }
+
+    if (needsResizeBlit && !downsampleCanvas) {
+      downsampleCanvas = document.createElement("canvas")
+      downsampleCtx = downsampleCanvas.getContext("2d")
+    }
+    if (needsResizeBlit && downsampleCanvas) {
+      downsampleCanvas.width = encW
+      downsampleCanvas.height = encH
+    }
+
+    const frameDurUs = Math.round(1_000_000 / encFps)
+    const keyframeInterval = Math.max(1, encFps * 2)
+
+    for (let f = 0; f < totalFrames; f++) {
+      if (webCodecsAborted) {
+        throw new Error("EXPORT_ABORTED")
+      }
+      if (asyncEncoderErr) {
+        throw asyncEncoderErr
+      }
+
+      const tSec = f / encFps
+      if (!renderSingleFrame(tSec, factor)) {
+        throw new Error(`Scene renderAt failed at frame ${f} (t=${tSec.toFixed(3)}s).`)
+      }
+
+      let sourceCanvas: HTMLCanvasElement = stageCanvas
+      if (needsResizeBlit && downsampleCanvas && downsampleCtx) {
+        downsampleCtx.clearRect(0, 0, encW, encH)
+        downsampleCtx.imageSmoothingEnabled = true
+        downsampleCtx.imageSmoothingQuality = "high"
+        downsampleCtx.drawImage(stageCanvas, 0, 0, encW, encH)
+        sourceCanvas = downsampleCanvas
+      }
+
+      const vf = new VideoFrameCtor(sourceCanvas, {
+        timestamp: Math.round((f * 1_000_000) / encFps),
+        duration: frameDurUs,
+      })
+      try {
+        encoder.encode(vf, { keyFrame: f % keyframeInterval === 0 })
+      } finally {
+        vf.close()
+      }
+
+      // Apply encoder backpressure so VRAM / frame queue stays bounded
+      while (encoder.encodeQueueSize > 8 && !webCodecsAborted && !asyncEncoderErr) {
+        await new Promise<void>((resolve) => {
+          let settled = false
+          const finish = () => {
+            if (!settled) {
+              settled = true
+              if (encoder) encoder.ondequeue = null
+              resolve()
+            }
+          }
+          if (encoder) encoder.ondequeue = finish
+          window.setTimeout(finish, 12)
+        })
+      }
+
+      if (f === 0 || (f + 1) % 5 === 0 || f + 1 === totalFrames) {
+        postToParent({
+          type: "MOTION_WEBCODECS_PROGRESS",
+          requestId: msg.requestId,
+          frame: f + 1,
+          totalFrames,
+          encoderMode,
+        })
+        await new Promise<void>((r) => window.setTimeout(r, 0))
+      }
+    }
+
+    if (webCodecsAborted) {
+      throw new Error("EXPORT_ABORTED")
+    }
+    await encoder.flush()
+    if (asyncEncoderErr) {
+      throw asyncEncoderErr
+    }
+    encoder.close()
+
+    if (totalBytes === 0 || chunks.length === 0) {
+      throw new Error("WEBCODECS_EMPTY_OUTPUT: VideoEncoder produced 0 Annex-B bytes.")
+    }
+
+    const merged = new Uint8Array(totalBytes)
+    let offset = 0
+    for (let i = 0; i < chunks.length; i++) {
+      merged.set(chunks[i], offset)
+      offset += chunks[i].byteLength
+    }
+
+    postToParent(
+      {
+        type: "MOTION_WEBCODECS_DONE",
+        requestId: msg.requestId,
+        ok: true,
+        annexBBuffer: merged.buffer,
+        fullRange,
+        encoderMode,
+      },
+      [merged.buffer]
+    )
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    postToParent({
+      type: "MOTION_WEBCODECS_DONE",
+      requestId: msg.requestId,
+      ok: false,
+      error: message,
+    })
+  } finally {
+    try {
+      if (encoder && encoder.state !== "closed") {
+        encoder.close()
+      }
+    } catch {
+      // Ignore close error on aborted encoder
+    }
+    if (factor === 2) {
+      if (activeDimension === "2d") {
+        stageCanvas.width = canvasWidth
+        stageCanvas.height = canvasHeight
+      } else if (glRenderer) {
+        glRenderer.setSize(canvasWidth, canvasHeight, false)
+      }
+    }
+    currentTimeSec = savedTime
+    renderSingleFrame(currentTimeSec)
+    isPlaying = wasPlaying
+    lastPerfNow = performance.now()
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -1031,6 +1388,14 @@ window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>)
             error: err instanceof Error ? err.message : String(err),
           })
         })
+      break
+
+    case "MOTION_WEBCODECS_ENCODE":
+      void encodeWebCodecsH264(msg)
+      break
+
+    case "MOTION_WEBCODECS_ABORT":
+      webCodecsAborted = true
       break
   }
 })

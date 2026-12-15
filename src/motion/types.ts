@@ -69,10 +69,16 @@ export interface MotionPreviewableSpec {
  * Modular Style Registry Entry (used by the Style dropdown + `[⊞]` Preview Pop-up).
  * Ready to be expanded with the final curated style collection in Phase 3.
  */
+export type MotionStyleCategory =
+  | "Auto"
+  | "2D Motion"
+  | "3D & Shader"
+  | "Retro & Craft"
+
 export interface MotionStyleDefinition {
   id: string
   name: string
-  category: "Auto" | "2D Motion" | "3D & Shader"
+  category: MotionStyleCategory
   enginePreference: "auto" | MotionDimension
   summary: string
   tags: string[]
@@ -211,6 +217,18 @@ export type ParentToSandboxMessage =
       supersample?: boolean
       mimeType?: "image/png" | "image/webp"
     }
+  | {
+      type: "MOTION_WEBCODECS_ENCODE"
+      requestId: string
+      width: number
+      height: number
+      fps: number
+      totalFrames: number
+      supersample: boolean
+    }
+  | {
+      type: "MOTION_WEBCODECS_ABORT"
+    }
 
 export type SandboxToParentMessage =
   | {
@@ -244,5 +262,21 @@ export type SandboxToParentMessage =
       frameIndex: number
       ok: boolean
       dataUrl?: string
+      error?: string
+    }
+  | {
+      type: "MOTION_WEBCODECS_PROGRESS"
+      requestId: string
+      frame: number
+      totalFrames: number
+      encoderMode: "hardware" | "software"
+    }
+  | {
+      type: "MOTION_WEBCODECS_DONE"
+      requestId: string
+      ok: boolean
+      annexBBuffer?: ArrayBuffer
+      fullRange?: boolean
+      encoderMode?: "hardware" | "software"
       error?: string
     }
