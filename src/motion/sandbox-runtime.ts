@@ -94,6 +94,10 @@ function hash3(x: number, y: number, z: number): number {
   return fract(h)
 }
 
+function hash2(x: number, y: number): number {
+  return hash3(x, y, 0.5)
+}
+
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v
 }
@@ -200,6 +204,8 @@ const MATH_HELPERS = {
   easeInOutQuint,
   easeOutBack,
   spring,
+  hash2,
+  hash3,
   noise2D,
   noise3D,
   fbm3D,
@@ -229,6 +235,7 @@ let ctx2d: CanvasRenderingContext2D | null = null
 let glRenderer: THREE.WebGLRenderer | null = null
 let glScene: THREE.Scene | null = null
 let glCamera: THREE.PerspectiveCamera | null = null
+let glEnvRenderTarget: THREE.WebGLRenderTarget | null = null
 let userState: unknown = undefined
 
 let refImageEls: HTMLImageElement[] = []
@@ -261,7 +268,12 @@ function disposeThreeResources() {
   refImageEls = []
   refAssetNames = []
 
+  if (glEnvRenderTarget) {
+    glEnvRenderTarget.dispose()
+    glEnvRenderTarget = null
+  }
   if (glScene) {
+    glScene.environment = null
     glScene.traverse((obj) => {
       const mesh = obj as THREE.Mesh
       if (mesh.geometry) mesh.geometry.dispose()
@@ -400,6 +412,602 @@ function buildCamera2dHelper(c: CanvasRenderingContext2D | null, tSec: number) {
   }
 }
 
+// -----------------------------------------------------------------------------
+// Studio HDRI PMREM Environment & `api.fx` High-Detail Shader/Canvas Toolkit
+// -----------------------------------------------------------------------------
+
+function createStudioEnvironmentMap(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  pmrem.compileEquirectangularShader()
+
+  const envScene = new THREE.Scene()
+  // Soft atmospheric dome gradient via interior sphere
+  const domeGeo = new THREE.SphereGeometry(28, 32, 16)
+  const domePos = domeGeo.attributes.position as THREE.BufferAttribute
+  const domeColors = new Float32Array(domePos.count * 3)
+  const topCol = new THREE.Color(0x2d3b55)
+  const midCol = new THREE.Color(0x181c26)
+  const botCol = new THREE.Color(0x0c0e13)
+  const tmpCol = new THREE.Color()
+  for (let i = 0; i < domePos.count; i++) {
+    const ny = clamp(domePos.getY(i) / 28, -1, 1)
+    if (ny >= 0) {
+      tmpCol.copy(midCol).lerp(topCol, Math.pow(ny, 0.7))
+    } else {
+      tmpCol.copy(midCol).lerp(botCol, Math.pow(-ny, 0.8))
+    }
+    domeColors[i * 3] = tmpCol.r
+    domeColors[i * 3 + 1] = tmpCol.g
+    domeColors[i * 3 + 2] = tmpCol.b
+  }
+  domeGeo.setAttribute("color", new THREE.BufferAttribute(domeColors, 3))
+  const domeMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    side: THREE.BackSide,
+  })
+  const domeMesh = new THREE.Mesh(domeGeo, domeMat)
+  envScene.add(domeMesh)
+
+  const addLightPanel = (
+    w: number,
+    h: number,
+    colorHex: number,
+    intensity: number,
+    pos: [number, number, number]
+  ) => {
+    const g = new THREE.PlaneGeometry(w, h)
+    const c = new THREE.Color(colorHex).multiplyScalar(intensity)
+    const m = new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide })
+    const mesh = new THREE.Mesh(g, m)
+    mesh.position.set(pos[0], pos[1], pos[2])
+    mesh.lookAt(0, 0, 0)
+    envScene.add(mesh)
+  }
+
+  // Warm key softbox, cool sky fill, crisp overhead strip, and subtle warm bounce
+  addLightPanel(12, 8, 0xfff3e2, 4.2, [10, 8, 10])
+  addLightPanel(14, 9, 0x7cb8ff, 2.6, [-12, 5, 6])
+  addLightPanel(16, 4, 0xffffff, 5.0, [0, 14, -4])
+  addLightPanel(10, 6, 0xffaa55, 1.8, [6, -7, -10])
+
+  const rt = pmrem.fromScene(envScene, 0.035)
+  envScene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh
+    if (mesh.geometry) mesh.geometry.dispose()
+    if (mesh.material) (mesh.material as THREE.Material).dispose()
+  })
+  pmrem.dispose()
+  return rt
+}
+
+const GLSL_NOISE_LIB = `
+precision highp float;
+float ssHash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float ssNoise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(ssHash21(i + vec2(0.0, 0.0)), ssHash21(i + vec2(1.0, 0.0)), u.x),
+    mix(ssHash21(i + vec2(0.0, 1.0)), ssHash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+float ssFbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+  for (int i = 0; i < 6; i++) {
+    v += a * ssNoise2(p);
+    p = rot * p * 2.03 + vec2(17.1, 31.7);
+    a *= 0.5;
+  }
+  return v;
+}
+float ssDomainWarp(vec2 p, float phase, out vec2 q, out vec2 r) {
+  vec2 cyc = vec2(cos(phase), sin(phase)) * 0.45;
+  q = vec2(ssFbm(p + cyc), ssFbm(p + vec2(5.2, 1.3) - cyc));
+  r = vec2(
+    ssFbm(p + 3.6 * q + vec2(1.7, 9.2) + cyc * 0.7),
+    ssFbm(p + 3.6 * q + vec2(8.3, 2.8) - cyc * 0.7)
+  );
+  return ssFbm(p + 3.8 * r);
+}
+vec2 ssCoverUv(vec2 uv, float texAspect, float viewAspect) {
+  vec2 c = uv - 0.5;
+  if (viewAspect > texAspect) {
+    c.y *= texAspect / max(0.001, viewAspect);
+  } else {
+    c.x *= viewAspect / max(0.001, texAspect);
+  }
+  return c + 0.5;
+}
+vec3 ssAcesFilm(vec3 x) {
+  float a = 2.51;
+  float b = 0.03;
+  float c = 2.43;
+  float d = 0.59;
+  float e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+float ssBayer4(vec2 fragCoord) {
+  ivec2 p = ivec2(mod(fragCoord, 4.0));
+  int idx = p.y * 4 + p.x;
+  float m[16];
+  m[0]=0.0;  m[1]=8.0;  m[2]=2.0;  m[3]=10.0;
+  m[4]=12.0; m[5]=4.0;  m[6]=14.0; m[7]=6.0;
+  m[8]=3.0;  m[9]=11.0; m[10]=1.0; m[11]=9.0;
+  m[12]=15.0;m[13]=7.0; m[14]=13.0;m[15]=5.0;
+  for (int i = 0; i < 16; i++) {
+    if (i == idx) return (m[i] + 0.5) / 16.0 - 0.5;
+  }
+  return 0.0;
+}
+`
+
+let cachedGrainTile: HTMLCanvasElement | null = null
+
+function ensureGrainTile(): HTMLCanvasElement {
+  if (cachedGrainTile) return cachedGrainTile
+  const tile = document.createElement("canvas")
+  tile.width = 128
+  tile.height = 128
+  const gctx = tile.getContext("2d")
+  if (gctx) {
+    const imgData = gctx.createImageData(128, 128)
+    const d = imgData.data
+    for (let y = 0; y < 128; y++) {
+      for (let x = 0; x < 128; x++) {
+        const idx = (y * 128 + x) * 4
+        const n = Math.floor(hash2(x * 1.37, y * 2.91) * 255)
+        d[idx] = n
+        d[idx + 1] = n
+        d[idx + 2] = n
+        d[idx + 3] = 255
+      }
+    }
+    gctx.putImageData(imgData, 0, 0)
+  }
+  cachedGrainTile = tile
+  return tile
+}
+
+function buildFxToolkit(tSec: number, progress: number) {
+  const phase = progress * Math.PI * 2
+  const texAspectOf = (idx: number) => {
+    const img = refImageEls[idx]
+    return img && img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 16 / 9
+  }
+
+  return {
+    glslNoise: GLSL_NOISE_LIB,
+
+    /**
+     * Creates a clip-space full-screen WebGL2 GLSL shader quad in `dimension = "3d"`.
+     * Automatically injects `ssFbm`, `ssDomainWarp`, `ssCoverUv`, `ssAcesFilm`, `ssBayer4`,
+     * and binds `uTime`, `uProgress`, `uPhase`, `uResolution`, `uAspect`, `uRefTex0..3`,
+     * `uRefAspect0..3`, `uHasRef0..3`.
+     */
+    createFullscreenShader(opts: {
+      fragmentShader: string
+      uniforms?: Record<string, { value: unknown }>
+      depthBackground?: boolean
+    }) {
+      const uniforms: Record<string, { value: unknown }> = {
+        uTime: { value: tSec },
+        uProgress: { value: progress },
+        uPhase: { value: phase },
+        uResolution: { value: new THREE.Vector2(canvasWidth, canvasHeight) },
+        uAspect: { value: canvasWidth / Math.max(1, canvasHeight) },
+        uRefTex0: { value: refTextures[0] ?? null },
+        uRefTex1: { value: refTextures[1] ?? null },
+        uRefTex2: { value: refTextures[2] ?? null },
+        uRefTex3: { value: refTextures[3] ?? null },
+        uRefAspect0: { value: texAspectOf(0) },
+        uRefAspect1: { value: texAspectOf(1) },
+        uRefAspect2: { value: texAspectOf(2) },
+        uRefAspect3: { value: texAspectOf(3) },
+        uHasRef0: { value: refTextures[0] ? 1.0 : 0.0 },
+        uHasRef1: { value: refTextures[1] ? 1.0 : 0.0 },
+        uHasRef2: { value: refTextures[2] ? 1.0 : 0.0 },
+        uHasRef3: { value: refTextures[3] ? 1.0 : 0.0 },
+      }
+      if (opts.uniforms) {
+        for (const [k, v] of Object.entries(opts.uniforms)) {
+          uniforms[k] = v && typeof v === "object" && "value" in v ? v : { value: v }
+        }
+      }
+
+      const rawFrag = opts.fragmentShader || ""
+      const needsHeader = !rawFrag.includes("ssFbm(")
+      const stdUniformDecls = `
+uniform float uTime;
+uniform float uProgress;
+uniform float uPhase;
+uniform vec2 uResolution;
+uniform float uAspect;
+uniform sampler2D uRefTex0;
+uniform sampler2D uRefTex1;
+uniform sampler2D uRefTex2;
+uniform sampler2D uRefTex3;
+uniform float uRefAspect0;
+uniform float uRefAspect1;
+uniform float uRefAspect2;
+uniform float uRefAspect3;
+uniform float uHasRef0;
+uniform float uHasRef1;
+uniform float uHasRef2;
+uniform float uHasRef3;
+varying vec2 vUv;
+`
+      const fragSource = needsHeader
+        ? `${GLSL_NOISE_LIB}\n${rawFrag.includes("varying vec2 vUv") ? "" : stdUniformDecls}\n${rawFrag}`
+        : rawFrag
+
+      const isBg = opts.depthBackground !== false
+      const material = new THREE.ShaderMaterial({
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = vec4(position.xy, ${isBg ? "0.9999" : "0.0"}, 1.0);
+          }
+        `,
+        fragmentShader: fragSource,
+        uniforms,
+        depthWrite: false,
+        depthTest: false,
+        transparent: true,
+      })
+
+      const geo = new THREE.PlaneGeometry(2, 2)
+      const mesh = new THREE.Mesh(geo, material)
+      mesh.frustumCulled = false
+      mesh.renderOrder = isBg ? -1000 : 1000
+      if (glScene) glScene.add(mesh)
+
+      return {
+        mesh,
+        material,
+        uniforms,
+        update(
+          liveApi: Record<string, unknown>,
+          extraValues?: Record<string, unknown>
+        ) {
+          const liveT = typeof liveApi.t === "number" ? liveApi.t : 0
+          const liveProg = typeof liveApi.progress === "number" ? liveApi.progress : 0
+          const liveW = typeof liveApi.width === "number" ? liveApi.width : canvasWidth
+          const liveH = typeof liveApi.height === "number" ? liveApi.height : canvasHeight
+          uniforms.uTime.value = liveT
+          uniforms.uProgress.value = liveProg
+          uniforms.uPhase.value = liveProg * Math.PI * 2
+          ;(uniforms.uResolution.value as THREE.Vector2).set(liveW, liveH)
+          uniforms.uAspect.value = liveW / Math.max(1, liveH)
+          if (extraValues) {
+            for (const [k, val] of Object.entries(extraValues)) {
+              if (uniforms[k]) uniforms[k].value = val
+            }
+          }
+        },
+      }
+    },
+
+    /**
+     * Builds a 2.5D Living Artwork Shader Plane in 3D scene from `api.refTextures[texIndex]`,
+     * preserving full artwork detail while adding subtle wind/water motion, sun-rays, and parallax.
+     */
+    createLivingArtworkPlane(
+      texIndex = 0,
+      opts: {
+        width?: number
+        height?: number
+        z?: number
+        windStrength?: number
+        sunPos?: [number, number]
+        sunIntensity?: number
+      } = {}
+    ) {
+      const tex = refTextures[texIndex] ?? null
+      const aspect = texAspectOf(texIndex)
+      const h = opts.height ?? 5.4
+      const w = opts.width ?? h * aspect
+      const sun = opts.sunPos ?? [0.46, 0.72]
+
+      const uniforms: Record<string, { value: unknown }> = {
+        uTex: { value: tex },
+        uHasTex: { value: tex ? 1.0 : 0.0 },
+        uPhase: { value: phase },
+        uWind: { value: opts.windStrength ?? 0.0045 },
+        uSunPos: { value: new THREE.Vector2(sun[0], sun[1]) },
+        uSunIntensity: { value: opts.sunIntensity ?? 0.22 },
+        uTint: { value: new THREE.Color("#ffffff") },
+      }
+
+      const mat = new THREE.ShaderMaterial({
+        transparent: true,
+        uniforms,
+        vertexShader: `
+          varying vec2 vUv;
+          uniform float uPhase;
+          uniform float uWind;
+          void main() {
+            vUv = uv;
+            vec3 p = position;
+            p.z += sin(uPhase + p.x * 1.4 + p.y * 1.1) * (uWind * 8.0);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+          }
+        `,
+        fragmentShader: `
+          ${GLSL_NOISE_LIB}
+          uniform sampler2D uTex;
+          uniform float uHasTex;
+          uniform float uPhase;
+          uniform float uWind;
+          uniform vec2 uSunPos;
+          uniform float uSunIntensity;
+          uniform vec3 uTint;
+          varying vec2 vUv;
+          void main() {
+            if (uHasTex < 0.5) {
+              discard;
+            }
+            vec2 cyc = vec2(cos(uPhase), sin(uPhase));
+            float swayMask = smoothstep(0.02, 0.85, 1.0 - abs(vUv.y - 0.35));
+            vec2 warp = vec2(
+              ssNoise2(vUv * 12.0 + cyc * 1.4) - 0.5,
+              ssNoise2(vUv * 10.0 - cyc * 1.2 + 7.3) - 0.5
+            ) * uWind * swayMask;
+            vec4 texel = texture2D(uTex, clamp(vUv + warp, 0.001, 0.999));
+            vec2 toSun = vUv - uSunPos;
+            float dist = length(toSun);
+            float angle = atan(toSun.y, toSun.x);
+            float rays = 0.5 + 0.5 * sin(angle * 16.0 + sin(uPhase) * 1.5);
+            float godRay = exp(-dist * 2.6) * (0.65 + 0.35 * rays) * uSunIntensity * (0.85 + 0.15 * sin(uPhase * 2.0));
+            vec3 col = texel.rgb * uTint + vec3(1.0, 0.93, 0.75) * godRay;
+            gl_FragColor = vec4(col, texel.a);
+          }
+        `,
+      })
+
+      const geo = new THREE.PlaneGeometry(w, h, 32, 32)
+      const mesh = new THREE.Mesh(geo, mat)
+      mesh.position.z = opts.z ?? 0
+      if (glScene) glScene.add(mesh)
+
+      return {
+        mesh,
+        material: mat,
+        uniforms,
+        update(
+          liveApi: Record<string, unknown>,
+          extra?: { wind?: number; sunIntensity?: number; tint?: string }
+        ) {
+          const prog = typeof liveApi.progress === "number" ? liveApi.progress : 0
+          uniforms.uPhase.value = prog * Math.PI * 2
+          if (extra?.wind !== undefined) uniforms.uWind.value = extra.wind
+          if (extra?.sunIntensity !== undefined)
+            uniforms.uSunIntensity.value = extra.sunIntensity
+          if (extra?.tint) (uniforms.uTint.value as THREE.Color).set(extra.tint)
+        },
+      }
+    },
+
+    /**
+     * Aspect-preserving high-quality `cover` image renderer for 2D Canvas.
+     */
+    drawImageCover(
+      c: CanvasRenderingContext2D | null,
+      img: HTMLImageElement | null | undefined,
+      x = 0,
+      y = 0,
+      w = canvasWidth,
+      h = canvasHeight,
+      opts: { zoom?: number; panX?: number; panY?: number; alpha?: number } = {}
+    ) {
+      if (!c || !img || !img.naturalWidth || !img.naturalHeight) return
+      const zoom = Math.max(1, opts.zoom ?? 1.04)
+      const imgAspect = img.naturalWidth / img.naturalHeight
+      const boxAspect = w / Math.max(1, h)
+      let drawW = w * zoom
+      let drawH = h * zoom
+      if (boxAspect > imgAspect) {
+        drawH = drawW / imgAspect
+      } else {
+        drawW = drawH * imgAspect
+      }
+      const dx = x + (w - drawW) * 0.5 + (opts.panX ?? 0)
+      const dy = y + (h - drawH) * 0.5 + (opts.panY ?? 0)
+      c.save()
+      c.imageSmoothingEnabled = true
+      c.imageSmoothingQuality = "high"
+      if (opts.alpha !== undefined) c.globalAlpha = opts.alpha
+      c.drawImage(img, dx, dy, drawW, drawH)
+      c.restore()
+    },
+
+    /**
+     * Aspect-preserving `contain` sprite/cutout renderer for 2D Canvas.
+     */
+    drawImageContain(
+      c: CanvasRenderingContext2D | null,
+      img: HTMLImageElement | null | undefined,
+      cx: number,
+      cy: number,
+      maxW: number,
+      maxH: number,
+      opts: { rotation?: number; alpha?: number; flipX?: boolean } = {}
+    ) {
+      if (!c || !img || !img.naturalWidth || !img.naturalHeight) return
+      const ratio = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight)
+      const dw = img.naturalWidth * ratio
+      const dh = img.naturalHeight * ratio
+      c.save()
+      c.imageSmoothingEnabled = true
+      c.imageSmoothingQuality = "high"
+      if (opts.alpha !== undefined) c.globalAlpha = opts.alpha
+      c.translate(cx, cy)
+      if (opts.rotation) c.rotate(opts.rotation)
+      if (opts.flipX) c.scale(-1, 1)
+      c.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh)
+      c.restore()
+    },
+
+    /**
+     * Multi-lobe 4-tone shaded volumetric cloud cluster for 2D Canvas (replaces flat white circles).
+     */
+    shadedCloud(
+      c: CanvasRenderingContext2D | null,
+      cx: number,
+      cy: number,
+      scale: number,
+      opts: {
+        highlight?: string
+        midtone?: string
+        shadow?: string
+        outline?: string
+        seed?: number
+      } = {}
+    ) {
+      if (!c) return
+      const hi = opts.highlight || "#FFFFFF"
+      const mid = opts.midtone || "#DCE9F7"
+      const sh = opts.shadow || "#A7C1DE"
+      const sd = opts.seed ?? 1.0
+
+      const puffs: Array<[number, number, number]> = [
+        [-0.95, 0.16, 0.44],
+        [-0.55, -0.05, 0.58],
+        [-0.08, -0.22, 0.72],
+        [0.45, -0.08, 0.6],
+        [0.9, 0.14, 0.46],
+        [-0.3, 0.18, 0.52],
+        [0.25, 0.18, 0.54],
+      ]
+
+      c.save()
+      // 1. Deep underside shadow base
+      c.fillStyle = sh
+      for (const [ox, oy, r] of puffs) {
+        const jx = (hash2(ox * 13 + sd, oy * 7) - 0.5) * 0.1
+        c.beginPath()
+        c.arc(cx + (ox + jx) * scale, cy + (oy + 0.13) * scale, r * scale, 0, Math.PI * 2)
+        c.fill()
+      }
+      // 2. Soft midtone body
+      c.fillStyle = mid
+      for (const [ox, oy, r] of puffs) {
+        const jx = (hash2(ox * 13 + sd, oy * 7) - 0.5) * 0.1
+        c.beginPath()
+        c.arc(cx + (ox + jx) * scale, cy + (oy + 0.04) * scale, r * 0.96 * scale, 0, Math.PI * 2)
+        c.fill()
+      }
+      // 3. Sunlit top silver-lining puffs
+      c.fillStyle = hi
+      for (const [ox, oy, r] of puffs) {
+        const jx = (hash2(ox * 13 + sd, oy * 7) - 0.5) * 0.1
+        c.beginPath()
+        c.arc(cx + (ox + jx - 0.04) * scale, cy + (oy - 0.05) * scale, r * 0.86 * scale, 0, Math.PI * 2)
+        c.fill()
+      }
+      if (opts.outline) {
+        c.strokeStyle = opts.outline
+        c.lineWidth = Math.max(1.2, scale * 0.03)
+        c.beginPath()
+        c.ellipse(cx, cy + 0.12 * scale, 1.32 * scale, 0.42 * scale, 0, 0.15, Math.PI - 0.15)
+        c.stroke()
+      }
+      c.restore()
+    },
+
+    /**
+     * Volumetric additive sunburst / atmospheric god-rays for 2D Canvas.
+     */
+    sunburst(
+      c: CanvasRenderingContext2D | null,
+      cx: number,
+      cy: number,
+      radius: number,
+      color = "#FFE494",
+      rays = 20,
+      animPhase = phase,
+      opacity = 0.28
+    ) {
+      if (!c) return
+      c.save()
+      c.globalCompositeOperation = "screen"
+      c.globalAlpha = opacity
+      const grad = c.createRadialGradient(cx, cy, 0, cx, cy, radius)
+      grad.addColorStop(0, color)
+      grad.addColorStop(0.45, color + "66")
+      grad.addColorStop(1, "rgba(255,255,255,0)")
+      c.fillStyle = grad
+      c.beginPath()
+      c.arc(cx, cy, radius, 0, Math.PI * 2)
+      c.fill()
+
+      c.translate(cx, cy)
+      c.rotate(Math.sin(animPhase) * 0.08)
+      for (let i = 0; i < rays; i++) {
+        const a = (i / rays) * Math.PI * 2
+        const w = (Math.PI / rays) * (0.35 + 0.2 * Math.sin(animPhase * 2 + i * 1.7))
+        c.beginPath()
+        c.moveTo(0, 0)
+        c.arc(0, 0, radius * 1.15, a - w, a + w)
+        c.closePath()
+        c.fill()
+      }
+      c.restore()
+    },
+
+    /**
+     * Smooth optical lens vignette for 2D Canvas.
+     */
+    vignette(c: CanvasRenderingContext2D | null, strength = 0.34, color = "#05070C") {
+      if (!c || transparentBg) return
+      const r = Math.hypot(canvasWidth, canvasHeight) * 0.55
+      const g = c.createRadialGradient(
+        canvasWidth * 0.5,
+        canvasHeight * 0.5,
+        r * 0.38,
+        canvasWidth * 0.5,
+        canvasHeight * 0.5,
+        r
+      )
+      g.addColorStop(0, "rgba(0,0,0,0)")
+      g.addColorStop(1, color)
+      c.save()
+      c.globalAlpha = clamp(strength, 0, 1)
+      c.fillStyle = g
+      c.fillRect(0, 0, canvasWidth, canvasHeight)
+      c.restore()
+    },
+
+    /**
+     * Subtle organic film/paper micro-grain overlay to eliminate flat digital banding.
+     */
+    filmGrain(c: CanvasRenderingContext2D | null, amount = 0.035, animPhase = phase) {
+      if (!c || transparentBg || amount <= 0) return
+      const tile = ensureGrainTile()
+      const pat = c.createPattern(tile, "repeat")
+      if (!pat) return
+      const stepIdx = Math.floor(((animPhase / (Math.PI * 2)) * 24) % 24)
+      const ox = (stepIdx * 37) % 128
+      const oy = (stepIdx * 53) % 128
+      c.save()
+      c.globalCompositeOperation = "overlay"
+      c.globalAlpha = clamp(amount, 0, 0.25)
+      c.translate(-ox, -oy)
+      c.fillStyle = pat
+      c.fillRect(0, 0, canvasWidth + 128, canvasHeight + 128)
+      c.restore()
+    },
+  }
+}
+
 function buildApiObject(t: number): Record<string, unknown> {
   const safeDur = Math.max(0.1, durationSec)
   const clampedT = seamlessLoop
@@ -430,6 +1038,7 @@ function buildApiObject(t: number): Record<string, unknown> {
     transparentBg,
     params: paramValues,
     math: MATH_HELPERS,
+    fx: buildFxToolkit(clampedT, progress),
     camera2d: buildCamera2dHelper(ctx2d, clampedT),
     ctx: ctx2d,
     canvas: stageCanvas,
@@ -1179,10 +1788,18 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
       glRenderer.shadowMap.enabled = true
       glRenderer.shadowMap.type = THREE.PCFSoftShadowMap
       glRenderer.toneMapping = THREE.ACESFilmicToneMapping
-      glRenderer.toneMappingExposure = 1.08
+      glRenderer.toneMappingExposure = 1.12
       glRenderer.outputColorSpace = THREE.SRGBColorSpace
 
+      const maxAniso = Math.min(8, glRenderer.capabilities.getMaxAnisotropy())
+      for (const tex of refTextures) {
+        tex.anisotropy = maxAniso
+        tex.needsUpdate = true
+      }
+
       glScene = new THREE.Scene()
+      glEnvRenderTarget = createStudioEnvironmentMap(glRenderer)
+      glScene.environment = glEnvRenderTarget.texture
       glCamera = new THREE.PerspectiveCamera(45, canvasWidth / canvasHeight, 0.1, 200)
       glCamera.position.set(0, 2.2, 6.5)
       glCamera.lookAt(0, 0, 0)

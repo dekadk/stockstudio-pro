@@ -13,6 +13,7 @@ import type {
   MotionDimension,
   MotionProjectConfig,
   MotionRefAsset,
+  MotionRefAssetMode,
   MotionStyleDefinition,
 } from "./types"
 import { resolveCanvasDimensions } from "./types"
@@ -23,6 +24,7 @@ export interface BuildMotionSkillPromptInput {
   preferredDimension: "auto" | MotionDimension
   config: MotionProjectConfig
   refAssets?: MotionRefAsset[]
+  refAssetMode?: MotionRefAssetMode
   existingCode?: string | null
   revisionNotes?: MotionAnnotationNote[]
   runtimeError?: string | null
@@ -75,24 +77,40 @@ export function buildMotionSkillPrompt(input: BuildMotionSkillPromptInput): stri
       : input.style.enginePreference
 
   const spec2d = `OPTION A — 2D HTML5 Canvas (\`export const dimension = "2d";\`):
-- Best for: crisp flat vector motion, animated icons/stickers, kinetic typography, infographics, HUD overlays, & seamless abstract wave/bokeh backgrounds.
+- Best for: kinetic typography, data-viz charts, bento SaaS UI cards, editorial collage, & vector alpha icon badges.
 - \`api.ctx\` (CanvasRenderingContext2D — cleared automatically before each frame)
-- \`api.camera2d.apply({ zoom, panX, panY, shake, rotation })\` & \`api.camera2d.restore()\` for smooth 2D camera choreography
-- \`api.refImage\` (primary uploaded HTMLImageElement | null) & \`api.refImages\` (array of all uploaded reference images/logos)`
+- \`api.camera2d.apply({ zoom, panX, panY, shake, rotation })\` & \`api.camera2d.restore()\`
+- \`api.refImage\` / \`api.refImages[i]\` (uploaded HTMLImageElement assets)
+- \`api.fx\` 2D High-Detail Helpers:
+  • \`api.fx.drawImageCover(ctx, img, x, y, w, h, { zoom, panX, panY, alpha })\`
+  • \`api.fx.drawImageContain(ctx, img, cx, cy, maxW, maxH, { rotation, alpha, flipX })\`
+  • \`api.fx.shadedCloud(ctx, cx, cy, scale, { highlight, midtone, shadow, outline, seed })\` (4-tone volumetric cloud)
+  • \`api.fx.sunburst(ctx, cx, cy, radius, color, rays, phase, opacity)\` (volumetric god-rays)
+  • \`api.fx.vignette(ctx, strength, color)\` & \`api.fx.filmGrain(ctx, amount, phase)\``
 
-  const spec3d = `OPTION B — 3D WebGL2 Three.js + GLSL Shaders (\`export const dimension = "3d";\`):
-- Best for: tactile 3D product/clay dioramas, prismatic glass & caustics, camera flythroughs, depth parallax, & custom GLSL \`THREE.ShaderMaterial\` optical/fluid visuals.
-- Global \`THREE\` and \`api.THREE\` are pre-loaded (DO NOT write external \`import\` URLs).
-- Define \`export function setup(api)\` to build meshes, lights, or custom GLSL \`THREE.ShaderMaterial\` on \`api.scene\` and return a state object \`{ ... }\` (accessible as \`api.state\` inside \`renderAt\`).
-- Host calls \`renderer.render(scene, camera)\` automatically after \`renderAt(t, api)\`.
-- \`api.refTexture\` (primary uploaded THREE.Texture | null) & \`api.refTextures\` (array of uploaded textures)`
+  const spec3d = `OPTION B — 3D WebGL2 Three.js + Studio HDRI + GLSL Shaders (\`export const dimension = "3d";\`):
+- Best for: living 2.5D footage, landscapes/skies/water/clouds, pixel-art worlds (via quantized GLSL shader + Bayer dither), photorealistic 3D products, glass/caustics, & volumetric particle scenes.
+- Global \`THREE\` & \`api.THREE\` are pre-loaded (NO external \`import\` URLs). \`api.scene.environment\` is PRE-LOADED with a 4-light Studio HDRI PMREM map so \`MeshPhysicalMaterial\` / \`MeshStandardMaterial\` render realistic reflections immediately!
+- Define \`export function setup(api)\` returning state \`{ ... }\` (read via \`api.state\` in \`renderAt\`). Host calls \`renderer.render(scene, camera)\` after \`renderAt(t, api)\`.
+- \`api.fx\` 3D & GLSL Shader Power-Toolkit:
+  • \`const bg = api.fx.createFullscreenShader({ fragmentShader, uniforms, depthBackground: true })\` — mounts a clip-space WebGL2 shader quad with pre-injected GLSL functions (\`ssHash21(p)\`, \`ssNoise2(p)\`, 6-octave \`ssFbm(p)\`, \`ssDomainWarp(p, uPhase, q, r)\`, \`ssCoverUv(vUv, uRefAspect0, uAspect)\`, \`ssAcesFilm(rgb)\`, \`ssBayer4(gl_FragCoord.xy)\`) AND pre-declared uniforms (\`uTime, uProgress, uPhase, uResolution, uAspect, uRefTex0..3, uRefAspect0..3, uHasRef0..3, varying vec2 vUv\`). Call \`bg.update(api, { myUniform: val })\` inside \`renderAt\`! You can ALSO place 3D meshes, lights, & particle systems in front of this background shader!
+  • \`const layer = api.fx.createLivingArtworkPlane(texIndex, { height, z, windStrength, sunPos, sunIntensity })\` — turns \`api.refTextures[texIndex]\` into a 2.5D living mesh; call \`layer.update(api, { wind, sunIntensity })\` in \`renderAt\`.`
+
+  const assets = input.refAssets || []
+  const assetMode: MotionRefAssetMode = input.refAssetMode || "animate_artwork"
+  const force3dForLivingArtwork =
+    assets.length > 0 &&
+    assetMode === "animate_artwork" &&
+    input.preferredDimension === "auto"
+
+  const effectiveTargetMode = force3dForLivingArtwork ? "3d" : targetMode
 
   const engineSection =
-    targetMode === "2d"
+    effectiveTargetMode === "2d"
       ? `SELECTED ENGINE: 2D HTML5 Canvas (\`export const dimension = "2d";\`)\n${spec2d}`
-      : targetMode === "3d"
-      ? `SELECTED ENGINE: 3D WebGL2 Three.js (\`export const dimension = "3d";\`)\n${spec3d}`
-      : `ENGINE SELECTION (AUTO — pick the best engine for the brief and declare \`export const dimension = "2d";\` OR \`export const dimension = "3d";\` at the top of your code):\n${spec2d}\n\n${spec3d}`
+      : effectiveTargetMode === "3d"
+      ? `SELECTED ENGINE: 3D WebGL2 Three.js + GLSL Shaders (\`export const dimension = "3d";\`)\n${spec3d}`
+      : `ENGINE SELECTION (AUTO — for landscapes, skies, nature, pixel-art worlds, fluids, lighting, or 3D objects PREFER \`dimension = "3d"\` with GLSL shaders + 3D depth; use \`dimension = "2d"\` only for typography, charts, UI cards, or flat vector icons):\n${spec3d}\n\n${spec2d}`
 
   const autoDomainHint =
     input.style.id === "auto" ? resolveAutoMotlabCraftHint(input.userPrompt) : ""
@@ -101,27 +119,35 @@ export function buildMotionSkillPrompt(input: BuildMotionSkillPromptInput): stri
     : input.style.styleDirective
 
   const loopRule = input.config.seamlessLoop
-    ? `- SEAMLESS LOOP REQUIRED: Every motion, wave, rotation, and camera move MUST be strictly periodic over \`phase = api.progress * api.tau\` (integer multiples of \`phase\`, or smooth enter+exit returning to the exact frame-0 state at \`progress = 1.0\`) with ZERO seam jump.`
+    ? `- SEAMLESS LOOP REQUIRED: Every motion, wave, shader distortion, rotation, and camera move MUST be strictly periodic over \`phase = api.progress * api.tau\` (integer multiples of \`phase\`, e.g. \`vec2(cos(phase), sin(phase))\`) with ZERO seam jump.`
     : `- Timeline plays from \`t = 0\` to \`t = ${input.config.durationSec}s\` with expressive choreographed easing (no dead static holds or robotic linear speed).`
 
-  const assets = input.refAssets || []
+  const assetLines = assets
+    .map((a, idx) => {
+      const m = a.visualMeta
+      const metaDesc = m
+        ? `${m.width}×${m.height}px (${m.aspectLabel}), ${
+            m.hasAlphaTransparency
+              ? "Transparent PNG Cutout/Layer"
+              : "Opaque Full-Frame Artwork"
+          }, Dominant Hex Palette: [${m.dominantPalette.join(", ")}]`
+        : "Image asset loaded in sandbox"
+      return `  • [${idx}] "${a.name}" — ${metaDesc}`
+    })
+    .join("\n")
+
   const refSection =
     assets.length > 0
-      ? `\nUPLOADED REFERENCE ASSETS (${assets.length} file(s) — ALSO AVAILABLE IN RUNTIME AS \`api.refImages[i]\` / \`api.refTextures[i]\`):
-${assets
-  .map((a, idx) => {
-    const m = a.visualMeta
-    const metaDesc = m
-      ? `${m.width}×${m.height}px (${m.aspectLabel}), ${
-          m.hasAlphaTransparency
-            ? "Transparent PNG Cutout/Logo"
-            : "Opaque Full-Frame Image"
-        }, Dominant Brand Hex Palette: [${m.dominantPalette.join(", ")}]`
-      : "Image asset loaded in sandbox"
-    return `  • [${idx}] "${a.name}" — ${metaDesc}`
-  })
-  .join("\n")}
-- VISUAL ASSET INTEGRATION: Match the exact Dominant Brand Hex Palette above (and inspect the attached reference image if pasted in chat). Draw/animate the uploaded asset(s) via \`api.refImages[i]\` (2D \`ctx.drawImage\`, preserving its aspect ratio!) or \`api.refTextures[i]\` (3D textured plane/material with \`transparent: true\` when PNG cutout), always guarding against null so the scene never crashes.`
+      ? assetMode === "animate_artwork"
+        ? `\nUPLOADED ARTWORK / LAYERS (${assets.length} file(s) — MODE: **ANIMATE UPLOADED ARTWORK / LIVING 2.5D FOOTAGE**):
+${assetLines}
+- CRITICAL LIVING-FOOTAGE DIRECTIVE (DO NOT REDRAW CARTOON SHAPES!):
+  1. The user wants the ACTUAL high-detail pixels of the uploaded artwork brought to life as commercial footage — NEVER replace the uploaded image with primitive geometric circles/rectangles!
+  2. Render \`uRefTex0\` (via \`api.fx.createFullscreenShader\` using \`ssCoverUv(vUv, uRefAspect0, uAspect)\` or \`api.fx.createLivingArtworkPlane(0, ...)\` in 3D, or \`api.fx.drawImageCover(ctx, api.refImages[0], ...)\` in 2D) so 100% of the fine illustration/photo detail is preserved! (Always guard \`uHasRef0 > 0.5\` / \`if (api.refImage)\` with a rich procedural fallback).
+  3. Add organic living motion layered seamlessly over the artwork: subtle periodic UV wind/foliage/cloud/water domain-warping tailored to image regions, warm volumetric sun-rays / atmospheric light breathing, 3D floating particles/sparkles/pollen/bokeh drifting across the foreground, and smooth 2.5D cinematic camera drift (\`zoom 1.03..1.07\` + gentle parallax pan). If multiple PNG layers are uploaded (\`uRefTex0..3\` / \`api.refTextures[i]\`), stage them at distinct 3D Z-depths for true multi-plane parallax!`
+        : `\nUPLOADED STYLE & PALETTE REFERENCE (${assets.length} file(s) — MODE: **INSPIRE ORIGINAL PROCEDURAL SCENE ONLY**):
+${assetLines}
+- STYLE REFERENCE DIRECTIVE: Do NOT render \`api.refImages\` / \`uRefTex0\` directly onto the canvas. Create a 100% ORIGINAL high-detail procedural scene matching the exact Dominant Hex Palette, lighting mood, composition depth, and aesthetic craft of the reference.`
       : ""
 
   const notesBlock = hasNotes
@@ -169,10 +195,13 @@ SHARED \`api\` CONTRACT IN \`renderAt(t, api)\`:
 - Procedural Math & Easing: \`api.math\` provides \`clamp, lerp, smoothstep, remap, easeOutCubic, easeInOutCubic, easeOutQuint, easeInOutQuint, easeOutBack, spring, noise2D, noise3D, fbm3D\`.
 ${refSection}
 
-MOTLAB MOTION QUALITY RULES (verified automatically by \`motlab check\`):
-1. Pure deterministic function of \`t\` / \`api.progress\`: NEVER use \`requestAnimationFrame\`, \`setInterval\`, \`Date.now()\`, or unseeded \`Math.random()\` inside \`renderAt\`!
-2. Expressive Motion & Secondary Overlap: Layer anticipation, follow-through, and secondary ambient motion so no interval freezes dead or moves linearly like a robot.
-3. Resolution-Independent Scaling: Scale all geometry, strokes, and typography proportionally to \`Math.min(api.width, api.height)\` for crisp 1080p & 4K export; keep any text legible and well-contrasted.
+MOTLAB COMMERCIAL ART DIRECTION & QUALITY RULES (verified by \`motlab check\`):
+1. ZERO "PROGRAMMER ART" (STRICT): NEVER draw childish flat geometric caricatures (e.g. NEVER draw trees as plain green circles on brown rectangles, clouds as 3 flat white circles, or mountains as flat grey blocks).
+   - For skies, clouds, water, nature, pixel-art worlds, cosmic/fluid backdrops, or realistic atmospheres, use \`api.fx.createFullscreenShader\` with multi-octave \`ssFbm\` / \`ssDomainWarp\` volumetric shading (and \`ssBayer4\` pixel quantization for 16-bit pixel art!) combined with detailed 3D meshes/particles.
+   - Every visual form MUST feature at least 4 tonal shading values (ambient shadow, core body, lit midtone, specular rim highlight) and micro-texture detail across 4 depth layers (far sky + light rays, hazy horizon, detailed hero midground, foreground particles/vignette/grain).
+2. Pure deterministic function of \`t\` / \`api.progress\`: NEVER use \`requestAnimationFrame\`, \`setInterval\`, \`Date.now()\`, or unseeded \`Math.random()\` inside \`renderAt\`!
+3. Expressive Motion & Secondary Overlap: Layer anticipation, follow-through, gentle camera drift, and ambient particle/light motion so no interval freezes dead or moves linearly.
+4. Resolution-Independent Scaling: Scale all geometry, strokes, and typography proportionally to \`Math.min(api.width, api.height)\` for crisp 1080p & 4K export.
 ${loopRule}
 ${errorBlock}${checkBlock}${notesBlock}${existingCodeBlock}
 

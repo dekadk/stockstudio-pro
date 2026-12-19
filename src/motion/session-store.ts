@@ -16,6 +16,7 @@ import type {
   MotionParamValues,
   MotionProjectConfig,
   MotionRefAsset,
+  MotionRefAssetMode,
 } from "./types"
 
 export interface PersistedMotionSession {
@@ -30,6 +31,7 @@ export interface PersistedMotionSession {
   activeCode: string
   paramValues: MotionParamValues
   refAssets: MotionRefAsset[]
+  refAssetMode: MotionRefAssetMode
   outputDir: string
   exportFormat: MotionExportFormat
   supersample: boolean
@@ -62,6 +64,7 @@ let sessionSnapshot: PersistedMotionSession = {
   activeCode: "",
   paramValues: {},
   refAssets: [],
+  refAssetMode: "animate_artwork",
   outputDir: "",
   exportFormat: "mp4",
   supersample: true,

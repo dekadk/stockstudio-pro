@@ -94,6 +94,8 @@ export interface MotionRefVisualMeta {
   dominantPalette: string[]
 }
 
+export type MotionRefAssetMode = "animate_artwork" | "style_reference"
+
 export interface MotionRefAsset {
   id: string
   name: string

@@ -595,3 +595,7 @@
 .ms2-code-editor:focus {
   border-color: var(--md-accent);
 }
+
+.md-shell .md-preset-group.ms2-preset-2col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}

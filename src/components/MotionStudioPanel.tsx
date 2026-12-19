@@ -49,6 +49,7 @@ import {
   MotionPreviewableSpec,
   MotionProjectConfig,
   MotionRefAsset,
+  MotionRefAssetMode,
   MotionResolutionId,
   ParentToSandboxMessage,
   resolveCanvasDimensions,
@@ -242,6 +243,9 @@ export default function MotionStudioPanel({
   const [paramSchema, setParamSchema] = useState<MotionParamControl[]>([])
   const [paramValues, setParamValues] = useState<MotionParamValues>(initial.paramValues)
   const [refAssets, setRefAssets] = useState<MotionRefAsset[]>(initial.refAssets)
+  const [refAssetMode, setRefAssetMode] = useState<MotionRefAssetMode>(
+    initial.refAssetMode || "animate_artwork"
+  )
   const [backdropMode, setBackdropMode] = useState<MotionBackdropMode>(
     initial.backdropMode
   )
@@ -364,6 +368,7 @@ export default function MotionStudioPanel({
       activeCode,
       paramValues,
       refAssets,
+      refAssetMode,
       outputDir,
       exportFormat,
       supersample,
@@ -384,6 +389,7 @@ export default function MotionStudioPanel({
     activeCode,
     paramValues,
     refAssets,
+    refAssetMode,
     outputDir,
     exportFormat,
     supersample,
@@ -963,6 +969,7 @@ export default function MotionStudioPanel({
       preferredDimension: preferredDim,
       config,
       refAssets,
+      refAssetMode,
       existingCode: activeCode.trim() ? activeCode : null,
       revisionNotes,
       runtimeError: sceneError,
@@ -2184,6 +2191,34 @@ export default function MotionStudioPanel({
                             </span>
                           ))}
                         </div>
+
+                        <div className="md-preset-group ms2-preset-2col" style={{ marginTop: 6 }}>
+                          <button
+                            type="button"
+                            className={`md-preset-btn ${
+                              refAssetMode === "animate_artwork" ? "is-active" : ""
+                            }`}
+                            onClick={() => setRefAssetMode("animate_artwork")}
+                            title="Render the actual high-detail uploaded artwork/layers as living 2.5D footage"
+                          >
+                            Animate Artwork (2.5D)
+                          </button>
+                          <button
+                            type="button"
+                            className={`md-preset-btn ${
+                              refAssetMode === "style_reference" ? "is-active" : ""
+                            }`}
+                            onClick={() => setRefAssetMode("style_reference")}
+                            title="Use uploaded image only as palette & style inspiration for a new procedural scene"
+                          >
+                            Style Reference
+                          </button>
+                        </div>
+                        <span className="md-field-hint">
+                          {refAssetMode === "animate_artwork"
+                            ? "Preserves 100% original image pixels with 2.5D parallax, shader motion & atmosphere."
+                            : "Builds a new procedural shader/3D scene inspired by this image's palette & mood."}
+                        </span>
                       </div>
                     )}
 
