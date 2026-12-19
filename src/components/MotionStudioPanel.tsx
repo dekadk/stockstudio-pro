@@ -333,7 +333,8 @@ export default function MotionStudioPanel({
   const pendingWebCodecsRef = useRef<{
     requestId: string
     resolve: (res: {
-      annexBBuffer: ArrayBuffer
+      containerBuffer: ArrayBuffer
+      containerFormat: "mp4" | "annexb"
       fullRange: boolean
       encoderMode: "hardware" | "software"
     }) => void
@@ -757,9 +758,10 @@ export default function MotionStudioPanel({
           const pendingWc = pendingWebCodecsRef.current
           if (pendingWc && pendingWc.requestId === msg.requestId) {
             pendingWebCodecsRef.current = null
-            if (msg.ok && msg.annexBBuffer) {
+            if (msg.ok && msg.containerBuffer) {
               pendingWc.resolve({
-                annexBBuffer: msg.annexBBuffer,
+                containerBuffer: msg.containerBuffer,
+                containerFormat: msg.containerFormat || "mp4",
                 fullRange: Boolean(msg.fullRange),
                 encoderMode: msg.encoderMode || "hardware",
               })
@@ -1110,7 +1112,12 @@ export default function MotionStudioPanel({
     await handleRevealPath(folder)
   }
 
-  const requestSandboxFrame = (frameIdx: number, timeSec: number, useSsaa: boolean) =>
+  const requestSandboxFrame = (
+    frameIdx: number,
+    timeSec: number,
+    useSsaa: boolean,
+    opaqueBg = false
+  ) =>
     new Promise<string>((resolve, reject) => {
       const reqId = `vframe_${++reqSeqRef.current}_${frameIdx}`
       const timer = window.setTimeout(() => {
@@ -1134,13 +1141,15 @@ export default function MotionStudioPanel({
         requestId: reqId,
         frameIndex: frameIdx,
         timeSec,
+        durationSec: config.durationSec,
+        fps: config.fps,
         supersample: useSsaa,
+        opaqueBg,
         mimeType: "image/png",
       })
     })
 
-  const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
-    const bytes = new Uint8Array(buffer)
+  const uint8SliceToBase64 = (bytes: Uint8Array): string => {
     const chunkSize = 0x8000
     const parts: string[] = []
     for (let i = 0; i < bytes.length; i += chunkSize) {
@@ -1158,10 +1167,13 @@ export default function MotionStudioPanel({
     width: number,
     height: number,
     fpsVal: number,
+    durationVal: number,
     framesTotal: number,
-    useSsaa: boolean
+    useSsaa: boolean,
+    opaqueBg: boolean
   ): Promise<{
-    annexBBuffer: ArrayBuffer
+    containerBuffer: ArrayBuffer
+    containerFormat: "mp4" | "annexb"
     fullRange: boolean
     encoderMode: "hardware" | "software"
   }> =>
@@ -1194,8 +1206,10 @@ export default function MotionStudioPanel({
         width,
         height,
         fps: fpsVal,
+        durationSec: durationVal,
         totalFrames: framesTotal,
         supersample: useSsaa,
+        opaqueBg,
       })
     })
 
@@ -1237,24 +1251,29 @@ export default function MotionStudioPanel({
 
     cancelExportRef.current = false
     setExportBusy(true)
-    const useSsaa = supersample && Math.max(dims.width, dims.height) <= 2160
+    const exportStartedAt = performance.now()
+    const useSsaa = supersample && config.resolution !== "4k"
+    const needsOpaqueBg = exportFormat === "mp4" || exportFormat === "mov"
 
     let sessionId: string | null = null
     try {
-      // Fast Path (`motlab` WebCodecs GPU H.264 -> FFmpeg `-c:v copy` mux) for `.MP4`
+      // Fast Path (`motlab` WebCodecs GPU H.264 -> ISO-BMFF CFR MP4 -> FFmpeg `-c:v copy` mux)
       if (exportFormat === "mp4") {
         setExportProgress({
           frame: 0,
           total: totalFrames,
           stage: "Starting GPU WebCodecs H.264 encoder…",
         })
+        let wcUploadId: string | null = null
         try {
           const wcOut = await requestWebCodecsH264(
             dims.width,
             dims.height,
             config.fps,
+            config.durationSec,
             totalFrames,
-            useSsaa
+            useSsaa,
+            needsOpaqueBg
           )
           if (cancelExportRef.current) {
             showToast("Video export cancelled.")
@@ -1265,19 +1284,48 @@ export default function MotionStudioPanel({
             total: totalFrames,
             stage: "Muxing fast-start MP4 container…",
           })
-          const annexbBase64 = arrayBufferToBase64(wcOut.annexBBuffer)
-          const res = await invoke<MotionExportResult>(
-            "motion_export_mux_h264_annexb",
-            {
-              req: {
-                output_path: targetPath,
-                fps: config.fps,
-                total_frames: totalFrames,
-                full_range: wcOut.fullRange,
-                annexb_base64: annexbBase64,
-              },
+
+          wcUploadId = await invoke<string>("motion_export_wc_begin", {
+            container: wcOut.containerFormat,
+          })
+
+          // Stream encoded container in bounded 4 MB chunks to avoid huge IPC JSON spikes
+          const fullBytes = new Uint8Array(wcOut.containerBuffer)
+          const ipcChunkBytes = 4 * 1024 * 1024
+          for (let offset = 0; offset < fullBytes.byteLength; offset += ipcChunkBytes) {
+            if (cancelExportRef.current) {
+              await invoke("motion_export_wc_abort", { uploadId: wcUploadId })
+              wcUploadId = null
+              showToast("Video export cancelled.")
+              return
             }
+            const slice = fullBytes.subarray(
+              offset,
+              Math.min(offset + ipcChunkBytes, fullBytes.byteLength)
+            )
+            await invoke("motion_export_wc_append", {
+              uploadId: wcUploadId,
+              chunkBase64: uint8SliceToBase64(slice),
+            })
+          }
+
+          const totalClientElapsedMs = Math.max(
+            1,
+            Math.round(performance.now() - exportStartedAt)
           )
+          const finishUploadId = wcUploadId
+          wcUploadId = null
+          const res = await invoke<MotionExportResult>("motion_export_wc_finish", {
+            req: {
+              upload_id: finishUploadId,
+              container: wcOut.containerFormat,
+              output_path: targetPath,
+              fps: config.fps,
+              total_frames: totalFrames,
+              full_range: wcOut.fullRange,
+              client_elapsed_ms: totalClientElapsedMs,
+            },
+          })
           setLastExportResult(res)
           showToast(
             `✓ MP4 exported (${(res.bytes / (1024 * 1024)).toFixed(2)} MB · ${
@@ -1286,6 +1334,11 @@ export default function MotionStudioPanel({
           )
           return
         } catch (wcErr) {
+          if (wcUploadId) {
+            try {
+              await invoke("motion_export_wc_abort", { uploadId: wcUploadId })
+            } catch {}
+          }
           const wcMsg = wcErr instanceof Error ? wcErr.message : String(wcErr)
           if (cancelExportRef.current || wcMsg.includes("EXPORT_ABORTED")) {
             showToast("Video export cancelled.")
@@ -1296,7 +1349,8 @@ export default function MotionStudioPanel({
       }
 
       setExportProgress({ frame: 0, total: totalFrames, stage: "Starting FFmpeg…" })
-      const effectiveAlpha = config.transparentBg || exportFormat === "mov_alpha"
+      const effectiveAlpha =
+        !needsOpaqueBg && (config.transparentBg || exportFormat === "mov_alpha")
       const session = await invoke<MotionExportSessionInfo>("motion_export_start", {
         req: {
           format: exportFormat,
@@ -1325,7 +1379,7 @@ export default function MotionStudioPanel({
           total: totalFrames,
           stage: `Rendering frame ${f + 1}/${totalFrames}`,
         })
-        const pngDataUrl = await requestSandboxFrame(f, tSec, useSsaa)
+        const pngDataUrl = await requestSandboxFrame(f, tSec, useSsaa, needsOpaqueBg)
         await invoke("motion_export_push_frame", {
           sessionId,
           frameIndex: f,
@@ -2542,6 +2596,12 @@ export default function MotionStudioPanel({
                         }
                       />
                     </div>
+                    {config.transparentBg &&
+                      (exportFormat === "mp4" || exportFormat === "mov") && (
+                        <span className="md-field-hint" style={{ color: "var(--md-amber)" }}>
+                          Alpha channel requires .MOV Alpha (ProRes 4444) or .GIF format.
+                        </span>
+                      )}
 
                     {/* Auto-Generated Interactive Scene Controls */}
                     {paramSchema.length > 0 && (
@@ -2735,7 +2795,7 @@ export default function MotionStudioPanel({
                       </select>
                     </div>
 
-                    {Math.max(dims.width, dims.height) <= 2160 && (
+                    {config.resolution !== "4k" && (
                       <div className="md-switch-row">
                         <span>2× Supersampling Anti-Aliasing</span>
                         <button

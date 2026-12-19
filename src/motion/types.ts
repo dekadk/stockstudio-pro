@@ -216,7 +216,10 @@ export type ParentToSandboxMessage =
       requestId: string
       frameIndex: number
       timeSec: number
+      durationSec?: number
+      fps?: number
       supersample?: boolean
+      opaqueBg?: boolean
       mimeType?: "image/png" | "image/webp"
     }
   | {
@@ -225,8 +228,10 @@ export type ParentToSandboxMessage =
       width: number
       height: number
       fps: number
+      durationSec: number
       totalFrames: number
       supersample: boolean
+      opaqueBg: boolean
     }
   | {
       type: "MOTION_WEBCODECS_ABORT"
@@ -277,7 +282,8 @@ export type SandboxToParentMessage =
       type: "MOTION_WEBCODECS_DONE"
       requestId: string
       ok: boolean
-      annexBBuffer?: ArrayBuffer
+      containerBuffer?: ArrayBuffer
+      containerFormat?: "mp4" | "annexb"
       fullRange?: boolean
       encoderMode?: "hardware" | "software"
       error?: string

@@ -8,7 +8,7 @@
 //! - `.gif`       -> 256-color palette-generated dithered loop (`palettegen` + `paletteuse`, alpha-aware)
 
 use std::collections::HashMap;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -105,6 +105,17 @@ pub struct MotionAnnexBMuxReq {
     pub annexb_base64: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MotionWebCodecsFinishReq {
+    pub upload_id: String,
+    pub container: String,
+    pub output_path: String,
+    pub fps: u32,
+    pub total_frames: u32,
+    pub full_range: bool,
+    pub client_elapsed_ms: Option<u64>,
+}
+
 enum ExportBackend {
     StreamingPipe {
         child: Child,
@@ -130,6 +141,7 @@ struct ActiveExportSession {
 #[derive(Default, Clone)]
 pub struct MotionExporterState {
     sessions: Arc<Mutex<HashMap<String, ActiveExportSession>>>,
+    wc_uploads: Arc<Mutex<HashMap<String, PathBuf>>>,
 }
 
 fn new_silent_command(program: &Path) -> Command {
@@ -148,7 +160,9 @@ pub fn build_streaming_ffmpeg_args(
     fps: u32,
     output_path: &Path,
 ) -> Vec<String> {
-    let fps_str = fps.max(1).to_string();
+    let safe_fps = fps.max(1);
+    let fps_str = safe_fps.to_string();
+    let track_timescale = (safe_fps * 1000).to_string();
     let out_str = output_path.to_string_lossy().to_string();
 
     let mut args = vec![
@@ -189,6 +203,8 @@ pub fn build_streaming_ffmpeg_args(
                 "bt709".to_string(),
                 "-r".to_string(),
                 fps_str,
+                "-video_track_timescale".to_string(),
+                track_timescale,
                 "-movflags".to_string(),
                 "+faststart".to_string(),
             ]);
@@ -203,8 +219,16 @@ pub fn build_streaming_ffmpeg_args(
                 "apl0".to_string(),
                 "-pix_fmt".to_string(),
                 "yuv422p10le".to_string(),
+                "-colorspace".to_string(),
+                "bt709".to_string(),
+                "-color_primaries".to_string(),
+                "bt709".to_string(),
+                "-color_trc".to_string(),
+                "bt709".to_string(),
                 "-r".to_string(),
                 fps_str,
+                "-video_track_timescale".to_string(),
+                track_timescale,
             ]);
         }
         MotionVideoFormat::MovAlpha => {
@@ -219,8 +243,16 @@ pub fn build_streaming_ffmpeg_args(
                 "8000".to_string(),
                 "-pix_fmt".to_string(),
                 "yuva444p10le".to_string(),
+                "-colorspace".to_string(),
+                "bt709".to_string(),
+                "-color_primaries".to_string(),
+                "bt709".to_string(),
+                "-color_trc".to_string(),
+                "bt709".to_string(),
                 "-r".to_string(),
                 fps_str,
+                "-video_track_timescale".to_string(),
+                track_timescale,
             ]);
         }
         MotionVideoFormat::Gif => {}
@@ -237,14 +269,18 @@ pub fn build_gif_ffmpeg_args(
     transparent_bg: bool,
     output_path: &Path,
 ) -> Vec<String> {
-    let fps_str = fps.max(1).to_string();
+    let safe_fps = fps.max(1);
+    let fps_str = safe_fps.to_string();
     let input_pattern = temp_dir
         .join("frame_%06d.png")
         .to_string_lossy()
         .to_string();
     let reserve = if transparent_bg { "1" } else { "0" };
+    // GIF89a stores frame delays in 10ms centiseconds; >50fps produces 1cs (10ms) frames
+    // which browsers clamp up to 100ms (10fps slow-motion). Cap GIF filter output at 50fps.
+    let fps_cap_prefix = if safe_fps > 50 { "fps=50," } else { "" };
     let filter = format!(
-        "split[s0][s1];[s0]palettegen=max_colors=256:reserve_transparent={reserve}:stats_mode=full[p];[s1][p]paletteuse=dither=sierra2_4a:alpha_threshold=128"
+        "{fps_cap_prefix}split[s0][s1];[s0]palettegen=max_colors=256:reserve_transparent={reserve}:stats_mode=full[p];[s1][p]paletteuse=dither=sierra2_4a:alpha_threshold=128"
     );
 
     vec![
@@ -264,16 +300,18 @@ pub fn build_gif_ffmpeg_args(
     ]
 }
 
-/// Builds zero-reencode (`-c:v copy`) FFmpeg muxer arguments wrapping a WebCodecs H.264
-/// Annex-B bitstream into a broadcast-compliant BT.709 `+faststart` `.mp4` container.
-pub fn build_annexb_mp4_mux_args(
+/// Builds zero-reencode (`-c:v copy`) FFmpeg remux arguments for an ISO-BMFF `avc1` `.mp4`
+/// produced by WebCodecs, stamping exact H.264 VUI `tick_rate`, BT.709 color tags, and `+faststart`.
+pub fn build_webcodecs_mp4_remux_args(
     fps: u32,
-    raw_h264_path: &Path,
+    raw_mp4_path: &Path,
     full_range: bool,
     include_vui_bsf: bool,
     output_path: &Path,
 ) -> Vec<String> {
-    let fps_str = fps.max(1).to_string();
+    let safe_fps = fps.max(1);
+    let vui_tick_rate = format!("{}/1", safe_fps * 2);
+    let track_timescale = (safe_fps * 1000).to_string();
     let range_flag = if full_range { "1" } else { "0" };
     let color_range = if full_range { "pc" } else { "tv" };
 
@@ -282,12 +320,8 @@ pub fn build_annexb_mp4_mux_args(
         "-hide_banner".to_string(),
         "-loglevel".to_string(),
         "error".to_string(),
-        "-f".to_string(),
-        "h264".to_string(),
-        "-framerate".to_string(),
-        fps_str,
         "-i".to_string(),
-        raw_h264_path.to_string_lossy().to_string(),
+        raw_mp4_path.to_string_lossy().to_string(),
         "-map".to_string(),
         "0:v:0".to_string(),
         "-c:v".to_string(),
@@ -298,12 +332,14 @@ pub fn build_annexb_mp4_mux_args(
         args.extend([
             "-bsf:v".to_string(),
             format!(
-                "h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag={range_flag}"
+                "h264_metadata=tick_rate={vui_tick_rate}:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag={range_flag}"
             ),
         ]);
     }
 
     args.extend([
+        "-video_track_timescale".to_string(),
+        track_timescale,
         "-color_primaries".to_string(),
         "bt709".to_string(),
         "-color_trc".to_string(),
@@ -320,6 +356,96 @@ pub fn build_annexb_mp4_mux_args(
     ]);
 
     args
+}
+
+/// Builds zero-reencode (`-c:v copy`) FFmpeg muxer arguments wrapping a WebCodecs H.264
+/// Annex-B bitstream into a broadcast-compliant BT.709 `+faststart` `.mp4` container.
+/// Uses input `-fflags +genpts -r <fps>` so GPU hardware VUI clocks (90kHz / 1MHz) never override FPS.
+pub fn build_annexb_mp4_mux_args(
+    fps: u32,
+    raw_h264_path: &Path,
+    full_range: bool,
+    include_vui_bsf: bool,
+    output_path: &Path,
+) -> Vec<String> {
+    let safe_fps = fps.max(1);
+    let fps_str = safe_fps.to_string();
+    let vui_tick_rate = format!("{}/1", safe_fps * 2);
+    let track_timescale = (safe_fps * 1000).to_string();
+    let range_flag = if full_range { "1" } else { "0" };
+    let color_range = if full_range { "pc" } else { "tv" };
+
+    let mut args = vec![
+        "-y".to_string(),
+        "-hide_banner".to_string(),
+        "-loglevel".to_string(),
+        "error".to_string(),
+        "-fflags".to_string(),
+        "+genpts".to_string(),
+        "-r".to_string(),
+        fps_str,
+        "-f".to_string(),
+        "h264".to_string(),
+        "-i".to_string(),
+        raw_h264_path.to_string_lossy().to_string(),
+        "-map".to_string(),
+        "0:v:0".to_string(),
+        "-c:v".to_string(),
+        "copy".to_string(),
+    ];
+
+    if include_vui_bsf {
+        args.extend([
+            "-bsf:v".to_string(),
+            format!(
+                "h264_metadata=tick_rate={vui_tick_rate}:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag={range_flag}"
+            ),
+        ]);
+    }
+
+    args.extend([
+        "-video_track_timescale".to_string(),
+        track_timescale,
+        "-color_primaries".to_string(),
+        "bt709".to_string(),
+        "-color_trc".to_string(),
+        "bt709".to_string(),
+        "-colorspace".to_string(),
+        "bt709".to_string(),
+        "-color_range".to_string(),
+        color_range.to_string(),
+        "-movflags".to_string(),
+        "+faststart".to_string(),
+        "-f".to_string(),
+        "mp4".to_string(),
+        output_path.to_string_lossy().to_string(),
+    ]);
+
+    args
+}
+
+/// Parses `Duration: HH:MM:SS.xx` from `ffmpeg -hide_banner -i <file>` stderr output.
+pub fn parse_ffmpeg_duration_line(stderr_text: &str) -> Option<f64> {
+    let idx = stderr_text.find("Duration:")?;
+    let after = stderr_text[idx + "Duration:".len()..].trim_start();
+    let token = after.split([',', ' ', '\r', '\n']).next()?;
+    let parts: Vec<&str> = token.split(':').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let hours: f64 = parts[0].parse().ok()?;
+    let mins: f64 = parts[1].parse().ok()?;
+    let secs: f64 = parts[2].parse().ok()?;
+    Some(hours * 3600.0 + mins * 60.0 + secs)
+}
+
+fn probe_media_duration_secs(ffmpeg_bin: &Path, media_path: &Path) -> Option<f64> {
+    let out = new_silent_command(ffmpeg_bin)
+        .args(["-hide_banner", "-i", &media_path.to_string_lossy()])
+        .output()
+        .ok()?;
+    let stderr_text = String::from_utf8_lossy(&out.stderr);
+    parse_ffmpeg_duration_line(&stderr_text)
 }
 
 pub fn decode_annexb_payload(raw: &str) -> Result<Vec<u8>, String> {
@@ -866,6 +992,205 @@ pub async fn motion_export_mux_h264_annexb(
     .map_err(|e| format!("MP4 mux task join error: {e}"))?
 }
 
+#[tauri::command]
+pub fn motion_export_wc_begin(
+    state: State<'_, MotionExporterState>,
+    container: String,
+) -> Result<String, String> {
+    let ext = if container.trim().eq_ignore_ascii_case("mp4") {
+        "mp4"
+    } else {
+        "h264"
+    };
+    let upload_id = format!("wc_{}", Uuid::new_v4().simple());
+    let temp_path = std::env::temp_dir().join(format!("sspro-{upload_id}.{ext}"));
+    File::create(&temp_path)
+        .map_err(|e| format!("Failed creating temporary WebCodecs staging file: {e}"))?;
+
+    let mut guard = state
+        .wc_uploads
+        .lock()
+        .map_err(|_| "Motion exporter upload lock poisoned.".to_string())?;
+    guard.insert(upload_id.clone(), temp_path);
+    Ok(upload_id)
+}
+
+#[tauri::command]
+pub async fn motion_export_wc_append(
+    state: State<'_, MotionExporterState>,
+    upload_id: String,
+    chunk_base64: String,
+) -> Result<(), String> {
+    let bytes = BASE64_STANDARD
+        .decode(chunk_base64.trim())
+        .map_err(|e| format!("Invalid WebCodecs chunk base64 data: {e}"))?;
+    let temp_path = {
+        let guard = state
+            .wc_uploads
+            .lock()
+            .map_err(|_| "Motion exporter upload lock poisoned.".to_string())?;
+        guard
+            .get(&upload_id)
+            .cloned()
+            .ok_or_else(|| "WebCodecs upload session not found.".to_string())?
+    };
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut f = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&temp_path)
+            .map_err(|e| format!("Failed opening WebCodecs staging file: {e}"))?;
+        f.write_all(&bytes)
+            .map_err(|e| format!("Failed appending WebCodecs chunk: {e}"))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("WebCodecs chunk write task error: {e}"))?
+}
+
+#[tauri::command]
+pub fn motion_export_wc_abort(
+    state: State<'_, MotionExporterState>,
+    upload_id: String,
+) -> Result<(), String> {
+    let maybe_path = {
+        let mut guard = state
+            .wc_uploads
+            .lock()
+            .map_err(|_| "Motion exporter upload lock poisoned.".to_string())?;
+        guard.remove(&upload_id)
+    };
+    if let Some(p) = maybe_path {
+        let _ = fs::remove_file(p);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn motion_export_wc_finish(
+    state: State<'_, MotionExporterState>,
+    req: MotionWebCodecsFinishReq,
+) -> Result<MotionExportResult, String> {
+    let temp_path = {
+        let mut guard = state
+            .wc_uploads
+            .lock()
+            .map_err(|_| "Motion exporter upload lock poisoned.".to_string())?;
+        guard
+            .remove(&req.upload_id)
+            .ok_or_else(|| "WebCodecs upload session not found.".to_string())?
+    };
+
+    if req.fps == 0 || req.fps > 120 {
+        let _ = fs::remove_file(&temp_path);
+        return Err(format!("Invalid FPS '{}' (supported: 1..120).", req.fps));
+    }
+    if req.total_frames == 0 || req.total_frames > 18_000 {
+        let _ = fs::remove_file(&temp_path);
+        return Err(format!(
+            "Invalid frame count '{}' (supported: 1..18000).",
+            req.total_frames
+        ));
+    }
+
+    let ffmpeg_bin = match resolve_tool_path("ffmpeg") {
+        Some(b) => b,
+        None => {
+            let _ = fs::remove_file(&temp_path);
+            return Err("FFMPEG_NOT_INSTALLED: FFmpeg engine is required to mux .MP4 videos. Click 'Install FFmpeg Engine' to set it up automatically.".to_string());
+        }
+    };
+
+    let output_path = match ensure_output_extension(&req.output_path, MotionVideoFormat::Mp4) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = fs::remove_file(&temp_path);
+            return Err(e);
+        }
+    };
+
+    let is_iso_mp4 = req.container.trim().eq_ignore_ascii_case("mp4");
+    let fps = req.fps;
+    let total_frames = req.total_frames;
+    let full_range = req.full_range;
+    let client_elapsed_ms = req.client_elapsed_ms;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let started_at = Instant::now();
+        let staged_len = fs::metadata(&temp_path).map(|m| m.len()).unwrap_or(0);
+        if staged_len < 16 {
+            let _ = fs::remove_file(&temp_path);
+            return Err("WEBCODECS_EMPTY_STAGE: Staged WebCodecs stream is empty.".to_string());
+        }
+
+        let primary_args = if is_iso_mp4 {
+            build_webcodecs_mp4_remux_args(fps, &temp_path, full_range, true, &output_path)
+        } else {
+            build_annexb_mp4_mux_args(fps, &temp_path, full_range, true, &output_path)
+        };
+        let mut out = new_silent_command(&ffmpeg_bin).args(&primary_args).output();
+
+        if let Ok(ref res) = out {
+            if !res.status.success() {
+                let fallback_args = if is_iso_mp4 {
+                    build_webcodecs_mp4_remux_args(fps, &temp_path, full_range, false, &output_path)
+                } else {
+                    build_annexb_mp4_mux_args(fps, &temp_path, full_range, false, &output_path)
+                };
+                out = new_silent_command(&ffmpeg_bin)
+                    .args(&fallback_args)
+                    .output();
+            }
+        }
+
+        let _ = fs::remove_file(&temp_path);
+
+        let out = out.map_err(|e| format!("Failed running FFmpeg MP4 muxer: {e}"))?;
+        if !out.status.success() {
+            let _ = fs::remove_file(&output_path);
+            let stderr_text = String::from_utf8_lossy(&out.stderr);
+            return Err(format!(
+                "FFmpeg H.264 MP4 mux failed ({}): {}",
+                out.status,
+                stderr_text.trim()
+            ));
+        }
+
+        let meta = fs::metadata(&output_path)
+            .map_err(|e| format!("Muxed MP4 file missing after FFmpeg exit: {e}"))?;
+        if meta.len() == 0 {
+            let _ = fs::remove_file(&output_path);
+            return Err("FFmpeg muxer produced a 0-byte MP4 file.".to_string());
+        }
+
+        // Post-mux duration guard: guarantee 00:00 or truncated duration can never pass undetected
+        let expected_secs = (total_frames as f64) / (fps.max(1) as f64);
+        if expected_secs >= 1.0 {
+            if let Some(actual_secs) = probe_media_duration_secs(&ffmpeg_bin, &output_path) {
+                if actual_secs < expected_secs * 0.85 {
+                    let _ = fs::remove_file(&output_path);
+                    return Err(format!(
+                        "WEBCODECS_INVALID_DURATION: muxed duration {:.3}s < expected {:.3}s",
+                        actual_secs, expected_secs
+                    ));
+                }
+            }
+        }
+
+        let mux_ms = (started_at.elapsed().as_millis() as u64).max(1);
+        let elapsed_ms = client_elapsed_ms.unwrap_or(mux_ms).max(mux_ms);
+        Ok(MotionExportResult {
+            output_path: output_path.to_string_lossy().to_string(),
+            bytes: meta.len(),
+            frames_encoded: total_frames,
+            elapsed_ms,
+        })
+    })
+    .await
+    .map_err(|e| format!("WebCodecs MP4 finalize task error: {e}"))?
+}
+
 // -----------------------------------------------------------------------------
 // Unit Tests (Tahap 2 Verification)
 // -----------------------------------------------------------------------------
@@ -909,8 +1234,19 @@ mod tests {
         );
         let filter_idx = gif_args.iter().position(|a| a == "-lavfi").unwrap();
         let filter = &gif_args[filter_idx + 1];
+        assert!(!filter.starts_with("fps=50,"));
         assert!(filter.contains("palettegen=max_colors=256:reserve_transparent=1"));
         assert!(filter.contains("paletteuse=dither=sierra2_4a"));
+
+        // 60 FPS GIF must clamp output frame delay to 50 FPS (2cs = 20ms) to avoid browser 100ms clamp
+        let gif_60_args = build_gif_ffmpeg_args(
+            60,
+            Path::new("C:/temp/frames"),
+            false,
+            Path::new("C:/out/loop60.gif"),
+        );
+        let filter_60 = &gif_60_args[gif_60_args.iter().position(|a| a == "-lavfi").unwrap() + 1];
+        assert!(filter_60.starts_with("fps=50,split"));
     }
 
     #[test]
@@ -941,11 +1277,34 @@ mod tests {
             true,
             Path::new("C:/out/fast.mp4"),
         );
+        assert!(mux_args.contains(&"+genpts".to_string()));
         assert!(mux_args.contains(&"copy".to_string()));
+        assert!(mux_args.contains(&"30000".to_string()));
         assert!(mux_args.contains(&"bt709".to_string()));
         assert!(mux_args.contains(&"tv".to_string()));
         assert!(mux_args.contains(&"+faststart".to_string()));
-        assert!(mux_args.iter().any(|a| a.starts_with("h264_metadata=")));
+        assert!(mux_args.iter().any(|a| a.contains("tick_rate=60/1")));
+
+        let remux_args = build_webcodecs_mp4_remux_args(
+            24,
+            Path::new("C:/temp/staged.mp4"),
+            false,
+            true,
+            Path::new("C:/out/final24.mp4"),
+        );
+        assert!(remux_args.contains(&"24000".to_string()));
+        assert!(remux_args.iter().any(|a| a.contains("tick_rate=48/1")));
+
+        assert_eq!(
+            parse_ffmpeg_duration_line(
+                "  Duration: 00:00:12.00, start: 0.000000, bitrate: 24112 kb/s"
+            ),
+            Some(12.0)
+        );
+        assert_eq!(
+            parse_ffmpeg_duration_line("  Duration: 00:00:00.03, start: 0.000000"),
+            Some(0.03)
+        );
 
         let valid_annexb = BASE64_STANDARD.encode([0u8, 0, 0, 1, 0x67, 0x64, 0x00, 0x28]);
         assert!(decode_annexb_payload(&valid_annexb).is_ok());

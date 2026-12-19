@@ -682,10 +682,14 @@ varying vec2 vUv;
           const liveProg = typeof liveApi.progress === "number" ? liveApi.progress : 0
           const liveW = typeof liveApi.width === "number" ? liveApi.width : canvasWidth
           const liveH = typeof liveApi.height === "number" ? liveApi.height : canvasHeight
+          const scale =
+            typeof liveApi.pixelRatio === "number" && liveApi.pixelRatio > 0
+              ? liveApi.pixelRatio
+              : 1
           uniforms.uTime.value = liveT
           uniforms.uProgress.value = liveProg
           uniforms.uPhase.value = liveProg * Math.PI * 2
-          ;(uniforms.uResolution.value as THREE.Vector2).set(liveW, liveH)
+          ;(uniforms.uResolution.value as THREE.Vector2).set(liveW * scale, liveH * scale)
           uniforms.uAspect.value = liveW / Math.max(1, liveH)
           if (extraValues) {
             for (const [k, val] of Object.entries(extraValues)) {
@@ -1008,7 +1012,7 @@ varying vec2 vUv;
   }
 }
 
-function buildApiObject(t: number): Record<string, unknown> {
+function buildApiObject(t: number, scaleFactor = 1): Record<string, unknown> {
   const safeDur = Math.max(0.1, durationSec)
   const clampedT = seamlessLoop
     ? ((t % safeDur) + safeDur) % safeDur
@@ -1031,6 +1035,7 @@ function buildApiObject(t: number): Record<string, unknown> {
     tau: Math.PI * 2,
     width: canvasWidth,
     height: canvasHeight,
+    pixelRatio: scaleFactor,
     aspect: canvasWidth / Math.max(1, canvasHeight),
     fps,
     duration: safeDur,
@@ -1058,7 +1063,7 @@ function buildApiObject(t: number): Record<string, unknown> {
 function renderSingleFrame(timeSec: number, scaleFactor = 1): boolean {
   if (!activeModule) return false
   try {
-    const api = buildApiObject(timeSec)
+    const api = buildApiObject(timeSec, scaleFactor)
     if (activeDimension === "2d" && ctx2d) {
       ctx2d.save()
       ctx2d.setTransform(scaleFactor, 0, 0, scaleFactor, 0, 0)
@@ -1088,46 +1093,70 @@ let downsampleCtx: CanvasRenderingContext2D | null = null
 async function captureDeterministicFrameDataUrl(
   timeSec: number,
   supersample: boolean,
-  mimeType: "image/png" | "image/webp"
+  mimeType: "image/png" | "image/webp",
+  overrideDurSec?: number,
+  overrideFps?: number,
+  opaqueBg?: boolean
 ): Promise<string> {
+  const savedDur = durationSec
+  const savedFps = fps
+  if (typeof overrideDurSec === "number" && overrideDurSec > 0) {
+    durationSec = overrideDurSec
+  }
+  if (typeof overrideFps === "number" && overrideFps > 0) {
+    fps = overrideFps
+  }
+
   const canSupersample = supersample && Math.max(canvasWidth, canvasHeight) * 2 <= 4320
   const factor = canSupersample ? 2 : 1
+  const forceOpaqueBlit = Boolean(opaqueBg && transparentBg)
+  const needsBlit = factor === 2 || forceOpaqueBlit
 
-  if (factor === 2) {
-    if (activeDimension === "2d") {
-      stageCanvas.width = canvasWidth * 2
-      stageCanvas.height = canvasHeight * 2
-    } else if (glRenderer) {
-      glRenderer.setSize(canvasWidth * 2, canvasHeight * 2, false)
-    }
-  }
-
-  const ok = renderSingleFrame(timeSec, factor)
-
+  let ok = false
   let targetCanvas: HTMLCanvasElement = stageCanvas
-  if (ok && factor === 2) {
-    if (!downsampleCanvas) {
-      downsampleCanvas = document.createElement("canvas")
-      downsampleCtx = downsampleCanvas.getContext("2d")
+  try {
+    if (factor === 2) {
+      if (activeDimension === "2d") {
+        stageCanvas.width = canvasWidth * 2
+        stageCanvas.height = canvasHeight * 2
+      } else if (glRenderer) {
+        glRenderer.setSize(canvasWidth * 2, canvasHeight * 2, false)
+      }
     }
-    if (downsampleCanvas && downsampleCtx) {
-      downsampleCanvas.width = canvasWidth
-      downsampleCanvas.height = canvasHeight
-      downsampleCtx.clearRect(0, 0, canvasWidth, canvasHeight)
-      downsampleCtx.imageSmoothingEnabled = true
-      downsampleCtx.imageSmoothingQuality = "high"
-      downsampleCtx.drawImage(stageCanvas, 0, 0, canvasWidth, canvasHeight)
-      targetCanvas = downsampleCanvas
-    }
-  }
 
-  if (factor === 2) {
-    if (activeDimension === "2d") {
-      stageCanvas.width = canvasWidth
-      stageCanvas.height = canvasHeight
-    } else if (glRenderer) {
-      glRenderer.setSize(canvasWidth, canvasHeight, false)
+    ok = renderSingleFrame(timeSec, factor)
+
+    if (ok && needsBlit) {
+      if (!downsampleCanvas) {
+        downsampleCanvas = document.createElement("canvas")
+        downsampleCtx = downsampleCanvas.getContext("2d")
+      }
+      if (downsampleCanvas && downsampleCtx) {
+        downsampleCanvas.width = canvasWidth
+        downsampleCanvas.height = canvasHeight
+        if (forceOpaqueBlit) {
+          downsampleCtx.fillStyle = "#000000"
+          downsampleCtx.fillRect(0, 0, canvasWidth, canvasHeight)
+        } else {
+          downsampleCtx.clearRect(0, 0, canvasWidth, canvasHeight)
+        }
+        downsampleCtx.imageSmoothingEnabled = true
+        downsampleCtx.imageSmoothingQuality = "high"
+        downsampleCtx.drawImage(stageCanvas, 0, 0, canvasWidth, canvasHeight)
+        targetCanvas = downsampleCanvas
+      }
     }
+  } finally {
+    if (factor === 2) {
+      if (activeDimension === "2d") {
+        stageCanvas.width = canvasWidth
+        stageCanvas.height = canvasHeight
+      } else if (glRenderer) {
+        glRenderer.setSize(canvasWidth, canvasHeight, false)
+      }
+    }
+    durationSec = savedDur
+    fps = savedFps
   }
 
   if (!ok) {
@@ -1160,11 +1189,15 @@ async function captureDeterministicFrameDataUrl(
 
 interface WebCodecsChunkLike {
   readonly byteLength: number
+  readonly timestamp: number
+  readonly duration?: number | null
+  readonly type: "key" | "delta"
   copyTo(destination: BufferSource): void
 }
 
 interface WebCodecsChunkMetaLike {
   decoderConfig?: {
+    description?: ArrayBuffer | ArrayBufferView
     colorSpace?: {
       fullRange?: boolean | null
     }
@@ -1252,6 +1285,302 @@ function h264CodecString(
   return "avc1.64003e" // Level 6.2 fallback
 }
 
+// -----------------------------------------------------------------------------
+// Zero-Dependency ISO-BMFF (`avc1` + `avcC`) Constant-Frame-Rate MP4 Builder
+// Preserves exact per-frame WebCodecs PTS/DTS & B-frame `ctts` offsets so
+// GPU hardware VUI clocks (90kHz / 1MHz) never cause `00:00` MP4 durations.
+// -----------------------------------------------------------------------------
+
+interface EncodedAvcSample {
+  data: Uint8Array
+  timestampUs: number
+  isKey: boolean
+}
+
+function mp4U16(v: number): Uint8Array {
+  const b = new Uint8Array(2)
+  new DataView(b.buffer).setUint16(0, v & 0xffff, false)
+  return b
+}
+
+function mp4U32(v: number): Uint8Array {
+  const b = new Uint8Array(4)
+  new DataView(b.buffer).setUint32(0, v >>> 0, false)
+  return b
+}
+
+function mp4I32(v: number): Uint8Array {
+  const b = new Uint8Array(4)
+  new DataView(b.buffer).setInt32(0, v | 0, false)
+  return b
+}
+
+function mp4U64(v: number): Uint8Array {
+  const b = new Uint8Array(8)
+  const dv = new DataView(b.buffer)
+  const hi = Math.floor(v / 0x100000000)
+  const lo = v >>> 0
+  dv.setUint32(0, hi >>> 0, false)
+  dv.setUint32(4, lo, false)
+  return b
+}
+
+function mp4Ascii(s: string): Uint8Array {
+  const b = new Uint8Array(s.length)
+  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i) & 0xff
+  return b
+}
+
+function mp4Concat(parts: Uint8Array[]): Uint8Array {
+  let total = 0
+  for (let i = 0; i < parts.length; i++) total += parts[i].byteLength
+  const out = new Uint8Array(total)
+  let off = 0
+  for (let i = 0; i < parts.length; i++) {
+    out.set(parts[i], off)
+    off += parts[i].byteLength
+  }
+  return out
+}
+
+function mp4Box(type: string, ...payloads: Uint8Array[]): Uint8Array {
+  let bodyLen = 0
+  for (let i = 0; i < payloads.length; i++) bodyLen += payloads[i].byteLength
+  const out = new Uint8Array(8 + bodyLen)
+  const dv = new DataView(out.buffer)
+  dv.setUint32(0, (8 + bodyLen) >>> 0, false)
+  for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i) & 0xff
+  let off = 8
+  for (let i = 0; i < payloads.length; i++) {
+    out.set(payloads[i], off)
+    off += payloads[i].byteLength
+  }
+  return out
+}
+
+function mp4FullBox(
+  type: string,
+  version: number,
+  flags: number,
+  ...payloads: Uint8Array[]
+): Uint8Array {
+  const vf = new Uint8Array([
+    version & 0xff,
+    (flags >> 16) & 0xff,
+    (flags >> 8) & 0xff,
+    flags & 0xff,
+  ])
+  return mp4Box(type, vf, ...payloads)
+}
+
+function buildIsoAvcMp4Container(
+  samples: EncodedAvcSample[],
+  avcCDesc: Uint8Array,
+  width: number,
+  height: number,
+  targetFps: number
+): Uint8Array {
+  const n = samples.length
+  const mediaTimescale = targetFps * 1000
+  const sampleDelta = 1000
+  const mediaDuration = n * sampleDelta
+  const movieTimescale = 1000
+  const movieDuration = Math.max(1, Math.round((n * 1000) / targetFps))
+
+  const rawOffsets = new Int32Array(n)
+  let minOffset = 0
+  let hasReorder = false
+  for (let i = 0; i < n; i++) {
+    const ptsIdx = Math.max(0, Math.round((samples[i].timestampUs * targetFps) / 1_000_000))
+    const off = (ptsIdx - i) * sampleDelta
+    rawOffsets[i] = off
+    if (off !== 0) hasReorder = true
+    if (off < minOffset) minOffset = off
+  }
+
+  const ftyp = mp4Box(
+    "ftyp",
+    mp4Ascii("isom"),
+    mp4U32(512),
+    mp4Ascii("isomiso2avc1mp41")
+  )
+
+  const matrix = new Uint8Array(36)
+  const mdv = new DataView(matrix.buffer)
+  mdv.setUint32(0, 0x00010000, false)
+  mdv.setUint32(16, 0x00010000, false)
+  mdv.setUint32(32, 0x40000000, false)
+
+  const mvhd = mp4FullBox(
+    "mvhd",
+    0,
+    0,
+    mp4U32(0),
+    mp4U32(0),
+    mp4U32(movieTimescale),
+    mp4U32(movieDuration),
+    mp4U32(0x00010000),
+    mp4U16(0x0100),
+    new Uint8Array(10),
+    matrix,
+    new Uint8Array(24),
+    mp4U32(2)
+  )
+
+  const tkhd = mp4FullBox(
+    "tkhd",
+    0,
+    3,
+    mp4U32(0),
+    mp4U32(0),
+    mp4U32(1),
+    mp4U32(0),
+    mp4U32(movieDuration),
+    new Uint8Array(8),
+    mp4U16(0),
+    mp4U16(0),
+    mp4U16(0),
+    mp4U16(0),
+    matrix,
+    mp4U32((width & 0xffff) << 16),
+    mp4U32((height & 0xffff) << 16)
+  )
+
+  const edts =
+    minOffset < 0
+      ? mp4Box(
+          "edts",
+          mp4FullBox(
+            "elst",
+            0,
+            0,
+            mp4U32(1),
+            mp4U32(movieDuration),
+            mp4I32(-minOffset),
+            mp4U32(0x00010000)
+          )
+        )
+      : new Uint8Array(0)
+
+  const mdhd = mp4FullBox(
+    "mdhd",
+    0,
+    0,
+    mp4U32(0),
+    mp4U32(0),
+    mp4U32(mediaTimescale),
+    mp4U32(mediaDuration),
+    mp4U16(0x55c4),
+    mp4U16(0)
+  )
+
+  const hdlr = mp4FullBox(
+    "hdlr",
+    0,
+    0,
+    mp4U32(0),
+    mp4Ascii("vide"),
+    new Uint8Array(12),
+    mp4Ascii("VideoHandler\0")
+  )
+  const vmhd = mp4FullBox("vmhd", 0, 1, new Uint8Array(8))
+  const dinf = mp4Box("dinf", mp4FullBox("dref", 0, 0, mp4U32(1), mp4FullBox("url ", 0, 1)))
+
+  const avcCBox = mp4Box("avcC", avcCDesc)
+  const avc1 = mp4Box(
+    "avc1",
+    new Uint8Array(6),
+    mp4U16(1),
+    new Uint8Array(16),
+    mp4U16(width),
+    mp4U16(height),
+    mp4U32(0x00480000),
+    mp4U32(0x00480000),
+    mp4U32(0),
+    mp4U16(1),
+    new Uint8Array(32),
+    mp4U16(0x0018),
+    mp4U16(0xffff),
+    avcCBox
+  )
+  const stsd = mp4FullBox("stsd", 0, 0, mp4U32(1), avc1)
+  const stts = mp4FullBox("stts", 0, 0, mp4U32(1), mp4U32(n), mp4U32(sampleDelta))
+
+  let ctts = new Uint8Array(0)
+  if (hasReorder) {
+    const entries = new Uint8Array(n * 8)
+    const cdv = new DataView(entries.buffer)
+    for (let i = 0; i < n; i++) {
+      cdv.setUint32(i * 8, 1, false)
+      cdv.setUint32(i * 8 + 4, (rawOffsets[i] - minOffset) >>> 0, false)
+    }
+    ctts = mp4FullBox("ctts", 0, 0, mp4U32(n), entries)
+  }
+
+  const keyIndices: number[] = []
+  for (let i = 0; i < n; i++) {
+    if (samples[i].isKey) keyIndices.push(i + 1)
+  }
+  const stssBody = new Uint8Array(4 + keyIndices.length * 4)
+  const sdv = new DataView(stssBody.buffer)
+  sdv.setUint32(0, keyIndices.length, false)
+  for (let i = 0; i < keyIndices.length; i++) {
+    sdv.setUint32(4 + i * 4, keyIndices[i], false)
+  }
+  const stss = mp4FullBox("stss", 0, 0, stssBody)
+
+  const stsc = mp4FullBox("stsc", 0, 0, mp4U32(1), mp4U32(1), mp4U32(n), mp4U32(1))
+
+  const stszBody = new Uint8Array(8 + n * 4)
+  const szdv = new DataView(stszBody.buffer)
+  szdv.setUint32(0, 0, false)
+  szdv.setUint32(4, n, false)
+  let mdatPayloadBytes = 0
+  for (let i = 0; i < n; i++) {
+    const len = samples[i].data.byteLength
+    szdv.setUint32(8 + i * 4, len >>> 0, false)
+    mdatPayloadBytes += len
+  }
+  const stsz = mp4FullBox("stsz", 0, 0, stszBody)
+
+  const buildMoov = (mdatDataOffset: number) => {
+    const co64 = mp4FullBox("co64", 0, 0, mp4U32(1), mp4U64(mdatDataOffset))
+    const stbl = mp4Box("stbl", stsd, stts, ctts, stss, stsc, stsz, co64)
+    const minf = mp4Box("minf", vmhd, dinf, stbl)
+    const mdia = mp4Box("mdia", mdhd, hdlr, minf)
+    const trak = mp4Box("trak", tkhd, edts, mdia)
+    return mp4Box("moov", mvhd, trak)
+  }
+
+  const use64Mdat = 8 + mdatPayloadBytes > 0xffffffff
+  const mdatHeadLen = use64Mdat ? 16 : 8
+  const dummyMoov = buildMoov(0)
+  const realMoov = buildMoov(ftyp.byteLength + dummyMoov.byteLength + mdatHeadLen)
+
+  let mdatHeader: Uint8Array
+  if (use64Mdat) {
+    mdatHeader = mp4Concat([mp4U32(1), mp4Ascii("mdat"), mp4U64(16 + mdatPayloadBytes)])
+  } else {
+    mdatHeader = mp4Concat([mp4U32(8 + mdatPayloadBytes), mp4Ascii("mdat")])
+  }
+
+  const totalOutBytes =
+    ftyp.byteLength + realMoov.byteLength + mdatHeader.byteLength + mdatPayloadBytes
+  const out = new Uint8Array(totalOutBytes)
+  let cursor = 0
+  out.set(ftyp, cursor)
+  cursor += ftyp.byteLength
+  out.set(realMoov, cursor)
+  cursor += realMoov.byteLength
+  out.set(mdatHeader, cursor)
+  cursor += mdatHeader.byteLength
+  for (let i = 0; i < n; i++) {
+    out.set(samples[i].data, cursor)
+    cursor += samples[i].data.byteLength
+  }
+  return out
+}
+
 let webCodecsAborted = false
 
 async function encodeWebCodecsH264(
@@ -1288,37 +1617,42 @@ async function encodeWebCodecsH264(
   const encH = Math.max(64, Math.round(msg.height) & ~1)
   const encFps = Math.max(1, Math.round(msg.fps))
   const totalFrames = Math.max(1, Math.round(msg.totalFrames))
+  const exportDurationSec =
+    typeof msg.durationSec === "number" && msg.durationSec > 0
+      ? msg.durationSec
+      : totalFrames / encFps
   const bitrate = defaultH264Bitrate(encW, encH, encFps)
   const codec = h264CodecString(encW, encH, encFps, bitrate)
 
-  const baseConfig: Omit<WebCodecsEncoderConfigLike, "hardwareAcceleration"> = {
-    codec,
-    width: encW,
-    height: encH,
-    bitrate,
-    bitrateMode: "variable",
-    framerate: encFps,
-    latencyMode: "quality",
-    avc: { format: "annexb" },
-  }
-
   let selectedConfig: WebCodecsEncoderConfigLike | null = null
   let encoderMode: "hardware" | "software" = "hardware"
+  let selectedAvcFormat: "avc" | "annexb" = "avc"
 
-  for (const accel of ["prefer-hardware", "prefer-software"] as const) {
-    try {
-      const candidate: WebCodecsEncoderConfigLike = {
-        ...baseConfig,
-        hardwareAcceleration: accel,
+  // Prefer ISO-BMFF `"avc"` format so exact per-frame PTS/DTS & `avcC` are preserved
+  outerProbe: for (const avcFmt of ["avc", "annexb"] as const) {
+    for (const accel of ["prefer-hardware", "prefer-software"] as const) {
+      try {
+        const candidate: WebCodecsEncoderConfigLike = {
+          codec,
+          width: encW,
+          height: encH,
+          bitrate,
+          bitrateMode: "variable",
+          framerate: encFps,
+          latencyMode: "quality",
+          hardwareAcceleration: accel,
+          avc: { format: avcFmt },
+        }
+        const res = await VideoEncoderCtor.isConfigSupported(candidate)
+        if (res?.supported) {
+          selectedConfig = candidate
+          encoderMode = accel === "prefer-hardware" ? "hardware" : "software"
+          selectedAvcFormat = avcFmt
+          break outerProbe
+        }
+      } catch {
+        // Try next configuration
       }
-      const res = await VideoEncoderCtor.isConfigSupported(candidate)
-      if (res?.supported) {
-        selectedConfig = candidate
-        encoderMode = accel === "prefer-hardware" ? "hardware" : "software"
-        break
-      }
-    } catch {
-      // Try next acceleration mode
     }
   }
 
@@ -1335,13 +1669,20 @@ async function encodeWebCodecsH264(
   webCodecsAborted = false
   const wasPlaying = isPlaying
   const savedTime = currentTimeSec
+  const savedDur = durationSec
+  const savedFps = fps
   isPlaying = false
+  durationSec = exportDurationSec
+  fps = encFps
 
   const canSupersample = Boolean(msg.supersample) && Math.max(encW, encH) * 2 <= 4320
   const factor = canSupersample ? 2 : 1
-  const needsResizeBlit = factor === 2 || canvasWidth !== encW || canvasHeight !== encH
+  const forceOpaqueBlit = Boolean(msg.opaqueBg && transparentBg)
+  const needsResizeBlit =
+    factor === 2 || forceOpaqueBlit || canvasWidth !== encW || canvasHeight !== encH
 
-  const chunks: Uint8Array[] = []
+  const samples: EncodedAvcSample[] = []
+  let avcCDescription: Uint8Array | null = null
   let totalBytes = 0
   let fullRange = false
   let asyncEncoderErr: Error | null = null
@@ -1353,9 +1694,23 @@ async function encodeWebCodecsH264(
         if (typeof meta?.decoderConfig?.colorSpace?.fullRange === "boolean") {
           fullRange = meta.decoderConfig.colorSpace.fullRange
         }
+        const desc = meta?.decoderConfig?.description
+        if (desc && !avcCDescription) {
+          if (desc instanceof ArrayBuffer) {
+            avcCDescription = new Uint8Array(desc.slice(0))
+          } else if (ArrayBuffer.isView(desc)) {
+            avcCDescription = new Uint8Array(
+              desc.buffer.slice(desc.byteOffset, desc.byteOffset + desc.byteLength)
+            )
+          }
+        }
         const bytes = new Uint8Array(chunk.byteLength)
         chunk.copyTo(bytes)
-        chunks.push(bytes)
+        samples.push({
+          data: bytes,
+          timestampUs: typeof chunk.timestamp === "number" ? chunk.timestamp : 0,
+          isKey: chunk.type === "key",
+        })
         totalBytes += bytes.byteLength
       },
       error: (err) => {
@@ -1400,7 +1755,12 @@ async function encodeWebCodecsH264(
 
       let sourceCanvas: HTMLCanvasElement = stageCanvas
       if (needsResizeBlit && downsampleCanvas && downsampleCtx) {
-        downsampleCtx.clearRect(0, 0, encW, encH)
+        if (forceOpaqueBlit) {
+          downsampleCtx.fillStyle = "#000000"
+          downsampleCtx.fillRect(0, 0, encW, encH)
+        } else {
+          downsampleCtx.clearRect(0, 0, encW, encH)
+        }
         downsampleCtx.imageSmoothingEnabled = true
         downsampleCtx.imageSmoothingQuality = "high"
         downsampleCtx.drawImage(stageCanvas, 0, 0, encW, encH)
@@ -1454,15 +1814,30 @@ async function encodeWebCodecsH264(
     }
     encoder.close()
 
-    if (totalBytes === 0 || chunks.length === 0) {
-      throw new Error("WEBCODECS_EMPTY_OUTPUT: VideoEncoder produced 0 Annex-B bytes.")
+    if (totalBytes === 0 || samples.length === 0) {
+      throw new Error("WEBCODECS_EMPTY_OUTPUT: VideoEncoder produced 0 encoded bytes.")
     }
 
-    const merged = new Uint8Array(totalBytes)
-    let offset = 0
-    for (let i = 0; i < chunks.length; i++) {
-      merged.set(chunks[i], offset)
-      offset += chunks[i].byteLength
+    let finalBytes: Uint8Array
+    let containerFormat: "mp4" | "annexb"
+    const capturedAvcC = avcCDescription as Uint8Array | null
+    if (selectedAvcFormat === "avc" && capturedAvcC && capturedAvcC.byteLength >= 7) {
+      finalBytes = buildIsoAvcMp4Container(
+        samples,
+        capturedAvcC,
+        encW,
+        encH,
+        encFps
+      )
+      containerFormat = "mp4"
+    } else {
+      finalBytes = new Uint8Array(totalBytes)
+      let offset = 0
+      for (let i = 0; i < samples.length; i++) {
+        finalBytes.set(samples[i].data, offset)
+        offset += samples[i].data.byteLength
+      }
+      containerFormat = "annexb"
     }
 
     postToParent(
@@ -1470,11 +1845,12 @@ async function encodeWebCodecsH264(
         type: "MOTION_WEBCODECS_DONE",
         requestId: msg.requestId,
         ok: true,
-        annexBBuffer: merged.buffer,
+        containerBuffer: finalBytes.buffer as ArrayBuffer,
+        containerFormat,
         fullRange,
         encoderMode,
       },
-      [merged.buffer]
+      [finalBytes.buffer as ArrayBuffer]
     )
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
@@ -1500,6 +1876,8 @@ async function encodeWebCodecsH264(
         glRenderer.setSize(canvasWidth, canvasHeight, false)
       }
     }
+    durationSec = savedDur
+    fps = savedFps
     currentTimeSec = savedTime
     renderSingleFrame(currentTimeSec)
     isPlaying = wasPlaying
@@ -1985,7 +2363,10 @@ window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>)
       void captureDeterministicFrameDataUrl(
         msg.timeSec,
         Boolean(msg.supersample),
-        msg.mimeType || "image/png"
+        msg.mimeType || "image/png",
+        msg.durationSec,
+        msg.fps,
+        msg.opaqueBg
       )
         .then((dataUrl) => {
           postToParent({
