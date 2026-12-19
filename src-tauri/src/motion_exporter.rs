@@ -470,16 +470,63 @@ pub async fn motion_pick_save_path(
     .map_err(|e| format!("File dialog error: {e}"))?
 }
 
+/// Normalizes a filesystem path for Windows `explorer.exe` CLI parsing:
+/// - Resolves canonical path when available
+/// - Strips `\\?\UNC\` / `\\?\` verbatim prefixes (which `explorer.exe` rejects)
+/// - Converts all `/` separators to native `\` backslashes
+pub fn normalize_windows_explorer_path(raw: &Path) -> String {
+    let resolved = fs::canonicalize(raw).unwrap_or_else(|_| raw.to_path_buf());
+    let mut s = resolved.to_string_lossy().replace('/', "\\");
+    if let Some(rest) = s.strip_prefix("\\\\?\\UNC\\") {
+        s = format!("\\\\{rest}");
+    } else if let Some(rest) = s.strip_prefix("\\\\?\\") {
+        s = rest.to_string();
+    }
+    while s.len() > 3 && s.ends_with('\\') {
+        s.pop();
+    }
+    s
+}
+
+/// Formats the exact Win32 raw argument for `explorer.exe` so paths containing spaces,
+/// dots, or commas select the target file instead of falling back to `Documents`.
+pub fn format_windows_explorer_raw_arg(target: &Path, select_file: bool) -> String {
+    let clean = normalize_windows_explorer_path(target);
+    if select_file {
+        format!("/select,\"{clean}\"")
+    } else {
+        format!("\"{clean}\"")
+    }
+}
+
 #[tauri::command]
 pub fn motion_reveal_file(path: String) -> Result<(), String> {
-    let target = PathBuf::from(path.trim());
-    if !target.exists() {
-        return Err("Exported file no longer exists on disk.".to_string());
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("Output path is empty.".to_string());
     }
+    let target = PathBuf::from(trimmed);
+
+    // If target file exists, reveal & highlight it; if a directory was passed (or file was moved
+    // while parent directory still exists), open that directory directly in Explorer.
+    let (open_target, select_file) = if target.is_file() {
+        (target, true)
+    } else if target.is_dir() {
+        (target, false)
+    } else if let Some(parent) = target.parent().filter(|p| p.is_dir()) {
+        (parent.to_path_buf(), false)
+    } else {
+        return Err(format!(
+            "Exported file or folder not found on disk: {}",
+            target.to_string_lossy()
+        ));
+    };
+
     #[cfg(target_os = "windows")]
     {
+        let raw_arg = format_windows_explorer_raw_arg(&open_target, select_file);
         Command::new("explorer.exe")
-            .arg(format!("/select,{}", target.to_string_lossy()))
+            .raw_arg(raw_arg)
             .spawn()
             .map_err(|e| format!("Unable to open Windows Explorer: {e}"))?;
     }
@@ -905,5 +952,20 @@ mod tests {
 
         let invalid_annexb = BASE64_STANDARD.encode(b"NOT_ANNEXB");
         assert!(decode_annexb_payload(&invalid_annexb).is_err());
+    }
+
+    #[test]
+    fn formats_windows_explorer_select_raw_arg_cleanly_for_paths_with_spaces() {
+        let p = Path::new("E:/2. Microstock/TOOL/Exports/my clip v1.mp4");
+        let raw_select = format_windows_explorer_raw_arg(p, true);
+        assert_eq!(
+            raw_select,
+            "/select,\"E:\\2. Microstock\\TOOL\\Exports\\my clip v1.mp4\""
+        );
+        assert!(!raw_select.starts_with("\"/select,"));
+
+        let verbatim = Path::new("\\\\?\\E:\\2. Microstock\\Exports\\");
+        let raw_dir = format_windows_explorer_raw_arg(verbatim, false);
+        assert_eq!(raw_dir, "\"E:\\2. Microstock\\Exports\"");
     }
 }

@@ -1094,13 +1094,20 @@ export default function MotionStudioPanel({
     } catch {}
   }
 
-  const handleOpenFolder = async (folder: string) => {
-    if (!folder.trim()) return
+  const handleRevealPath = async (targetPath: string) => {
+    const clean = targetPath.trim()
+    if (!clean) return
     try {
-      await invoke("open_converter_folder", { path: folder.trim() })
-    } catch {
-      showToast("Gagal membuka folder output.")
+      await invoke("motion_reveal_file", { path: clean })
+    } catch (err) {
+      showToast(
+        typeof err === "string" ? err : "Unable to open output location in Explorer."
+      )
     }
+  }
+
+  const handleOpenFolder = async (folder: string) => {
+    await handleRevealPath(folder)
   }
 
   const requestSandboxFrame = (frameIdx: number, timeSec: number, useSsaa: boolean) =>
@@ -1997,18 +2004,39 @@ export default function MotionStudioPanel({
                       <button
                         type="button"
                         className="md-btn md-btn--sm"
-                        title="Ke frame 0 (0.00s)"
+                        title="Jump to start (0.00s)"
+                        aria-label="Jump to start"
                         onClick={() => seekTo(0, false)}
                       >
-                        ⏮
+                        <svg
+                          width="13"
+                          height="13"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        >
+                          <rect x="3" y="5" width="2.4" height="14" rx="1" />
+                          <polygon points="14 19 6.5 12 14 5 14 19" />
+                          <polygon points="21 19 13.5 12 21 5 21 19" />
+                        </svg>
                       </button>
                       <button
                         type="button"
                         className="md-btn md-btn--sm"
-                        title="Mundur 1 frame"
+                        title="Previous frame (-1f)"
+                        aria-label="Previous frame"
                         onClick={() => stepFrames(-1)}
                       >
-                        -1f
+                        <svg
+                          width="13"
+                          height="13"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        >
+                          <polygon points="15 19 6 12 15 5 15 19" />
+                          <rect x="17" y="5" width="2.5" height="14" rx="1" />
+                        </svg>
                       </button>
                       <button
                         type="button"
@@ -2020,15 +2048,25 @@ export default function MotionStudioPanel({
                       <button
                         type="button"
                         className="md-btn md-btn--sm"
-                        title="Maju 1 frame"
+                        title="Next frame (+1f)"
+                        aria-label="Next frame"
                         onClick={() => stepFrames(1)}
                       >
-                        +1f
+                        <svg
+                          width="13"
+                          height="13"
+                          viewBox="0 0 24 24"
+                          fill="currentColor"
+                          aria-hidden="true"
+                        >
+                          <rect x="4.5" y="5" width="2.5" height="14" rx="1" />
+                          <polygon points="9 5 18 12 9 19 9 5" />
+                        </svg>
                       </button>
                       <button
                         type="button"
                         className="md-btn md-btn--sm md-btn--ghost"
-                        title="Simpan frame saat ini sebagai PNG"
+                        title="Save current frame as PNG"
                         onClick={triggerSnapshotPng}
                       >
                         📸 PNG
@@ -2781,9 +2819,7 @@ export default function MotionStudioPanel({
                           className="md-btn md-btn--sm"
                           style={{ width: "100%", justifyContent: "center" }}
                           onClick={() =>
-                            void invoke("motion_reveal_file", {
-                              path: lastExportResult.output_path,
-                            })
+                            void handleRevealPath(lastExportResult.output_path)
                           }
                         >
                           Show in Explorer
@@ -2851,9 +2887,7 @@ export default function MotionStudioPanel({
               className="md-btn md-btn--soft"
               onClick={() => {
                 if (lastExportResult) {
-                  void invoke("motion_reveal_file", {
-                    path: lastExportResult.output_path,
-                  })
+                  void handleRevealPath(lastExportResult.output_path)
                 } else {
                   void handleOpenFolder(outputDir)
                 }
