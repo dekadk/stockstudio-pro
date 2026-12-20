@@ -3589,45 +3589,61 @@ function LicensePage({
       )}
 
       <div className="plan-grid">
-        {plans.map((plan) => (
+        {plans.map((plan, idx) => (
           <section
             className={`plan-card ${plan.featured ? "plan-card--featured" : ""}`}
             key={plan.id}
+            style={{ ["--bento-delay" as string]: `${idx * 45}ms` }}
           >
-            <div className="plan-card-badges">
-              {plan.badgePrimary ? (
-                <>
-                  <span className="plan-pill-best">{plan.badgePrimary}</span>
-                  {plan.badgeSecondary && (
-                    <span className="plan-pill-once">{plan.badgeSecondary}</span>
-                  )}
-                </>
-              ) : (
-                <span className="plan-pill-monthly">{plan.monthlyEquivalent}</span>
+            <div className="plan-card-head">
+              <div className="plan-card-name">{plan.name}</div>
+              {plan.badgePrimary && (
+                <span className="plan-pill-best">{plan.badgePrimary}</span>
               )}
             </div>
-            <div className="eyebrow">{plan.name.toUpperCase()}</div>
+
             <div className="plan-card-price-wrap">
-              {plan.originalPrice && <s>{plan.originalPrice}</s>}
-              <strong>{plan.price}</strong>
+              <span className="plan-card-strike-slot">
+                {plan.originalPrice ? <s>{plan.originalPrice}</s> : "\u00A0"}
+              </span>
+              <strong className="tabular-nums">{plan.price}</strong>
             </div>
+
             <div className="plan-card-subprice">
               {plan.monthlyEquivalent} · {plan.deviceQuota}
             </div>
+
+            <div className="plan-card-divider" aria-hidden="true" />
+
             {plan.decoyCallout && (
               <div className="plan-card-decoy-box">{plan.decoyCallout}</div>
             )}
+
             <ul className="plan-card-features">
               {plan.features.map((feat) => (
                 <li key={feat}>
-                  <span className="plan-card-check">✓</span>
+                  <svg
+                    className="plan-card-check"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
                   <span>{feat}</span>
                 </li>
               ))}
             </ul>
+
             <button
               type="button"
-              className={plan.featured ? "btn-brand-orange" : "secondary"}
+              className={plan.featured ? "plan-cta-primary" : "plan-cta-secondary"}
               onClick={() => onBuy(plan.checkoutUrl)}
             >
               {plan.ctaLabel}
