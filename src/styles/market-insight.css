@@ -99,7 +99,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: all var(--ss-transition);
+  transition: background-color var(--ss-transition), border-color var(--ss-transition), color var(--ss-transition);
 }
 
 .mi-cat-pill:hover {
@@ -178,7 +178,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  transition: all var(--ss-transition);
+  transition: background-color var(--ss-transition), border-color var(--ss-transition), color var(--ss-transition);
 }
 
 .mi-subtab:hover {
@@ -513,7 +513,7 @@ button.mi-kpi-card:hover {
   align-items: center;
   gap: 4px;
   white-space: nowrap;
-  transition: all var(--ss-transition);
+  transition: background-color var(--ss-transition), border-color var(--ss-transition), color var(--ss-transition);
 }
 
 .mi-tool-launch-pill:hover {
@@ -606,7 +606,7 @@ button.mi-kpi-card:hover {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  transition: all var(--ss-transition);
+  transition: background-color var(--ss-transition), border-color var(--ss-transition), color var(--ss-transition);
 }
 
 .mi-preset-pill:hover {

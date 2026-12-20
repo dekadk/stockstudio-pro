@@ -94,6 +94,17 @@ h1,
 h2,
 h3 {
   color: var(--ss-text-primary);
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+/* Subtle 1px pure-white inner outline on dark-mode media frames (make-interfaces-feel-better) */
+.avatar img {
+  outline: 1px solid rgba(255, 255, 255, 0.1);
+  outline-offset: -1px;
 }
 
 /* Accessible Focus States */
@@ -139,6 +150,7 @@ a:focus-visible {
 .primary:active:not(:disabled) {
   background: var(--ss-orange-pressed);
   color: var(--ss-on-orange);
+  transform: scale(0.96);
 }
 
 .secondary {
@@ -150,6 +162,12 @@ a:focus-visible {
 .secondary:hover:not(:disabled) {
   background: var(--ss-bg-elevated);
   border-color: var(--ss-border-hover);
+}
+
+.secondary:active:not(:disabled),
+.danger:active:not(:disabled),
+.ghost-btn:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .danger {

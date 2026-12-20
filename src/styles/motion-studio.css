@@ -125,7 +125,7 @@
   align-items: center;
   gap: 5px;
   cursor: pointer;
-  transition: all 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .ms2-tool-btn:hover {
@@ -341,7 +341,11 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 150ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms ease;
+}
+
+.ms2-style-icon-btn:active {
+  transform: scale(0.96);
 }
 
 .ms2-style-icon-btn:hover {
@@ -469,8 +473,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px;
-  border-radius: 10px;
+  padding: 8px;
+  border-radius: 14px;
   background: var(--md-bg-card);
   border: 1px solid var(--md-border-control);
   cursor: pointer;
@@ -492,8 +496,10 @@
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border-radius: 7px;
+  border-radius: 6px;
   overflow: hidden;
+  outline: 1px solid rgba(255, 255, 255, 0.1);
+  outline-offset: -1px;
   background: #0e1015;
   border: 1px solid rgba(255, 255, 255, 0.07);
 }

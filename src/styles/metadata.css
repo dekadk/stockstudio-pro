@@ -202,7 +202,7 @@
 }
 
 .md-btn:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.96);
 }
 
 .md-btn:disabled {
@@ -707,6 +707,8 @@
   height: 100%;
   object-fit: cover;
   display: block;
+  outline: 1px solid rgba(255, 255, 255, 0.1);
+  outline-offset: -1px;
 }
 
 .md-row-info {
@@ -782,6 +784,8 @@
   height: 100%;
   object-fit: cover;
   display: block;
+  outline: 1px solid rgba(255, 255, 255, 0.1);
+  outline-offset: -1px;
 }
 
 .md-grid-check {
@@ -982,7 +986,7 @@
   background: var(--md-bg-input);
   color: var(--md-text-muted);
   cursor: pointer;
-  transition: all 130ms ease;
+  transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease;
 }
 
 .md-platform-pill.is-active {
@@ -997,7 +1001,7 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--md-bg-input);
   border: 1px solid var(--md-border-control);
 }
@@ -1464,6 +1468,8 @@
   max-height: 360px;
   object-fit: contain;
   display: block;
+  outline: 1px solid rgba(255, 255, 255, 0.1);
+  outline-offset: -1px;
 }
 
 .md-kw-chips-wrap {
@@ -1634,7 +1640,7 @@
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .md-scale-tick:hover:not(.is-active) {
@@ -1734,7 +1740,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  transition: all 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .md-backdrop-pill.is-active {
