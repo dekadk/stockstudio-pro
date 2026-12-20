@@ -60,8 +60,14 @@
   /* Motion */
   --ss-transition: 150ms cubic-bezier(0.2, 0, 0, 1);
 
-  /* Focus Ring */
-  --ss-focus-ring: 0 0 0 2px #111316, 0 0 0 4px #04C3FB;
+  /* Warm-Tinted Elevation Shadows (color-audit Rule #16) */
+  --ss-shadow-sm: 0 2px 8px rgba(14, 10, 4, 0.34), 0 1px 2px rgba(0, 0, 0, 0.24);
+  --ss-shadow-md: 0 12px 30px rgba(14, 10, 4, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28);
+  --ss-shadow-lg: 0 24px 56px rgba(14, 10, 4, 0.62), 0 4px 14px rgba(0, 0, 0, 0.36);
+  --ss-shadow-accent: 0 14px 36px rgba(254, 147, 0, 0.16), 0 4px 12px rgba(14, 10, 4, 0.42);
+
+  /* Unified Brand Focus Ring (color-audit Rule #9) */
+  --ss-focus-ring: 0 0 0 2px #111316, 0 0 0 4px rgba(254, 147, 0, 0.78);
 }
 
 /* Base Typography & Dark-Only Canvas */
@@ -93,6 +99,8 @@ h3 {
 /* Accessible Focus States */
 button:focus-visible,
 input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
 a:focus-visible {
   outline: none;
   box-shadow: var(--ss-focus-ring);
