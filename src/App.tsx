@@ -2164,27 +2164,25 @@ function Brand({
   return (
     <div className={`brand ${collapsed ? "is-collapsed" : ""}`}>
       <img className="brand-image" src={brandLogoOrange} alt="StockStudio Pro logo" />
-      {!collapsed && (
-        <div className="brand-meta">
-          <span className="brand-title">StockStudio Pro</span>
-          {appVersion && (
-            <div className="brand-badges">
-              <span className="brand-version-pill">v{appVersion}</span>
-              {availableUpdate && onInstallUpdate && (
-                <button
-                  type="button"
-                  className="brand-update-pill"
-                  disabled={isUpdating}
-                  onClick={onInstallUpdate}
-                  title={`Install StockStudio Pro v${availableUpdate.version} now`}
-                >
-                  {updateLabel}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      <div className="brand-meta">
+        <span className="brand-title">StockStudio Pro</span>
+        {appVersion && (
+          <div className="brand-badges">
+            <span className="brand-version-pill">v{appVersion}</span>
+            {availableUpdate && onInstallUpdate && (
+              <button
+                type="button"
+                className="brand-update-pill"
+                disabled={isUpdating}
+                onClick={onInstallUpdate}
+                title={`Install StockStudio Pro v${availableUpdate.version} now`}
+              >
+                {updateLabel}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -2257,7 +2255,11 @@ function Sidebar({
     toolJobs.autoTrace.running ||
     toolJobs.converter.running
   return (
-    <aside className={collapsed ? "is-collapsed" : ""}>
+    <aside
+      id="app-sidebar"
+      className={collapsed ? "is-collapsed" : ""}
+      data-collapsed={collapsed ? "true" : "false"}
+    >
       <div className="side-header-row">
         <Brand
           appVersion={appVersion}
@@ -2274,8 +2276,10 @@ function Sidebar({
             onClick={onToggleCollapse}
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
+            aria-controls="app-sidebar"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               {collapsed ? (
                 <path d="m9 18 6-6-6-6" />
               ) : (
@@ -2285,83 +2289,109 @@ function Sidebar({
           </button>
         )}
       </div>
-      {collapsed && availableUpdate && onInstallUpdate && (
+
+      <nav className="side-nav-list" aria-label="Main navigation">
+        {collapsed && availableUpdate && onInstallUpdate && (
+          <button
+            type="button"
+            className="side-nav-btn side-collapsed-update-btn"
+            disabled={isUpdating}
+            onClick={onInstallUpdate}
+            title={`Update available: v${availableUpdate.version} — click to install`}
+            aria-label={`Install update v${availableUpdate.version}`}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 19V5" />
+              <path d="m5 12 7-7 7 7" />
+            </svg>
+          </button>
+        )}
         <button
           type="button"
-          className="side-collapsed-update-btn"
-          disabled={isUpdating}
-          onClick={onInstallUpdate}
-          title={`Update available: v${availableUpdate.version} — click to install`}
+          className={`side-nav-btn ${view === "accounts" || view === "flow" ? "active" : ""}`}
+          onClick={() => setView("accounts")}
+          title="Accounts"
+          aria-label="Accounts"
         >
-          ↑
+          <SidebarIcon name="accounts" />
+          <span className="side-nav-label">Accounts</span>
         </button>
-      )}
-      <button
-        className={view === "accounts" || view === "flow" ? "active" : ""}
-        onClick={() => setView("accounts")}
-        title="Accounts"
-      >
-        <SidebarIcon name="accounts" /> <span>Accounts</span>
-      </button>
-      <button
-        className={view === "market-insight" ? "active" : ""}
-        onClick={() => setView("market-insight")}
-        title="Market Insight"
-      >
-        <SidebarIcon name="market-insight" /> <span>Market Insight</span>
-      </button>
-      <button
-        className={isAssetCreatorActive ? "active" : ""}
-        onClick={() => setView("asset-creator")}
-        title="Asset Creator"
-      >
-        <SidebarIcon name="sparkles" /> <span>Asset Creator</span>
-      </button>
-      <button
-        className={view === "motion-studio" ? "active" : ""}
-        onClick={() => setView("motion-studio")}
-        title="Motion Studio"
-      >
-        <SidebarIcon name="video" /> <span>Motion Studio</span>
-      </button>
-      <button
-        className={isMasteringActive ? "active" : ""}
-        onClick={() => setView("mastering")}
-        title="Mastering"
-      >
-        <SidebarIcon name="layers" /> <span>Mastering</span>
-        {isMasteringRunning && <span className="side-job-dot" aria-label="Running" />}
-      </button>
-      <button
-        className={view === "metadata" ? "active" : ""}
-        onClick={() => setView("metadata")}
-        title="Metadata"
-      >
-        <SidebarIcon name="tag" /> <span>Metadata</span>
-        {metadataStore.isRunning && <span className="side-job-dot" aria-label="Running" />}
-      </button>
-      <button
-        type="button"
-        className={`side-bottom side-bottom-btn ${
-          view === "license" || view === "settings" || view === "info" ? "is-active" : ""
-        }`}
-        onClick={() => {
-          if (view !== "license" && view !== "settings" && view !== "info") {
-            setView("license")
-          }
-        }}
-        title={`${licenseMeter.planDisplay} · ${licenseMeter.countdownLabel} — Klik untuk Profile, License & Info`}
-        aria-label="Buka Profile, Status Lisensi, dan Info"
-      >
-        <div className="side-license-row">
-          <div className="avatar">
-            {profile.avatar ? (
-              <img src={profile.avatar} alt="StockStudio Pro profile" />
-            ) : (
-              <img className="brand-avatar-fallback" src={brandLogoWhite} alt="StockStudio Pro" />
-            )}
-          </div>
-          {!collapsed && (
+        <button
+          type="button"
+          className={`side-nav-btn ${view === "market-insight" ? "active" : ""}`}
+          onClick={() => setView("market-insight")}
+          title="Market Insight"
+          aria-label="Market Insight"
+        >
+          <SidebarIcon name="market-insight" />
+          <span className="side-nav-label">Market Insight</span>
+        </button>
+        <button
+          type="button"
+          className={`side-nav-btn ${isAssetCreatorActive ? "active" : ""}`}
+          onClick={() => setView("asset-creator")}
+          title="Asset Creator"
+          aria-label="Asset Creator"
+        >
+          <SidebarIcon name="sparkles" />
+          <span className="side-nav-label">Asset Creator</span>
+        </button>
+        <button
+          type="button"
+          className={`side-nav-btn ${view === "motion-studio" ? "active" : ""}`}
+          onClick={() => setView("motion-studio")}
+          title="Motion Studio"
+          aria-label="Motion Studio"
+        >
+          <SidebarIcon name="video" />
+          <span className="side-nav-label">Motion Studio</span>
+        </button>
+        <button
+          type="button"
+          className={`side-nav-btn ${isMasteringActive ? "active" : ""}`}
+          onClick={() => setView("mastering")}
+          title="Mastering"
+          aria-label="Mastering"
+        >
+          <SidebarIcon name="layers" />
+          <span className="side-nav-label">Mastering</span>
+          {isMasteringRunning && <span className="side-job-dot" aria-label="Running" />}
+        </button>
+        <button
+          type="button"
+          className={`side-nav-btn ${view === "metadata" ? "active" : ""}`}
+          onClick={() => setView("metadata")}
+          title="Metadata"
+          aria-label="Metadata"
+        >
+          <SidebarIcon name="tag" />
+          <span className="side-nav-label">Metadata</span>
+          {metadataStore.isRunning && <span className="side-job-dot" aria-label="Running" />}
+        </button>
+      </nav>
+
+      <div className="side-footer">
+        <button
+          type="button"
+          className={`side-bottom side-bottom-btn ${
+            view === "license" || view === "settings" || view === "info" ? "is-active" : ""
+          }`}
+          onClick={() => {
+            if (view !== "license" && view !== "settings" && view !== "info") {
+              setView("license")
+            }
+          }}
+          title={`${licenseMeter.planDisplay} · ${licenseMeter.countdownLabel} — Klik untuk Profile, License & Info`}
+          aria-label="Buka Profile, Status Lisensi, dan Info"
+        >
+          <div className="side-license-row">
+            <div className="avatar">
+              {profile.avatar ? (
+                <img src={profile.avatar} alt="StockStudio Pro profile" />
+              ) : (
+                <img className="brand-avatar-fallback" src={brandLogoWhite} alt="StockStudio Pro" />
+              )}
+            </div>
             <div className="side-license-meta">
               <div className="side-license-top">
                 <span className="side-license-plan" title={licenseMeter.planDisplay}>
@@ -2391,15 +2421,15 @@ function Sidebar({
                 </svg>
               </div>
             </div>
-          )}
-        </div>
-        <div className="side-license-bar-track" aria-label={`License remaining ${licenseMeter.percent}%`}>
-          <div
-            className="side-license-bar-fill"
-            style={{ width: `${licenseMeter.percent}%` }}
-          />
-        </div>
-      </button>
+          </div>
+          <div className="side-license-bar-track" aria-label={`License remaining ${licenseMeter.percent}%`}>
+            <div
+              className="side-license-bar-fill"
+              style={{ width: `${licenseMeter.percent}%` }}
+            />
+          </div>
+        </button>
+      </div>
     </aside>
   )
 }
