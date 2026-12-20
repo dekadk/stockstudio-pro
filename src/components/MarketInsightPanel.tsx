@@ -808,38 +808,7 @@ export default function MarketInsightPanel({
                     : `${cats.length} ${cats.length === 1 ? "category" : "categories"} synced`}
                 </span>
 
-                <span className="mi-agency-open-pill">
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.1"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M15 3h6v6" />
-                    <path d="M10 14 21 3" />
-                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                  </svg>
-                  <span>Open {ag.name}</span>
-                  <svg
-                    className="mi-agency-open-arrow"
-                    width="13"
-                    height="13"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M3.5 8h9M8.5 4l4 4-4 4" />
-                  </svg>
-                </span>
+                <span className="mi-agency-open-pill">Open</span>
               </div>
             </button>
           )

@@ -1703,7 +1703,7 @@ export default function MotionStudioPanel({
                       className="md-btn md-btn--accent"
                       onClick={() => void handleLaunchWebAccountBridge()}
                     >
-                      Generate Code →
+                      Generate Code
                     </button>
                     <button
                       type="button"
@@ -2447,7 +2447,7 @@ export default function MotionStudioPanel({
                             ? `Revise Code (${revisionNotes.length} Note${
                                 revisionNotes.length > 1 ? "s" : ""
                               }) →`
-                            : "Generate Code →"}
+                            : "Generate Code"}
                         </button>
                         <button
                           type="button"

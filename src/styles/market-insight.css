@@ -290,9 +290,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  height: 36px;
-  padding: 0 17px 0 15px;
+  height: 34px;
+  padding: 0 18px;
   border-radius: 999px;
   background: var(--ss-orange);
   color: #111316;
@@ -306,14 +305,6 @@
 
 .mi-agency-card:hover .mi-agency-open-pill {
   background: var(--ss-orange-hover, #ffaa33);
-}
-
-.mi-agency-open-arrow {
-  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-.mi-agency-card:hover .mi-agency-open-arrow {
-  transform: translateX(2.5px);
 }
 
 @media (max-width: 820px) {
