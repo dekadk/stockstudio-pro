@@ -257,7 +257,7 @@ const plans: PricingPlanCard[] = [
       "Termasuk Ekstensi Chrome Vectorizer & Metadata",
       "Perlu perpanjang setiap 3 bulan",
     ],
-    ctaLabel: "Pilih 3 Bulan",
+    ctaLabel: "Ambil 3 Bulan",
     checkoutUrl: LYNK_URL_QUARTERLY,
   },
   {
@@ -273,7 +273,7 @@ const plans: PricingPlanCard[] = [
       "Hemat 42% dibanding paket 3 bulanan",
       "Perlu perpanjang tahun depan",
     ],
-    ctaLabel: "Pilih 1 Tahun",
+    ctaLabel: "Ambil 1 Tahun",
     checkoutUrl: LYNK_URL_YEARLY,
   },
   {
@@ -293,7 +293,7 @@ const plans: PricingPlanCard[] = [
       "Free Update Selamanya Tanpa Batas Versi",
       "Akses Penuh Desktop + Semua Ekstensi Chrome",
     ],
-    ctaLabel: "Ambil Lifetime — Paling Hemat →",
+    ctaLabel: "Ambil Lifetime",
     checkoutUrl: LYNK_URL_LIFETIME,
   },
 ]
@@ -3643,7 +3643,7 @@ function LicensePage({
 
             <button
               type="button"
-              className={plan.featured ? "plan-cta-primary" : "plan-cta-secondary"}
+              className="plan-cta-secondary"
               onClick={() => onBuy(plan.checkoutUrl)}
             >
               {plan.ctaLabel}
