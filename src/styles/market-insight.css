@@ -20,10 +20,15 @@
    ring clearance, 1-click surface, compact Brand Orange capsule CTA).
    ============================================================================ */
 
+/* Responsive multi-column Market Insight agency grid (matches Accounts):
+   - Full Window + Sidebar Collapsed (~1738px content): 4 cards per row (~422px each)
+   - Full Window + Sidebar Expanded  (~1543px content): 3 cards per row (~503px each)
+   - Non-Full / Medium Window        (816px..1231px):   2 cards per row
+   - Narrow / Split Window           (<816px):          1 card per row */
 .mi-agency-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 440px));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+  gap: 16px;
   align-items: stretch;
   width: 100%;
 }
@@ -36,11 +41,11 @@
   font: inherit;
   text-align: left;
   width: 100%;
-  padding: 20px 22px;
+  padding: 18px 20px;
   border-radius: 20px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   cursor: pointer;
   position: relative;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.10);
@@ -146,15 +151,15 @@
 .mi-agency-card-body {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
 }
 
 .mi-agency-logo-ring {
-  width: 68px;
-  height: 68px;
+  width: 60px;
+  height: 60px;
   border-radius: 50%;
-  padding: 7px;
+  padding: 6px;
   background: #232730;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
   display: flex;
@@ -173,7 +178,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  padding: 9px;
+  padding: 8px;
 }
 
 .mi-agency-logo-core img {
@@ -185,7 +190,7 @@
 
 .mi-agency-monogram {
   font-family: var(--ss-font-display, "Space Grotesk", sans-serif);
-  font-size: 20px;
+  font-size: 18.5px;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: #f3f4f6;
@@ -193,7 +198,7 @@
 
 .mi-agency-vsep {
   width: 1px;
-  height: 54px;
+  height: 48px;
   background: rgba(255, 255, 255, 0.09);
   flex: none;
 }
@@ -201,7 +206,7 @@
 .mi-agency-info-col {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 10px;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -210,15 +215,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
 .mi-agency-cat-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
+  gap: 5px;
+  font-size: 12px;
   font-weight: 600;
   color: #e4e6eb;
   white-space: nowrap;
@@ -227,7 +232,7 @@
 .mi-agency-cat-sep {
   width: 1px;
   height: 13px;
-  margin-right: 4px;
+  margin-right: 3px;
   background: rgba(255, 255, 255, 0.14);
   display: inline-block;
 }
