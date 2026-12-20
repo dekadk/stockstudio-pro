@@ -617,23 +617,24 @@
 }
 
 /* Auto-fit pagination stage: the page holds exactly as many rows/cards as fit the viewport,
-   stretched proportionally to fill it (no inner scroll; user flips pages instead). */
+   stretched proportionally to fill it (no inner scroll; user flips pages instead).
+   Scoped strictly to `.is-fit` so `.md-empty-stage` always flex-fills 100% height when empty. */
 .md-stage-scroll.is-fit {
   overflow: hidden;
 }
 
-.md-stage-scroll.is-fit-list {
+.md-stage-scroll.is-fit.is-fit-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: repeat(var(--fit-rows, 8), minmax(54px, 1fr));
   gap: 8px;
 }
 
-.md-stage-scroll.is-fit-list > .md-queue-row {
+.md-stage-scroll.is-fit.is-fit-list > .md-queue-row {
   min-height: 0;
 }
 
-.md-stage-scroll.is-fit-grid {
+.md-stage-scroll.is-fit.is-fit-grid {
   display: flex;
   flex-direction: column;
 }

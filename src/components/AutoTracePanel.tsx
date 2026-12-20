@@ -767,8 +767,12 @@ export default function AutoTracePanel() {
           </div>
 
           <div
-            className={`md-stage-scroll ${pageItems.length > 0 ? "is-fit" : ""} ${
-              viewMode === "grid" ? "is-fit-grid" : "is-fit-list"
+            className={`md-stage-scroll ${
+              pageItems.length > 0
+                ? viewMode === "grid"
+                  ? "is-fit is-fit-grid"
+                  : "is-fit is-fit-list"
+                : ""
             }`}
             ref={setStageEl}
             style={

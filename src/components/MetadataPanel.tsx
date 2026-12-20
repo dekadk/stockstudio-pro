@@ -877,8 +877,12 @@ export default function MetadataPanel({ activeTab, onChangeTab }: MetadataPanelP
               </div>
 
               <div
-                className={`md-stage-scroll ${wsPageItems.length > 0 ? "is-fit" : ""} ${
-                  wsViewMode === "grid" ? "is-fit-grid" : "is-fit-list"
+                className={`md-stage-scroll ${
+                  wsPageItems.length > 0
+                    ? wsViewMode === "grid"
+                      ? "is-fit is-fit-grid"
+                      : "is-fit is-fit-list"
+                    : ""
                 }`}
                 ref={setWsStageEl}
                 style={
@@ -2128,8 +2132,12 @@ export default function MetadataPanel({ activeTab, onChangeTab }: MetadataPanelP
           ) : resMode === "gallery" ? (
             <>
               <div
-                className={`md-stage-scroll ${filteredResultItems.length > 0 ? "is-fit" : ""} ${
-                  resGalleryView === "grid" ? "is-fit-grid" : "is-fit-list"
+                className={`md-stage-scroll ${
+                  resPageItems.length > 0
+                    ? resGalleryView === "grid"
+                      ? "is-fit is-fit-grid"
+                      : "is-fit is-fit-list"
+                    : ""
                 }`}
                 ref={setResStageEl}
                 style={
