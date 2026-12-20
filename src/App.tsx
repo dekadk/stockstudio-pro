@@ -374,6 +374,20 @@ export default function App() {
       return {}
     }
   })
+  const [defaultFlowAccountId, setDefaultFlowAccountId] = useState<string>(() => {
+    try {
+      return localStorage.getItem("stockstudio-default-flow-account") || ""
+    } catch {
+      return ""
+    }
+  })
+  const [pinnedToolAccounts, setPinnedToolAccounts] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("stockstudio-pinned-tool-accounts") || "{}")
+    } catch {
+      return {}
+    }
+  })
   const [liveSessionIds, setLiveSessionIds] = useState<string[]>([])
   const [liveSessionsByAccount, setLiveSessionsByAccount] = useState<
     Record<string, { account_id: string; tool_id: string; current_url: string; is_visible: boolean }>
@@ -857,6 +871,50 @@ export default function App() {
       return next
     })
   }
+  const effectiveDefaultFlowAccountId =
+    (defaultFlowAccountId &&
+      googleFlowAccounts.some((a) => a.id === defaultFlowAccountId) &&
+      defaultFlowAccountId) ||
+    googleFlowAccounts.find((a) => a.favorite)?.id ||
+    googleFlowAccounts[0]?.id ||
+    ""
+  const selectDefaultFlowAccount = (accountId: string) => {
+    setDefaultFlowAccountId(accountId)
+    try {
+      localStorage.setItem("stockstudio-default-flow-account", accountId)
+    } catch {}
+    // Update unpinned studio tools so sidebar/Market Insight launches follow the active default account
+    setToolAccountMap((prev) => {
+      const next = { ...prev }
+      for (const t of studioTools) {
+        if (!pinnedToolAccounts[t.id]) {
+          next[t.id] = accountId
+        }
+      }
+      try {
+        localStorage.setItem("stockstudio-tool-accounts", JSON.stringify(next))
+      } catch {}
+      return next
+    })
+  }
+  const pinToolAccountOverride = (toolId: string, accountId: string | null) => {
+    setPinnedToolAccounts((prev) => {
+      const next = { ...prev }
+      if (!accountId) {
+        delete next[toolId]
+      } else {
+        next[toolId] = accountId
+      }
+      try {
+        localStorage.setItem("stockstudio-pinned-tool-accounts", JSON.stringify(next))
+      } catch {}
+      return next
+    })
+    const effective = accountId || effectiveDefaultFlowAccountId
+    if (effective) {
+      assignToolAccount(toolId, effective)
+    }
+  }
   const refreshLiveSessions = async () => {
     try {
       const sessions = await invoke<
@@ -895,7 +953,11 @@ export default function App() {
       return
     }
     const pool = isAioMetadataTool(tool) ? aioCompatibleAccounts : googleFlowAccounts
-    const preferredId = explicitAccountId ?? toolAccountMap[tool.id]
+    const preferredId =
+      explicitAccountId ??
+      pinnedToolAccounts[tool.id] ??
+      effectiveDefaultFlowAccountId ??
+      toolAccountMap[tool.id]
     const targetAccount =
       pool.find((a) => a.id === preferredId) ??
       (active && pool.some((a) => a.id === active.id) ? active : null) ??
@@ -1025,7 +1087,11 @@ export default function App() {
   }
   const openToolWorkspace = (tool: StudioToolDefinition, explicitAccountId?: string) => {
     const pool = isAioMetadataTool(tool) ? aioCompatibleAccounts : googleFlowAccounts
-    const preferredId = explicitAccountId ?? toolAccountMap[tool.id]
+    const preferredId =
+      explicitAccountId ??
+      pinnedToolAccounts[tool.id] ??
+      effectiveDefaultFlowAccountId ??
+      toolAccountMap[tool.id]
     const targetAccount =
       pool.find((a) => a.id === preferredId) ??
       (active && pool.some((a) => a.id === active.id) ? active : null) ??
@@ -1285,7 +1351,10 @@ export default function App() {
       const toolPool = isAioMetadataTool(currentTool)
         ? aioCompatibleAccounts
         : googleFlowAccounts
-      const preferredAccountId = toolAccountMap[currentTool.id]
+      const preferredAccountId =
+        pinnedToolAccounts[currentTool.id] ??
+        toolAccountMap[currentTool.id] ??
+        effectiveDefaultFlowAccountId
       const selectedToolAccount =
         toolPool.find((a) => a.id === preferredAccountId) ??
         (active && toolPool.some((a) => a.id === active.id) ? active : null) ??
@@ -1795,7 +1864,43 @@ export default function App() {
               </div>
             )}
           {view === "asset-creator" && (
-            <div className="header-actions">
+            <div className="header-actions ac-header-actions">
+              {googleFlowAccounts.length > 0 ? (
+                <label className="ac-top-account-bar" title="Default Google Flow account for Asset Creator">
+                  <ProviderBrandLogo provider="google-flow" size={16} />
+                  <span
+                    className={`ac-top-account-dot ${
+                      liveSessionIds.includes(effectiveDefaultFlowAccountId) ? "is-live" : ""
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <select
+                    className="ac-top-account-select"
+                    aria-label="Default Google Flow account"
+                    value={effectiveDefaultFlowAccountId}
+                    onChange={(e) => selectDefaultFlowAccount(e.target.value)}
+                  >
+                    {googleFlowAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name}
+                        {liveSessionIds.includes(acc.id) ? " · Live" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <button
+                  type="button"
+                  className="secondary ac-add-account-btn"
+                  onClick={() => {
+                    setSelectedAccountProvider("google-flow")
+                    setView("accounts")
+                    handleAddAccount("google-flow")
+                  }}
+                >
+                  + Add Flow Account
+                </button>
+              )}
               <button
                 type="button"
                 className="secondary sync-tools-btn"
@@ -1947,9 +2052,10 @@ export default function App() {
           <AssetCreatorGrid
             tools={assetCreatorTools}
             accounts={googleFlowAccounts}
-            toolAccountMap={toolAccountMap}
+            defaultAccountId={effectiveDefaultFlowAccountId}
+            pinnedToolAccounts={pinnedToolAccounts}
             liveSessionIds={liveSessionIds}
-            onSelectToolAccount={assignToolAccount}
+            onPinToolAccount={pinToolAccountOverride}
             onLaunch={(tool, accountId) => void handleLaunchTool(tool, accountId)}
           />
         ) : view === "motion-studio" ? (
@@ -2488,8 +2594,30 @@ type SidebarIconName =
   | "info"
   | "settings"
 
-function SidebarIcon({ name }: { name: SidebarIconName }) {
-  const common = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true }
+function SidebarIcon({
+  name,
+  size = 16,
+  x,
+  y,
+}: {
+  name: SidebarIconName
+  size?: number
+  x?: number
+  y?: number
+}) {
+  const common = {
+    width: size,
+    height: size,
+    x,
+    y,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  }
   const paths: Record<SidebarIconName, JSX.Element> = {
     accounts: <><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><rect x="14" y="14" width="6" height="6" rx="1" /></>,
     "market-insight": <><path d="M3 3v18h18" /><path d="m19 9-5 5-4-4-3 3" /><path d="M15 9h4v4" /></>,
@@ -2554,80 +2682,371 @@ function resolveSidebarToolIcon(tool: StudioToolDefinition): SidebarIconName {
   return "wand"
 }
 
+function AssetCreatorSchematic({ tool }: { tool: StudioToolDefinition }) {
+  const iconName = resolveSidebarToolIcon(tool)
+  const lowerName = tool.name.toLowerCase()
+
+  if (tool.id === "background" || iconName === "background") {
+    return (
+      <svg
+        className="mastering-schematic is-ac-background"
+        viewBox="0 0 240 160"
+        fill="none"
+        aria-hidden="true"
+      >
+        {/* Full-bleed horizon & layered matte landscape planes */}
+        <circle className="ac-schematic-sun" cx="164" cy="52" r="12" fill="#FE9300" />
+        <path
+          d="M0 118 Q74 88 146 112 T240 98 V160 H0 Z"
+          fill="#1D222B"
+        />
+        <path
+          d="M0 134 Q96 108 176 128 T240 118 V160 H0 Z"
+          fill="#272D39"
+        />
+        {/* Symmetrical composition viewfinder corners: x=[36..204] (36px L/R), y=[28..132] (28px T/B) */}
+        <path
+          d="M36 40 V28 H48 M192 28 H204 V40 M36 120 V132 H48 M192 132 H204 V120"
+          stroke="rgba(236, 238, 242, 0.35)"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    )
+  }
+
+  if (tool.id === "mascot" || iconName === "mascot" || iconName === "bot") {
+    return (
+      <svg
+        className="mastering-schematic is-ac-mascot"
+        viewBox="0 0 240 160"
+        fill="none"
+        aria-hidden="true"
+      >
+        {/* Full-bleed character turnaround center crosshairs */}
+        <line x1="0" y1="80" x2="240" y2="80" stroke="rgba(255,255,255,0.035)" strokeWidth="1" />
+        <line x1="120" y1="0" x2="120" y2="160" stroke="rgba(255,255,255,0.035)" strokeWidth="1" />
+        <g className="mastering-schematic-float">
+          {/* Symmetric ear capsules: x=[74..166] (74px L/R exact) */}
+          <rect x="74" y="68" width="10" height="24" rx="5" fill="#2A303C" stroke="#8C93A3" strokeWidth="1.3" />
+          <rect x="156" y="68" width="10" height="24" rx="5" fill="#2A303C" stroke="#8C93A3" strokeWidth="1.3" />
+          {/* Main character head centered at (120, 80): x=[82..158], y=[44..116] (44px T/B exact) */}
+          <rect
+            x="82"
+            y="44"
+            width="76"
+            height="72"
+            rx="24"
+            fill="#242933"
+            stroke="#ECEEF2"
+            strokeWidth="1.8"
+          />
+          {/* Visor */}
+          <rect
+            x="94"
+            y="61"
+            width="52"
+            height="26"
+            rx="10"
+            fill="#15181F"
+            stroke="rgba(255,255,255,0.10)"
+            strokeWidth="1"
+          />
+          {/* Expressive symmetric eyes at cx=108 & cx=132 (120 ± 12) */}
+          <rect x="105" y="69" width="6" height="10" rx="3" fill="#FE9300" />
+          <rect x="129" y="69" width="6" height="10" rx="3" fill="#FE9300" />
+          {/* Smile */}
+          <path
+            d="M113.5 99 Q120 103.5 126.5 99"
+            stroke="#ECEEF2"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+        </g>
+      </svg>
+    )
+  }
+
+  if (tool.id === "pattern" || iconName === "pattern" || iconName === "grid") {
+    return (
+      <svg
+        className="mastering-schematic is-ac-pattern"
+        viewBox="0 0 240 160"
+        fill="none"
+        aria-hidden="true"
+      >
+        {/* Full-bleed seamless repeat grid */}
+        <path
+          d="M40 0 V160 M80 0 V160 M120 0 V160 M160 0 V160 M200 0 V160 M0 40 H240 M0 80 H240 M0 120 H240"
+          stroke="rgba(255,255,255,0.038)"
+          strokeWidth="1"
+        />
+        {/* Symmetrically centered 2x2 repeat unit: x=[76..164] (76px L/R), y=[36..124] (36px T/B) */}
+        <g className="ac-schematic-tiles">
+          <rect x="76" y="36" width="38" height="38" rx="9" fill="#222731" stroke="rgba(236,238,242,0.55)" strokeWidth="1.35" />
+          <circle cx="95" cy="55" r="7" stroke="#ECEEF2" strokeWidth="1.5" />
+
+          <rect x="126" y="36" width="38" height="38" rx="9" fill="#1D212A" stroke="rgba(236,238,242,0.28)" strokeWidth="1.2" />
+          <path d="M145 47 L153 55 L145 63 L137 55 Z" stroke="#9AA1B0" strokeWidth="1.4" strokeLinejoin="round" />
+
+          <rect x="76" y="86" width="38" height="38" rx="9" fill="#1D212A" stroke="rgba(236,238,242,0.28)" strokeWidth="1.2" />
+          <path d="M95 97 L103 105 L95 113 L87 105 Z" stroke="#9AA1B0" strokeWidth="1.4" strokeLinejoin="round" />
+
+          <rect x="126" y="86" width="38" height="38" rx="9" fill="#222731" stroke="rgba(236,238,242,0.55)" strokeWidth="1.35" />
+          <circle cx="145" cy="105" r="7" stroke="#ECEEF2" strokeWidth="1.5" />
+
+          {/* Exact center seamless repeat node at (120, 80) */}
+          <circle cx="120" cy="80" r="4.5" fill="#FE9300" />
+        </g>
+      </svg>
+    )
+  }
+
+  if (iconName === "shirt" || lowerName.includes("jersey") || lowerName.includes("apparel")) {
+    return (
+      <svg
+        className="mastering-schematic is-ac-apparel"
+        viewBox="0 0 240 160"
+        fill="none"
+        aria-hidden="true"
+      >
+        <line x1="0" y1="80" x2="240" y2="80" stroke="rgba(255,255,255,0.035)" strokeWidth="1" />
+        <line x1="120" y1="0" x2="120" y2="160" stroke="rgba(255,255,255,0.035)" strokeWidth="1" />
+        {/* Symmetrical jersey flat-pattern centered at (120, 80): x=[74..166] (74px L/R), y=[38..122] (38px T/B) */}
+        <g className="mastering-schematic-float">
+          <path
+            d="M98 38 L108 42 C112 48 128 48 132 42 L142 38 L166 54 L156 72 L144 65 V122 H96 V65 L84 72 L74 54 Z"
+            fill="#242933"
+            stroke="#ECEEF2"
+            strokeWidth="1.75"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M108 42 L120 55 L132 42"
+            stroke="#FE9300"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <line x1="120" y1="55" x2="120" y2="122" stroke="rgba(255,255,255,0.14)" strokeWidth="1" strokeDasharray="3 3" />
+        </g>
+      </svg>
+    )
+  }
+
+  return (
+    <svg
+      className="mastering-schematic is-ac-generic"
+      viewBox="0 0 240 160"
+      fill="none"
+      aria-hidden="true"
+    >
+      <line x1="0" y1="80" x2="240" y2="80" stroke="rgba(255,255,255,0.035)" strokeWidth="1" />
+      <line x1="120" y1="0" x2="120" y2="160" stroke="rgba(255,255,255,0.035)" strokeWidth="1" />
+      <circle cx="120" cy="80" r="46" stroke="rgba(255,255,255,0.05)" strokeWidth="1" strokeDasharray="3 3" />
+      {/* Centered 68x68 studio tile: x=[86..154] (86px L/R), y=[46..114] (46px T/B) */}
+      <g className="mastering-schematic-float">
+        <rect
+          x="86"
+          y="46"
+          width="68"
+          height="68"
+          rx="18"
+          fill="#232833"
+          stroke="#ECEEF2"
+          strokeWidth="1.7"
+        />
+        <circle cx="151" cy="49" r="4.5" fill="#FE9300" />
+        <g style={{ color: "#ECEEF2" }}>
+          <SidebarIcon name={iconName} size={28} x={106} y={66} />
+        </g>
+      </g>
+    </svg>
+  )
+}
+
 function AssetCreatorGrid({
   tools,
   accounts,
-  toolAccountMap,
+  defaultAccountId,
+  pinnedToolAccounts,
   liveSessionIds,
-  onSelectToolAccount,
+  onPinToolAccount,
   onLaunch,
 }: {
   tools: StudioToolDefinition[]
   accounts: Account[]
-  toolAccountMap: Record<string, string>
+  defaultAccountId: string
+  pinnedToolAccounts: Record<string, string>
   liveSessionIds: string[]
-  onSelectToolAccount: (toolId: string, accountId: string) => void
+  onPinToolAccount: (toolId: string, accountId: string | null) => void
   onLaunch: (tool: StudioToolDefinition, accountId?: string) => void
 }) {
+  const [openMenuToolId, setOpenMenuToolId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!openMenuToolId) return
+    const close = () => setOpenMenuToolId(null)
+    window.addEventListener("click", close)
+    return () => window.removeEventListener("click", close)
+  }, [openMenuToolId])
+
+  const defaultAccount =
+    accounts.find((a) => a.id === defaultAccountId) || accounts[0] || null
+
   return (
-    <div className="grid">
-      {tools.map((tool) => {
+    <div className="showcase-card-grid">
+      {tools.map((tool, idx) => {
         const isExternal = tool.launchMode === "external-browser"
         const needsAccount = !isExternal && accounts.length === 0
-        const assignedId =
-          (toolAccountMap[tool.id] &&
-            accounts.some((a) => a.id === toolAccountMap[tool.id]) &&
-            toolAccountMap[tool.id]) ||
-          accounts[0]?.id ||
-          ""
+        const pinnedId =
+          pinnedToolAccounts[tool.id] &&
+          accounts.some((a) => a.id === pinnedToolAccounts[tool.id])
+            ? pinnedToolAccounts[tool.id]
+            : null
+        const assignedId = pinnedId || defaultAccount?.id || ""
+        const assignedAccount = accounts.find((a) => a.id === assignedId) || null
         const isAssignedLive =
           !isExternal && Boolean(assignedId) && liveSessionIds.includes(assignedId)
+        const isMenuOpen = openMenuToolId === tool.id
+
+        const subtitleLabel = isExternal
+          ? `${tool.badge || "WEB"} · External Browser`
+          : pinnedId && assignedAccount
+          ? `${tool.badge || "FLOW"} · Pinned: ${assignedAccount.name}`
+          : tool.category || `${tool.badge || "FLOW"} Studio`
+
+        const ctaLabel = needsAccount
+          ? "Setup"
+          : isExternal
+          ? "Open ↗"
+          : isAssignedLive
+          ? "Resume"
+          : "Open"
+
         return (
-          <article className="card uniform-feature-card" key={tool.id}>
-            <div className="card-top is-end">
-              <span
-                className={`badge ${
-                  isExternal ? "badge-info" : isAssignedLive ? "" : "badge-accent"
-                }`}
-              >
-                {isExternal ? tool.badge : isAssignedLive ? "LIVE" : tool.badge}
-              </span>
-            </div>
-            <div className="avatar large feature-emblem">
-              <SidebarIcon name={resolveSidebarToolIcon(tool)} />
-            </div>
-            <h2>{tool.name}</h2>
-            <p className="feature-card-desc">{tool.description}</p>
-            {!isExternal && accounts.length > 0 && (
-              <div className="feature-card-picker">
-                <select
-                  aria-label={`Select account for ${tool.name}`}
-                  value={assignedId}
-                  onChange={(e) => onSelectToolAccount(tool.id, e.target.value)}
-                >
-                  {accounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.name}
-                      {liveSessionIds.includes(acc.id) ? " (Active)" : ""}
-                    </option>
-                  ))}
-                </select>
+          <article
+            key={tool.id}
+            role="button"
+            tabIndex={0}
+            className={`showcase-card ${isAssignedLive ? "is-running" : ""} ${
+              isMenuOpen ? "is-menu-open" : ""
+            }`}
+            style={{ ["--bento-delay" as string]: `${idx * 40}ms` }}
+            onClick={() => onLaunch(tool, isExternal ? undefined : assignedId)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault()
+                onLaunch(tool, isExternal ? undefined : assignedId)
+              }
+            }}
+          >
+            {/* Tier 1: Top Title + Calm Subtitle + Optional Per-Card Account Pin */}
+            <div className="showcase-card-header">
+              <div className="showcase-card-title-row">
+                <h2>{tool.name}</h2>
+                <div className="showcase-card-head-right">
+                  {isAssignedLive && (
+                    <span
+                      className="showcase-live-dot"
+                      title={`Active session (${assignedAccount?.name || "Live"})`}
+                    />
+                  )}
+                  {!isExternal && accounts.length > 1 && (
+                    <div
+                      className="showcase-pin-wrap"
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        className={`showcase-pin-btn ${pinnedId ? "is-pinned" : ""}`}
+                        title={
+                          pinnedId && assignedAccount
+                            ? `Pinned to ${assignedAccount.name} (click to change)`
+                            : `Using default account (${defaultAccount?.name || "Flow"}) — click to override for ${tool.name}`
+                        }
+                        aria-label={`Account override for ${tool.name}`}
+                        aria-expanded={isMenuOpen}
+                        onClick={() =>
+                          setOpenMenuToolId((prev) => (prev === tool.id ? null : tool.id))
+                        }
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          width="13"
+                          height="13"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                          <circle cx="12" cy="7" r="4" />
+                        </svg>
+                      </button>
+                      {isMenuOpen && (
+                        <div className="showcase-pin-popover" role="menu">
+                          <div className="showcase-pin-heading">Account for {tool.name}</div>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className={`showcase-pin-option ${!pinnedId ? "is-selected" : ""}`}
+                            onClick={() => {
+                              onPinToolAccount(tool.id, null)
+                              setOpenMenuToolId(null)
+                            }}
+                          >
+                            <span>Default ({defaultAccount?.name || "Top Bar"})</span>
+                            {!pinnedId && <span className="showcase-pin-check">✓</span>}
+                          </button>
+                          <div className="showcase-pin-divider" />
+                          {accounts.map((acc) => {
+                            const selected = pinnedId === acc.id
+                            const accLive = liveSessionIds.includes(acc.id)
+                            return (
+                              <button
+                                key={acc.id}
+                                type="button"
+                                role="menuitem"
+                                className={`showcase-pin-option ${selected ? "is-selected" : ""}`}
+                                onClick={() => {
+                                  onPinToolAccount(tool.id, acc.id)
+                                  setOpenMenuToolId(null)
+                                }}
+                              >
+                                <span className="showcase-pin-acc-label">
+                                  {acc.name}
+                                  {accLive && <em className="showcase-pin-live">Live</em>}
+                                </span>
+                                {selected && <span className="showcase-pin-check">✓</span>}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
-            )}
-            <button
-              type="button"
-              className="primary wide"
-              disabled={needsAccount}
-              onClick={() => onLaunch(tool, isExternal ? undefined : assignedId)}
-            >
-              {needsAccount
-                ? "Add Account First"
-                : isExternal
-                ? "Open Browser ↗"
-                : isAssignedLive
-                ? "Resume →"
-                : "Open Tool →"}
-            </button>
+              <p className="showcase-card-subtitle">{subtitleLabel}</p>
+            </div>
+
+            {/* Tier 2: Full-Bleed 3:2 Centered Flat-Matte Stage */}
+            <div className="showcase-card-stage">
+              <AssetCreatorSchematic tool={tool} />
+            </div>
+
+            {/* Tier 3: Split Bottom Row — 2-Line Description on Left + Compact Pill CTA on Right */}
+            <div className="showcase-card-footer">
+              <p className="showcase-card-desc">
+                {tool.description || `Open ${tool.name} workspace inside Google Flow.`}
+              </p>
+              <span className="showcase-pill-btn">{ctaLabel}</span>
+            </div>
           </article>
         )
       })}
