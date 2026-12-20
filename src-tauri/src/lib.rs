@@ -20,8 +20,19 @@ const ACCOUNT_POPOVER_LABEL: &str = "account-switcher-popover";
 const ACCOUNT_POPOVER_DATA_EVENT: &str = "stockstudio-account-popover-data";
 const ACCOUNT_SWITCH_EVENT: &str = "stockstudio-account-switch";
 const ACCOUNT_ADD_EVENT: &str = "stockstudio-account-add";
+const LICENSE_CHECKOUT_WINDOW_LABEL: &str = "license-checkout";
+const LICENSE_CHECKOUT_EVENT: &str = "stockstudio-license-checkout-status";
 const POPOVER_BLUR_GRACE_MS: u64 = 250;
 const POPOVER_REOPEN_DEBOUNCE_MS: u64 = 250;
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LicenseCheckoutStatusPayload {
+    state: &'static str,
+    url: String,
+    plan_title: Option<String>,
+    detected_ref_id: Option<String>,
+}
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct AccountMenuEntry {
@@ -480,6 +491,323 @@ fn open_external_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+fn validate_lynk_checkout_entry_url(raw_url: &str) -> Result<url::Url, String> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return Err("empty checkout URL".to_string());
+    }
+    let normalized = if let Some(rest) = trimmed.strip_prefix("http://lynk.id") {
+        if rest.is_empty() || rest.starts_with('/') {
+            format!("https://lynk.id{rest}")
+        } else {
+            trimmed.to_string()
+        }
+    } else if let Some(rest) = trimmed.strip_prefix("http://www.lynk.id") {
+        if rest.is_empty() || rest.starts_with('/') {
+            format!("https://www.lynk.id{rest}")
+        } else {
+            trimmed.to_string()
+        }
+    } else {
+        trimmed.to_string()
+    };
+
+    let parsed = validate_external_url(&normalized)?;
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    if host == "lynk.id" || host == "www.lynk.id" {
+        Ok(parsed)
+    } else {
+        Err("checkout popup only supports official Lynk.id URLs".to_string())
+    }
+}
+
+fn is_safe_checkout_navigation_url(url: &url::Url) -> bool {
+    match url.scheme() {
+        // Allow all standard web payment gateways, bank 3D-Secure redirects, QRIS & e-wallet web flows
+        "https" | "http" => {
+            url.host_str().is_some() && url.username().is_empty() && url.password().is_none()
+        }
+        // Used by payment SDKs for blank frames, QRIS canvas/image downloads, or receipt blobs
+        "about" | "blob" | "data" => true,
+        // Strictly block local/privileged/custom URI schemes from navigating the WebView
+        _ => false,
+    }
+}
+
+fn is_valid_lynk_ref_token(candidate: &str) -> bool {
+    let trimmed = candidate.trim();
+    if trimmed.len() < 8 || trimmed.len() > 64 {
+        return false;
+    }
+    if trimmed.eq_ignore_ascii_case("checkout")
+        || trimmed.eq_ignore_ascii_case("payment")
+        || trimmed.eq_ignore_ascii_case("success")
+        || trimmed.eq_ignore_ascii_case("transactions")
+    {
+        return false;
+    }
+    let has_digit = trimmed.bytes().any(|b| b.is_ascii_digit());
+    let all_safe = trimmed
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    has_digit && all_safe
+}
+
+fn extract_lynk_ref_id_from_url(url: &url::Url) -> Option<String> {
+    for (key, value) in url.query_pairs() {
+        let k = key.to_ascii_lowercase();
+        if matches!(
+            k.as_str(),
+            "ref_id"
+                | "refid"
+                | "reference_id"
+                | "reference"
+                | "merchant_ref"
+                | "trx_id"
+                | "transaction_id"
+                | "order_id"
+        ) && is_valid_lynk_ref_token(&value)
+        {
+            return Some(value.trim().to_string());
+        }
+    }
+
+    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+    if host == "lynk.id" || host == "www.lynk.id" {
+        if let Some(segments) = url.path_segments() {
+            let parts: Vec<&str> = segments.filter(|s| !s.is_empty()).collect();
+            for window in parts.windows(2) {
+                let prefix = window[0].to_ascii_lowercase();
+                let candidate = window[1];
+                if matches!(
+                    prefix.as_str(),
+                    "transaction"
+                        | "transactions"
+                        | "order"
+                        | "orders"
+                        | "payment"
+                        | "payments"
+                        | "receipt"
+                        | "invoice"
+                        | "success"
+                ) && is_valid_lynk_ref_token(candidate)
+                {
+                    return Some(candidate.trim().to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command]
+async fn open_license_checkout(
+    app: tauri::AppHandle,
+    url: String,
+    plan_title: Option<String>,
+) -> Result<String, String> {
+    let validated = validate_lynk_checkout_entry_url(&url)?;
+    let clean_plan = plan_title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
+    let window_title = match &clean_plan {
+        Some(plan) => format!("StockStudio Pro — Checkout ({plan})"),
+        None => "StockStudio Pro — Checkout".to_string(),
+    };
+    let final_url_str = validated.as_str().to_string();
+
+    if let Some(existing) = app.get_webview_window(LICENSE_CHECKOUT_WINDOW_LABEL) {
+        let _ = existing.set_title(&window_title);
+        existing
+            .navigate(validated)
+            .map_err(|e| format!("failed to navigate checkout window: {e}"))?;
+        let _ = existing.unminimize();
+        existing
+            .show()
+            .map_err(|e| format!("failed to show checkout window: {e}"))?;
+        let _ = existing.set_focus();
+        let _ = app.emit(
+            LICENSE_CHECKOUT_EVENT,
+            LicenseCheckoutStatusPayload {
+                state: "opened",
+                url: final_url_str.clone(),
+                plan_title: clean_plan,
+                detected_ref_id: None,
+            },
+        );
+        return Ok(final_url_str);
+    }
+
+    let main_window = app.get_window("main");
+    let scale = main_window
+        .as_ref()
+        .and_then(|w| w.scale_factor().ok())
+        .filter(|s| s.is_finite() && *s > 0.0)
+        .unwrap_or(1.0);
+
+    let work_area = main_window
+        .as_ref()
+        .and_then(|w| {
+            w.current_monitor()
+                .ok()
+                .flatten()
+                .or_else(|| w.primary_monitor().ok().flatten())
+        })
+        .map(|monitor| {
+            let area = monitor.work_area();
+            (
+                area.position.x,
+                area.position.y,
+                area.size.width as i32,
+                area.size.height as i32,
+            )
+        });
+
+    let (target_w, target_h, min_w, min_h) = if let Some((_, _, area_w, area_h)) = work_area {
+        let usable_w = (f64::from(area_w) / scale - 40.0).max(380.0);
+        let usable_h = (f64::from(area_h) / scale - 48.0).max(520.0);
+        let w = 520.0_f64.min(usable_w);
+        let h = 740.0_f64.min(usable_h);
+        (w, h, 380.0_f64.min(w), 520.0_f64.min(h))
+    } else {
+        (520.0, 740.0, 380.0, 520.0)
+    };
+
+    let desired_pos = main_window.as_ref().and_then(|w| {
+        let outer_pos = w.outer_position().ok()?;
+        let outer_size = w.outer_size().ok()?;
+        let phys_w = (target_w * scale).round() as i32;
+        let phys_h = (target_h * scale).round() as i32;
+        let cx = outer_pos.x + (outer_size.width as i32 - phys_w) / 2;
+        let cy = outer_pos.y + (outer_size.height as i32 - phys_h) / 2;
+        let (clamped_x, clamped_y) =
+            clamp_popover_physical_position(cx, cy, phys_w, phys_h, work_area);
+        Some((f64::from(clamped_x) / scale, f64::from(clamped_y) / scale))
+    });
+
+    let load_app = app.clone();
+    let load_plan = clean_plan.clone();
+    let mut builder = tauri::WebviewWindowBuilder::new(
+        &app,
+        LICENSE_CHECKOUT_WINDOW_LABEL,
+        tauri::WebviewUrl::External(validated),
+    )
+    .title(&window_title)
+    .inner_size(target_w, target_h)
+    .min_inner_size(min_w, min_h)
+    .resizable(true)
+    .decorations(true)
+    .shadow(true)
+    .theme(Some(tauri::Theme::Dark))
+    .background_color(tauri::window::Color(19, 22, 27, 255))
+    .focused(true)
+    .on_navigation(|nav_url| is_safe_checkout_navigation_url(nav_url))
+    .on_new_window(|popup_url, _features| {
+        if is_safe_checkout_navigation_url(&popup_url)
+            && matches!(popup_url.scheme(), "https" | "http")
+        {
+            tauri::webview::NewWindowResponse::Allow
+        } else {
+            tauri::webview::NewWindowResponse::Deny
+        }
+    })
+    .on_page_load(move |_webview, payload| {
+        if let tauri::webview::PageLoadEvent::Finished = payload.event() {
+            let current = payload.url();
+            let detected_ref_id = extract_lynk_ref_id_from_url(current);
+            let _ = load_app.emit(
+                LICENSE_CHECKOUT_EVENT,
+                LicenseCheckoutStatusPayload {
+                    state: "navigated",
+                    url: current.as_str().to_string(),
+                    plan_title: load_plan.clone(),
+                    detected_ref_id,
+                },
+            );
+        }
+    });
+
+    if let Some((lx, ly)) = desired_pos {
+        builder = builder.position(lx, ly);
+    } else {
+        builder = builder.center();
+    }
+
+    if let Ok(local_dir) = app.path().app_local_data_dir() {
+        let profile_dir = local_dir.join("checkout-webview");
+        if std::fs::create_dir_all(&profile_dir).is_ok() {
+            builder = builder.data_directory(profile_dir);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    if let Some(ref main_win) = main_window {
+        if let Ok(owner_hwnd) = main_win.hwnd() {
+            builder = builder.owner_raw(owner_hwnd);
+        }
+    }
+
+    let checkout_window = builder
+        .build()
+        .map_err(|e| format!("failed to open checkout window: {e}"))?;
+
+    let close_app = app.clone();
+    let close_url = final_url_str.clone();
+    let close_plan = clean_plan.clone();
+    checkout_window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Destroyed = event {
+            let _ = close_app.emit(
+                LICENSE_CHECKOUT_EVENT,
+                LicenseCheckoutStatusPayload {
+                    state: "closed",
+                    url: close_url.clone(),
+                    plan_title: close_plan.clone(),
+                    detected_ref_id: None,
+                },
+            );
+        }
+    });
+
+    let _ = checkout_window.show();
+    let _ = checkout_window.set_focus();
+
+    let _ = app.emit(
+        LICENSE_CHECKOUT_EVENT,
+        LicenseCheckoutStatusPayload {
+            state: "opened",
+            url: final_url_str.clone(),
+            plan_title: clean_plan,
+            detected_ref_id: None,
+        },
+    );
+
+    Ok(final_url_str)
+}
+
+#[tauri::command]
+fn focus_license_checkout(app: tauri::AppHandle) -> Result<bool, String> {
+    if let Some(win) = app.get_webview_window(LICENSE_CHECKOUT_WINDOW_LABEL) {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+fn close_license_checkout(app: tauri::AppHandle) -> Result<bool, String> {
+    if let Some(win) = app.get_webview_window(LICENSE_CHECKOUT_WINDOW_LABEL) {
+        win.close().map_err(|e| e.to_string())?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
 const EXPANDED_TARGET_WIDTH: f64 = 1280.0;
 const EXPANDED_TARGET_HEIGHT: f64 = 800.0;
 const EXPANDED_MIN_WIDTH: f64 = 1000.0;
@@ -619,6 +947,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             expand_main_window,
             open_external_url,
+            open_license_checkout,
+            focus_license_checkout,
+            close_license_checkout,
             toggle_account_switcher_popover,
             get_account_popover_state,
             hide_account_switcher_popover,
@@ -734,8 +1065,9 @@ pub fn run() {
 mod tests {
     use super::{
         clamp_popover_physical_position, compute_account_popover_size,
-        compute_expanded_logical_bounds, validate_external_url,
-        validate_external_url_with_allowlist, within_window,
+        compute_expanded_logical_bounds, extract_lynk_ref_id_from_url,
+        is_safe_checkout_navigation_url, validate_external_url,
+        validate_external_url_with_allowlist, validate_lynk_checkout_entry_url, within_window,
     };
     use std::time::{Duration, Instant};
 
@@ -916,5 +1248,73 @@ mod tests {
                 "{candidate}"
             );
         }
+    }
+
+    #[test]
+    fn validates_and_normalizes_lynk_checkout_entry_urls() {
+        let ok = validate_lynk_checkout_entry_url("http://lynk.id/dekadk/vp3wodg1lege/checkout")
+            .expect("upgrades http lynk url to https");
+        assert_eq!(ok.as_str(), "https://lynk.id/dekadk/vp3wodg1lege/checkout");
+
+        let ok2 = validate_lynk_checkout_entry_url("  https://www.lynk.id/dekadk  ")
+            .expect("accepts trimmed https www.lynk.id");
+        assert_eq!(ok2.as_str(), "https://www.lynk.id/dekadk");
+
+        for bad in [
+            "",
+            "https://evil-lynk.id/dekadk/checkout",
+            "https://lynk.id.evil.com/checkout",
+            "javascript:alert(1)",
+            "file:///C:/Windows/System32/calc.exe",
+        ] {
+            assert!(
+                validate_lynk_checkout_entry_url(bad).is_err(),
+                "expected error for {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn allows_payment_gateway_navigations_and_blocks_unsafe_schemes() {
+        for safe in [
+            "https://lynk.id/dekadk/vp3wodg1lege/checkout",
+            "https://checkout.xendit.co/web/65a123456789",
+            "https://app.midtrans.com/snap/v4/redirection/abc",
+            "about:blank",
+            "data:image/png;base64,iVBORw0KGgo=",
+        ] {
+            let parsed = url::Url::parse(safe).unwrap();
+            assert!(is_safe_checkout_navigation_url(&parsed), "{safe}");
+        }
+
+        for unsafe_url in [
+            "file:///C:/Users/test/secret.txt",
+            "javascript:alert(1)",
+            "ipc://localhost/test",
+            "tauri://localhost/index.html",
+            "https://user:pass@checkout.xendit.co/pay",
+        ] {
+            let parsed = url::Url::parse(unsafe_url).unwrap();
+            assert!(!is_safe_checkout_navigation_url(&parsed), "{unsafe_url}");
+        }
+    }
+
+    #[test]
+    fn extracts_lynk_ref_id_from_receipt_query_or_path() {
+        let q = url::Url::parse("https://lynk.id/payment/status?ref_id=13f8d23b99a12c").unwrap();
+        assert_eq!(
+            extract_lynk_ref_id_from_url(&q).as_deref(),
+            Some("13f8d23b99a12c")
+        );
+
+        let p = url::Url::parse("https://lynk.id/transactions/LYNK-20261221-88912").unwrap();
+        assert_eq!(
+            extract_lynk_ref_id_from_url(&p).as_deref(),
+            Some("LYNK-20261221-88912")
+        );
+
+        let checkout =
+            url::Url::parse("https://lynk.id/dekadk/vp3wodg1lege/checkout").unwrap();
+        assert_eq!(extract_lynk_ref_id_from_url(&checkout), None);
     }
 }

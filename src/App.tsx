@@ -307,6 +307,13 @@ type ClaimLynkOrderResult = {
   license_key: string
 }
 
+type LicenseCheckoutSessionState = {
+  isOpen: boolean
+  url: string
+  planTitle: string
+  detectedRefId: string
+}
+
 export default function App() {
   const [licensed, setLicensed] = useState(false)
   const [licenseChecking, setLicenseChecking] = useState(true)
@@ -317,6 +324,12 @@ export default function App() {
   const [claimRefId, setClaimRefId] = useState("")
   const [claimBusy, setClaimBusy] = useState(false)
   const [claimedLicenseKeyNotice, setClaimedLicenseKeyNotice] = useState("")
+  const [checkoutSession, setCheckoutSession] = useState<LicenseCheckoutSessionState>({
+    isOpen: false,
+    url: "",
+    planTitle: "",
+    detectedRefId: "",
+  })
   const [licenseRecoveryKind, setLicenseRecoveryKind] = useState<"connection" | "config" | null>(
     null
   )
@@ -480,6 +493,49 @@ export default function App() {
     initToolJobListeners()
     initMetadataEventListeners()
     void restoreLicenseSession()
+  }, [])
+  useEffect(() => {
+    let mounted = true
+    let unlistenCheckout: (() => void) | null = null
+    void listen<{
+      state: "opened" | "navigated" | "closed"
+      url: string
+      planTitle?: string | null
+      detectedRefId?: string | null
+    }>("stockstudio-license-checkout-status", (event) => {
+      if (!mounted || !event.payload) return
+      const payload = event.payload
+      const nextRef = payload.detectedRefId?.trim() || ""
+      if (nextRef) {
+        setClaimRefId((prev) => prev || nextRef)
+      }
+      setCheckoutSession((prev) => {
+        const mergedRef = nextRef || prev.detectedRefId
+        if (payload.state === "closed") {
+          if (mergedRef) {
+            setGateTab((currentTab) => (currentTab === "plans" ? "claim" : currentTab))
+          }
+          return {
+            ...prev,
+            isOpen: false,
+            detectedRefId: mergedRef,
+          }
+        }
+        return {
+          isOpen: true,
+          url: payload.url || prev.url,
+          planTitle: payload.planTitle || prev.planTitle || "Lisensi",
+          detectedRefId: mergedRef,
+        }
+      })
+    }).then((fn) => {
+      if (mounted) unlistenCheckout = fn
+      else fn()
+    })
+    return () => {
+      mounted = false
+      if (unlistenCheckout) unlistenCheckout()
+    }
   }, [])
   const dragSourceRef = useRef<HTMLElement | null>(null)
   const dragPointerIdRef = useRef<number | null>(null)
@@ -805,6 +861,7 @@ export default function App() {
     setLicenseChecking(true); setLicenseError("")
     try {
       const activated = await invoke<LicenseState>("activate_license", { licenseKey: key }); setLicenseState(activated); setKey(""); setLicensed(true)
+      void invoke("close_license_checkout").catch(() => undefined)
       await invoke("expand_main_window"); return
     } catch (error) { setLicenseError(typeof error === "string" && error.trim() ? error : "Server Unavailable") } finally { setLicenseChecking(false) }
   }
@@ -818,6 +875,7 @@ export default function App() {
       })
       setLicenseState(activated)
       setLicensed(true)
+      void invoke("close_license_checkout").catch(() => undefined)
       await invoke("expand_main_window")
     } catch (error) {
       const msg = typeof error === "string" && error.trim() ? error : "Gagal mengaktifkan Trial 7 Hari."
@@ -847,6 +905,7 @@ export default function App() {
       }
       setClaimRefId("")
       setLicensed(true)
+      void invoke("close_license_checkout").catch(() => undefined)
       await invoke("expand_main_window")
     } catch (error) {
       setLicenseError(typeof error === "string" && error.trim() ? error : "Gagal mengklaim pesanan Lynk.id.")
@@ -938,10 +997,36 @@ export default function App() {
       // ignore when not in Tauri runtime
     }
   }
-  const openLicensePurchase = (targetUrl?: string) => {
+  const openExternalCheckoutFallback = async (targetUrl?: string) => {
+    const url = (targetUrl && targetUrl.trim()) || checkoutSession.url || LICENSE_PURCHASE_URL
+    if (!url) return
+    await invoke("open_external_url", { url })
+    void invoke("close_license_checkout").catch(() => undefined)
+  }
+
+  const focusLicenseCheckoutPopup = () => {
+    void invoke("focus_license_checkout").catch(() => undefined)
+  }
+
+  const openLicensePurchase = async (targetUrl?: string, planTitle?: string) => {
     const url = (targetUrl && targetUrl.trim()) || LICENSE_PURCHASE_URL
     if (!url) return
-    return invoke("open_external_url", { url })
+    try {
+      const normalizedUrl = await invoke<string>("open_license_checkout", {
+        url,
+        planTitle: planTitle || null,
+      })
+      setCheckoutSession((prev) => ({
+        ...prev,
+        isOpen: true,
+        url: normalizedUrl || url,
+        planTitle: planTitle || prev.planTitle || "Lisensi",
+      }))
+    } catch {
+      // Bulletproof fallback: if child WebView2 window creation ever fails on restricted OS setups,
+      // gracefully open in default external browser so checkout is never blocked.
+      await invoke("open_external_url", { url })
+    }
   }
   const handleLaunchTool = async (tool: StudioToolDefinition, explicitAccountId?: string) => {
     setToolNotice(null)
@@ -1263,6 +1348,33 @@ export default function App() {
 
           {gateTab === "plans" && (
             <div className="gate-plans-stack">
+              {checkoutSession.isOpen && (
+                <div className="checkout-live-bar is-compact">
+                  <div className="checkout-live-info">
+                    <span className="checkout-live-dot" aria-hidden="true" />
+                    <span>
+                      Checkout <strong>{checkoutSession.planTitle || "Lisensi"}</strong> sedang aktif
+                    </span>
+                  </div>
+                  <div className="checkout-live-actions">
+                    <button
+                      type="button"
+                      className="checkout-bar-btn"
+                      onClick={focusLicenseCheckoutPopup}
+                    >
+                      Tampilkan
+                    </button>
+                    <button
+                      type="button"
+                      className="checkout-bar-btn is-subtle"
+                      onClick={() => void openExternalCheckoutFallback(checkoutSession.url)}
+                      title="Buka halaman checkout di browser default (Chrome/Edge)"
+                    >
+                      Browser Luar
+                    </button>
+                  </div>
+                </div>
+              )}
               {plans.map((plan) => (
                 <div
                   key={plan.id}
@@ -1299,9 +1411,9 @@ export default function App() {
                           ? "btn-brand-orange btn-compact"
                           : "btn-plan-outline"
                       }
-                      onClick={() => void openLicensePurchase(plan.checkoutUrl)}
+                      onClick={() => void openLicensePurchase(plan.checkoutUrl, plan.name)}
                     >
-                      Beli via Lynk.id →
+                      {plan.ctaLabel}
                     </button>
                   </div>
                 </div>
@@ -2105,11 +2217,15 @@ export default function App() {
           <LicensePage
             licenseState={licenseState}
             claimedKeyNotice={claimedLicenseKeyNotice}
+            checkoutSession={checkoutSession}
             onDismissClaimedKey={() => setClaimedLicenseKeyNotice("")}
-            onBuy={(checkoutUrl) => void openLicensePurchase(checkoutUrl)}
+            onBuy={(checkoutUrl, planTitle) => void openLicensePurchase(checkoutUrl, planTitle)}
+            onFocusCheckout={focusLicenseCheckoutPopup}
+            onOpenExternalCheckout={(checkoutUrl) => void openExternalCheckoutFallback(checkoutUrl)}
             onActivatedNewLicense={(nextState, issuedKey) => {
               setLicenseState(nextState)
               if (issuedKey) setClaimedLicenseKeyNotice(issuedKey)
+              void invoke("close_license_checkout").catch(() => undefined)
             }}
             onDeactivate={() => void deactivateCurrentDevice()}
           />
@@ -3476,15 +3592,21 @@ function MasteringGrid({
 function LicensePage({
   licenseState,
   claimedKeyNotice,
+  checkoutSession,
   onDismissClaimedKey,
   onBuy,
+  onFocusCheckout,
+  onOpenExternalCheckout,
   onActivatedNewLicense,
   onDeactivate,
 }: {
   licenseState: LicenseState | null
   claimedKeyNotice: string
+  checkoutSession: LicenseCheckoutSessionState
   onDismissClaimedKey: () => void
-  onBuy: (checkoutUrl?: string) => void
+  onBuy: (checkoutUrl?: string, planTitle?: string) => void
+  onFocusCheckout: () => void
+  onOpenExternalCheckout: (checkoutUrl?: string) => void
   onActivatedNewLicense: (nextState: LicenseState, issuedKey?: string) => void
   onDeactivate: () => void
 }) {
@@ -3496,6 +3618,12 @@ function LicensePage({
   const [upgradeClaimEmail, setUpgradeClaimEmail] = useState("")
   const [upgradeClaimRef, setUpgradeClaimRef] = useState("")
   const [upgradeMessage, setUpgradeMessage] = useState("")
+
+  useEffect(() => {
+    if (checkoutSession.detectedRefId) {
+      setUpgradeClaimRef((prev) => prev || checkoutSession.detectedRefId)
+    }
+  }, [checkoutSession.detectedRefId])
 
   const refreshDevices = async () => {
     setDevicesError("")
@@ -3592,6 +3720,38 @@ function LicensePage({
         </div>
       )}
 
+      {checkoutSession.isOpen && (
+        <div className="checkout-live-bar">
+          <div className="checkout-live-info">
+            <span className="checkout-live-dot" aria-hidden="true" />
+            <div>
+              <strong>
+                Jendela Checkout Paket {checkoutSession.planTitle || "Lisensi"} sedang aktif
+              </strong>
+              <span>
+                Selesaikan pembayaran di pop-up StockStudio Pro, atau buka di browser luar jika Anda ingin memakai metode autofill browser Anda.
+              </span>
+            </div>
+          </div>
+          <div className="checkout-live-actions">
+            <button
+              type="button"
+              className="checkout-bar-btn"
+              onClick={onFocusCheckout}
+            >
+              Tampilkan Pop-up
+            </button>
+            <button
+              type="button"
+              className="checkout-bar-btn is-subtle"
+              onClick={() => onOpenExternalCheckout(checkoutSession.url)}
+            >
+              Buka di Browser Luar
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="plan-grid">
         {plans.map((plan, idx) => (
           <section
@@ -3648,7 +3808,7 @@ function LicensePage({
             <button
               type="button"
               className="plan-cta-secondary"
-              onClick={() => onBuy(plan.checkoutUrl)}
+              onClick={() => onBuy(plan.checkoutUrl, plan.name)}
             >
               {plan.ctaLabel}
             </button>
