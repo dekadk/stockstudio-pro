@@ -13,7 +13,7 @@ import {
   saveAccounts,
   type AccountProviderId,
 } from "./services/account-store"
-import { initToolJobListeners, useToolJobs } from "./services/tool-job-store"
+import { initToolJobListeners, useToolJobs, type ToolJobsSnapshot } from "./services/tool-job-store"
 import {
   initMetadataEventListeners,
   useMetadataStore,
@@ -1969,12 +1969,7 @@ export default function App() {
           />
         ) : view === "mastering" ? (
           <MasteringGrid
-            running={{
-              upscaler: toolJobs.upscaler.running,
-              bgRemover: toolJobs.bgRemover.running,
-              autoTrace: toolJobs.autoTrace.running,
-              converter: toolJobs.converter.running,
-            }}
+            jobs={toolJobs}
             onOpenTool={(target) => setView(target)}
           />
         ) : view === "converter" ? (
@@ -2640,79 +2635,542 @@ function AssetCreatorGrid({
   )
 }
 
+function MasteringSchematic({
+  kind,
+}: {
+  kind: "upscaler" | "remove-bg" | "auto-trace" | "converter"
+}) {
+  if (kind === "upscaler") {
+    return (
+      <svg
+        className="mastering-schematic is-upscaler"
+        viewBox="0 0 260 112"
+        fill="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <clipPath id="ss-up-left">
+            <rect x="24" y="14" width="106" height="84" rx="8" />
+          </clipPath>
+          <clipPath id="ss-up-right">
+            <rect x="130" y="14" width="106" height="84" rx="8" />
+          </clipPath>
+        </defs>
+        {/* Outer frame */}
+        <rect
+          x="24"
+          y="14"
+          width="212"
+          height="84"
+          rx="8"
+          fill="rgba(12, 14, 18, 0.72)"
+          stroke="rgba(255, 255, 255, 0.12)"
+          strokeWidth="1"
+        />
+        {/* Left: low-res pixelated blocks */}
+        <g clipPath="url(#ss-up-left)" opacity="0.65">
+          <rect x="34" y="54" width="16" height="16" fill="rgba(255,255,255,0.10)" />
+          <rect x="50" y="38" width="16" height="16" fill="rgba(255,255,255,0.16)" />
+          <rect x="50" y="54" width="16" height="16" fill="rgba(255,255,255,0.12)" />
+          <rect x="66" y="28" width="16" height="16" fill="rgba(255,255,255,0.20)" />
+          <rect x="66" y="44" width="16" height="16" fill="rgba(255,255,255,0.14)" />
+          <rect x="66" y="60" width="16" height="16" fill="rgba(255,255,255,0.09)" />
+          <rect x="82" y="44" width="16" height="16" fill="rgba(255,255,255,0.17)" />
+          <rect x="82" y="60" width="16" height="16" fill="rgba(255,255,255,0.11)" />
+          <rect x="98" y="54" width="16" height="16" fill="rgba(255,255,255,0.14)" />
+          <rect x="114" y="38" width="16" height="16" fill="rgba(255,255,255,0.18)" />
+          <rect x="114" y="54" width="16" height="16" fill="rgba(255,255,255,0.12)" />
+          <rect x="34" y="70" width="96" height="28" fill="rgba(255,255,255,0.05)" />
+        </g>
+        {/* Right: razor-sharp 4K vector-crisp peaks + sun */}
+        <g clipPath="url(#ss-up-right)">
+          <path
+            d="M130 98 L162 46 L186 72 L208 38 L236 98 Z"
+            fill="rgba(254, 147, 0, 0.16)"
+            stroke="rgba(254, 147, 0, 0.78)"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M162 46 L172 62 L152 62 Z"
+            fill="rgba(255, 255, 255, 0.18)"
+          />
+          <circle
+            cx="198"
+            cy="31"
+            r="7"
+            fill="rgba(254, 147, 0, 0.85)"
+          />
+          <path
+            d="M142 86 H224 M142 74 H224"
+            stroke="rgba(255, 255, 255, 0.06)"
+            strokeWidth="1"
+          />
+        </g>
+        {/* Interactive split divider */}
+        <g className="mastering-schematic-mover">
+          <line
+            x1="130"
+            y1="10"
+            x2="130"
+            y2="102"
+            stroke="#FE9300"
+            strokeWidth="1.6"
+          />
+          <circle
+            cx="130"
+            cy="56"
+            r="9"
+            fill="#16181C"
+            stroke="#FE9300"
+            strokeWidth="1.6"
+          />
+          <path
+            d="M127.5 53 L124.5 56 L127.5 59 M132.5 53 L135.5 56 L132.5 59"
+            stroke="#FE9300"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+        {/* Micro badges */}
+        <text
+          x="35"
+          y="29"
+          fill="rgba(255,255,255,0.45)"
+          fontSize="8.5"
+          fontFamily="JetBrains Mono, monospace"
+          fontWeight="600"
+        >
+          1X
+        </text>
+        <text
+          x="206"
+          y="29"
+          fill="#FE9300"
+          fontSize="8.5"
+          fontFamily="JetBrains Mono, monospace"
+          fontWeight="700"
+        >
+          4X
+        </text>
+      </svg>
+    )
+  }
+
+  if (kind === "remove-bg") {
+    return (
+      <svg
+        className="mastering-schematic is-remove-bg"
+        viewBox="0 0 260 112"
+        fill="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <pattern
+            id="ss-alpha-checker"
+            width="10"
+            height="10"
+            patternUnits="userSpaceOnUse"
+          >
+            <rect width="5" height="5" fill="rgba(255,255,255,0.08)" />
+            <rect x="5" y="5" width="5" height="5" fill="rgba(255,255,255,0.08)" />
+          </pattern>
+        </defs>
+        {/* Alpha checkerboard plate */}
+        <rect
+          x="34"
+          y="16"
+          width="192"
+          height="80"
+          rx="8"
+          fill="url(#ss-alpha-checker)"
+          stroke="rgba(255, 255, 255, 0.12)"
+          strokeWidth="1"
+        />
+        {/* Cutout bounding dashed guide */}
+        <rect
+          x="90"
+          y="24"
+          width="80"
+          height="64"
+          rx="10"
+          stroke="rgba(254, 147, 0, 0.45)"
+          strokeWidth="1.2"
+          strokeDasharray="4 4"
+        />
+        {/* Corner precision ticks */}
+        <path
+          d="M84 32 V22 H94 M166 22 H176 V32 M84 80 V90 H94 M166 90 H176 V80"
+          stroke="#FE9300"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {/* Floating isolated subject silhouette */}
+        <g className="mastering-schematic-float">
+          <ellipse
+            cx="130"
+            cy="84"
+            rx="24"
+            ry="4"
+            fill="rgba(0, 0, 0, 0.45)"
+          />
+          <path
+            d="M130 28 C144 28 154 39 154 53 C154 67 143 78 130 78 C117 78 106 67 106 53 C106 39 116 28 130 28 Z"
+            fill="rgba(26, 29, 36, 0.94)"
+            stroke="#FFFFFF"
+            strokeWidth="1.6"
+          />
+          <path
+            d="M121 53 L127.5 59.5 L140 46.5"
+            stroke="#FE9300"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      </svg>
+    )
+  }
+
+  if (kind === "auto-trace") {
+    return (
+      <svg
+        className="mastering-schematic is-auto-trace"
+        viewBox="0 0 260 112"
+        fill="none"
+        aria-hidden="true"
+      >
+        {/* Subtle blueprint grid */}
+        <rect
+          x="24"
+          y="14"
+          width="212"
+          height="84"
+          rx="8"
+          fill="rgba(12, 14, 18, 0.68)"
+          stroke="rgba(255, 255, 255, 0.11)"
+          strokeWidth="1"
+        />
+        {/* Left: stepped bitmap staircase */}
+        <path
+          d="M38 78 H54 V66 H70 V54 H86 V42 H102"
+          stroke="rgba(255, 255, 255, 0.34)"
+          strokeWidth="2"
+          strokeLinecap="square"
+        />
+        <path
+          d="M106 56 H122"
+          stroke="rgba(255, 255, 255, 0.28)"
+          strokeWidth="1.2"
+          strokeDasharray="3 3"
+        />
+        {/* Right: smooth Bézier curve with tangent handles & nodes */}
+        <g className="mastering-schematic-bezier">
+          {/* Control handles */}
+          <line
+            x1="130"
+            y1="78"
+            x2="130"
+            y2="42"
+            stroke="rgba(255, 255, 255, 0.35)"
+            strokeWidth="1"
+          />
+          <line
+            x1="218"
+            y1="34"
+            x2="180"
+            y2="34"
+            stroke="rgba(255, 255, 255, 0.35)"
+            strokeWidth="1"
+          />
+          <circle cx="130" cy="42" r="2.8" fill="#16181C" stroke="rgba(255,255,255,0.65)" strokeWidth="1.2" />
+          <circle cx="180" cy="34" r="2.8" fill="#16181C" stroke="rgba(255,255,255,0.65)" strokeWidth="1.2" />
+          {/* Main smooth Bézier vector stroke */}
+          <path
+            d="M130 78 C130 46 176 34 218 34"
+            stroke="#FE9300"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          {/* Anchor nodes */}
+          <rect
+            x="126.5"
+            y="74.5"
+            width="7"
+            height="7"
+            rx="1.5"
+            fill="#FFFFFF"
+            stroke="#FE9300"
+            strokeWidth="1.4"
+          />
+          <rect
+            x="166.5"
+            y="43.5"
+            width="7"
+            height="7"
+            rx="1.5"
+            fill="#FE9300"
+            stroke="#16181C"
+            strokeWidth="1.2"
+          />
+          <rect
+            x="214.5"
+            y="30.5"
+            width="7"
+            height="7"
+            rx="1.5"
+            fill="#FFFFFF"
+            stroke="#FE9300"
+            strokeWidth="1.4"
+          />
+        </g>
+      </svg>
+    )
+  }
+
+  return (
+    <svg
+      className="mastering-schematic is-optimizer"
+      viewBox="0 0 260 112"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect
+        x="24"
+        y="14"
+        width="212"
+        height="84"
+        rx="8"
+        fill="rgba(12, 14, 18, 0.68)"
+        stroke="rgba(255, 255, 255, 0.11)"
+        strokeWidth="1"
+      />
+      {/* Left: overlapping un-welded shapes */}
+      <g opacity="0.52">
+        <circle cx="64" cy="56" r="18" stroke="rgba(255,255,255,0.55)" strokeWidth="1.3" strokeDasharray="3 3" />
+        <circle cx="84" cy="56" r="18" stroke="rgba(255,255,255,0.55)" strokeWidth="1.3" strokeDasharray="3 3" />
+      </g>
+      {/* Arrow */}
+      <path
+        d="M116 56 H138 M133 51 L138 56 L133 61"
+        stroke="rgba(255,255,255,0.4)"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Right: single cleanly welded silhouette */}
+      <g className="mastering-schematic-weld">
+        <path
+          d="M174 38 C181 38 187 42 190 47 C193 42 199 38 206 38 C216 38 224 46 224 56 C224 66 216 74 206 74 C199 74 193 70 190 65 C187 70 181 74 174 74 C164 74 156 66 156 56 C156 46 164 38 174 38 Z"
+          fill="rgba(254, 147, 0, 0.14)"
+          stroke="#FE9300"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+        <rect x="187" y="44" width="6" height="6" rx="1.2" fill="#FFFFFF" stroke="#FE9300" strokeWidth="1.2" />
+        <rect x="187" y="62" width="6" height="6" rx="1.2" fill="#FFFFFF" stroke="#FE9300" strokeWidth="1.2" />
+      </g>
+    </svg>
+  )
+}
+
 function MasteringGrid({
-  running,
+  jobs,
   onOpenTool,
 }: {
-  running: { upscaler: boolean; bgRemover: boolean; autoTrace: boolean; converter: boolean }
+  jobs: ToolJobsSnapshot
   onOpenTool: (target: "upscaler" | "remove-bg" | "auto-trace" | "converter") => void
 }) {
+  const computePercent = (current: number, total: number, explicit?: number) => {
+    if (typeof explicit === "number" && explicit > 0) return Math.min(100, Math.round(explicit))
+    if (total > 0) return Math.min(100, Math.round((current / total) * 100))
+    return 0
+  }
+
   const items: Array<{
     id: "upscaler" | "remove-bg" | "auto-trace" | "converter"
     name: string
+    pipeline: string
+    engineNote: string
     description: string
     icon: SidebarIconName
     isRunning: boolean
-    cta: string
+    progressPercent: number
+    progressText: string
+    completedCount: number
+    queuedCount: number
   }> = [
     {
       id: "upscaler",
       name: "Upscaler",
-      description: "Upscale images cleanly to microstock resolution (min 3000 px).",
+      pipeline: "JPG / PNG → 4K UHD",
+      engineNote: "Min 3000px · Batch Local",
+      description: "Upscale images cleanly to microstock resolution (min 3000 px) without artifacts.",
       icon: "maximize",
-      isRunning: running.upscaler,
-      cta: "Open Upscaler →",
+      isRunning: jobs.upscaler.running,
+      progressPercent: computePercent(
+        jobs.upscaler.progress.current,
+        jobs.upscaler.progress.total,
+        jobs.upscaler.progress.percent
+      ),
+      progressText:
+        jobs.upscaler.progress.total > 0
+          ? `${jobs.upscaler.progress.current}/${jobs.upscaler.progress.total} files`
+          : jobs.upscaler.stage === "downloading"
+          ? "Downloading model…"
+          : "Upscaling…",
+      completedCount: jobs.upscaler.summary?.succeeded ?? 0,
+      queuedCount: jobs.upscaler.items.length,
     },
     {
       id: "remove-bg",
       name: "Remove BG",
-      description: "Isolate subjects with transparent PNG output and halo-free edges.",
+      pipeline: "PNG / JPG → Alpha PNG",
+      engineNote: "Halo-Free Cutout · Local",
+      description: "Isolate subjects with clean transparent PNG output and refined edge matting.",
       icon: "scissors",
-      isRunning: running.bgRemover,
-      cta: "Open Remove BG →",
+      isRunning: jobs.bgRemover.running,
+      progressPercent: computePercent(
+        jobs.bgRemover.progress.current,
+        jobs.bgRemover.progress.total,
+        jobs.bgRemover.progress.percent
+      ),
+      progressText:
+        jobs.bgRemover.progress.total > 0
+          ? `${jobs.bgRemover.progress.current}/${jobs.bgRemover.progress.total} files`
+          : jobs.bgRemover.stage === "downloading"
+          ? "Downloading model…"
+          : "Removing BG…",
+      completedCount: jobs.bgRemover.summary?.succeeded ?? 0,
+      queuedCount: jobs.bgRemover.items.length,
     },
     {
       id: "auto-trace",
       name: "Auto-Trace",
-      description: "Trace PNG/JPG images into smooth, ripple-free microstock EPS vectors.",
+      pipeline: "PNG / JPG → EPS-10",
+      engineNote: "Smooth Bézier Vectorizer",
+      description: "Trace raster PNG/JPG artwork into smooth, ripple-free microstock EPS vectors.",
       icon: "wand",
-      isRunning: running.autoTrace,
-      cta: "Open Auto-Trace →",
+      isRunning: jobs.autoTrace.running,
+      progressPercent: computePercent(
+        jobs.autoTrace.progress.current,
+        jobs.autoTrace.progress.total
+      ),
+      progressText:
+        jobs.autoTrace.progress.total > 0
+          ? `${jobs.autoTrace.progress.current}/${jobs.autoTrace.progress.total} files`
+          : "Tracing…",
+      completedCount: jobs.autoTrace.summary?.succeeded ?? 0,
+      queuedCount: jobs.autoTrace.items.length,
     },
     {
       id: "converter",
       name: "Vector Optimizer",
-      description: "Optimize SVG logos, mascots, and patterns to microstock EPS.",
+      pipeline: "SVG → Clean EPS-10",
+      engineNote: "Path Weld & Node Cleanup",
+      description: "Optimize SVG logos, mascots, and seamless patterns into agency-ready EPS.",
       icon: "layers",
-      isRunning: running.converter,
-      cta: "Open Optimizer →",
+      isRunning: jobs.converter.running,
+      progressPercent: computePercent(
+        jobs.converter.progress.current,
+        jobs.converter.progress.total
+      ),
+      progressText:
+        jobs.converter.progress.total > 0
+          ? `${jobs.converter.progress.current}/${jobs.converter.progress.total} files`
+          : "Optimizing…",
+      completedCount: jobs.converter.summary?.succeeded ?? 0,
+      queuedCount: jobs.converter.items.length,
     },
   ]
 
   return (
-    <div className="grid">
-      {items.map((item) => (
-        <article className="card uniform-feature-card" key={item.id}>
-          <div className="card-top is-end">
-            {item.isRunning ? (
-              <span className="badge badge-accent">RUNNING</span>
-            ) : (
-              <span className="badge badge-muted">LOCAL</span>
+    <div className="mastering-bento-grid">
+      {items.map((item, idx) => (
+        <button
+          type="button"
+          key={item.id}
+          className={`mastering-bento-card is-${item.id} ${
+            item.isRunning ? "is-running" : ""
+          }`}
+          style={{ ["--bento-delay" as string]: `${idx * 45}ms` }}
+          onClick={() => onOpenTool(item.id)}
+        >
+          <div className="mastering-bento-visual">
+            <div className="mastering-bento-glow" aria-hidden="true" />
+            <div className="mastering-bento-grain" aria-hidden="true" />
+            <div className="mastering-bento-visual-bar">
+              <span className="mastering-pipeline-pill">{item.pipeline}</span>
+              {item.isRunning ? (
+                <span className="mastering-status-pill is-running">
+                  <span className="mastering-status-dot" aria-hidden="true" />
+                  RUNNING
+                </span>
+              ) : (
+                <span className="mastering-status-pill">LOCAL</span>
+              )}
+            </div>
+            <MasteringSchematic kind={item.id} />
+          </div>
+
+          <div className="mastering-bento-body">
+            <div className="mastering-bento-heading">
+              <span className="mastering-bento-icon" aria-hidden="true">
+                <SidebarIcon name={item.icon} />
+              </span>
+              <h2>{item.name}</h2>
+            </div>
+            <p className="mastering-bento-desc">{item.description}</p>
+
+            {item.isRunning && (
+              <div className="mastering-bento-progress">
+                <div className="mastering-bento-progress-track">
+                  <div
+                    className="mastering-bento-progress-fill"
+                    style={{ width: `${Math.max(8, item.progressPercent)}%` }}
+                  />
+                </div>
+                <span className="mastering-bento-progress-label">
+                  {item.progressText} · {item.progressPercent}%
+                </span>
+              </div>
             )}
+
+            <div className="mastering-bento-footer">
+              <span className="mastering-bento-meta">
+                {item.isRunning ? (
+                  "Active background job"
+                ) : item.completedCount > 0 ? (
+                  <>
+                    <span className="mastering-meta-dot is-done" aria-hidden="true" />
+                    {item.completedCount} {item.completedCount === 1 ? "file" : "files"} ready
+                  </>
+                ) : item.queuedCount > 0 ? (
+                  `${item.queuedCount} queued`
+                ) : (
+                  item.engineNote
+                )}
+              </span>
+              <span className="mastering-bento-cta">
+                <span>{item.isRunning ? "View Progress" : "Open Studio"}</span>
+                <svg
+                  className="mastering-bento-arrow"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3.5 8h9M8.5 4l4 4-4 4" />
+                </svg>
+              </span>
+            </div>
           </div>
-          <div className="avatar large feature-emblem">
-            <SidebarIcon name={item.icon} />
-          </div>
-          <h2>{item.name}</h2>
-          <p className="feature-card-desc">{item.description}</p>
-          <button
-            type="button"
-            className="primary wide"
-            onClick={() => onOpenTool(item.id)}
-          >
-            {item.isRunning ? "View Progress →" : item.cta}
-          </button>
-        </article>
+        </button>
       ))}
     </div>
   )
