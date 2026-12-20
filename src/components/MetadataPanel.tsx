@@ -148,6 +148,66 @@ function AssetThumb({
   return <MediaPlaceholderIcon mediaType={mediaType} />
 }
 
+interface FitLayout {
+  pageSize: number
+  cols: number
+  rows: number
+}
+
+/**
+ * Auto-fit pagination: measures the real stage viewport and returns exactly how many
+ * list rows (or grid cards) fit WITHOUT scrolling, so no manual "per page" is needed.
+ * Rows/cards are then stretched to fill the stage proportionally.
+ */
+function useFitLayout(
+  el: HTMLElement | null,
+  mode: "list" | "grid",
+  gridBodyPx: number
+): FitLayout {
+  const [layout, setLayout] = useState<FitLayout>({ pageSize: 12, cols: 1, rows: 12 })
+
+  useEffect(() => {
+    if (!el) return
+    const LIST_ROW_MIN = 54
+    const LIST_GAP = 8
+    const GRID_GAP = 11
+    const GRID_MIN_COL = 210
+
+    const compute = () => {
+      const cs = window.getComputedStyle(el)
+      const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
+      const padY = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)
+      const availW = el.clientWidth - padX
+      const availH = el.clientHeight - padY
+      if (availW <= 0 || availH <= 0) return
+
+      let next: FitLayout
+      if (mode === "list") {
+        const rows = Math.max(1, Math.floor((availH + LIST_GAP) / (LIST_ROW_MIN + LIST_GAP)))
+        next = { pageSize: rows, cols: 1, rows }
+      } else {
+        const cols = Math.max(1, Math.floor((availW + GRID_GAP) / (GRID_MIN_COL + GRID_GAP)))
+        const cardW = (availW - (cols - 1) * GRID_GAP) / cols
+        const cardMinH = Math.max(120, (cardW * 10) / 16) * 0.78 + gridBodyPx
+        const rows = Math.max(1, Math.floor((availH + GRID_GAP) / (cardMinH + GRID_GAP)))
+        next = { pageSize: rows * cols, cols, rows }
+      }
+      setLayout((prev) =>
+        prev.pageSize === next.pageSize && prev.cols === next.cols && prev.rows === next.rows
+          ? prev
+          : next
+      )
+    }
+
+    compute()
+    const ro = new ResizeObserver(() => compute())
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [el, mode, gridBodyPx])
+
+  return layout
+}
+
 export default function MetadataPanel({ activeTab, onChangeTab }: MetadataPanelProps) {
   const store = useMetadataStore()
 
@@ -159,7 +219,9 @@ export default function MetadataPanel({ activeTab, onChangeTab }: MetadataPanelP
   const [wsStatusFilter, setWsStatusFilter] = useState("")
   const [wsSelectedIds, setWsSelectedIds] = useState<Set<string>>(() => new Set())
   const [wsPage, setWsPage] = useState(1)
-  const [wsPageSize, setWsPageSize] = useState(50)
+  const [wsStageEl, setWsStageEl] = useState<HTMLDivElement | null>(null)
+  const wsFit = useFitLayout(wsStageEl, wsViewMode, 66)
+  const wsPageSize = wsFit.pageSize
 
   // HUD Accordion sections (5 canonical sections)
   const [openSections, setOpenSections] = useState({
@@ -186,7 +248,27 @@ export default function MetadataPanel({ activeTab, onChangeTab }: MetadataPanelP
   const [resMediaFilter, setResMediaFilter] = useState("")
   const [resSelectedIds, setResSelectedIds] = useState<Set<string>>(() => new Set())
   const [resPage, setResPage] = useState(1)
-  const [resPageSize, setResPageSize] = useState(50)
+  const [resStageEl, setResStageEl] = useState<HTMLDivElement | null>(null)
+  const resFit = useFitLayout(resStageEl, resGalleryView, 82)
+  const resPageSize = resFit.pageSize
+
+  // Keep the first visible item in view when the auto-fit page size changes (resize / view toggle)
+  const wsPrevSizeRef = useRef(wsPageSize)
+  useEffect(() => {
+    const prev = wsPrevSizeRef.current
+    if (prev !== wsPageSize) {
+      setWsPage((p) => Math.floor(((p - 1) * prev) / wsPageSize) + 1)
+      wsPrevSizeRef.current = wsPageSize
+    }
+  }, [wsPageSize])
+  const resPrevSizeRef = useRef(resPageSize)
+  useEffect(() => {
+    const prev = resPrevSizeRef.current
+    if (prev !== resPageSize) {
+      setResPage((p) => Math.floor(((p - 1) * prev) / resPageSize) + 1)
+      resPrevSizeRef.current = resPageSize
+    }
+  }, [resPageSize])
   const [activeCsvPlatform, setActiveCsvPlatform] = useState("adobe_stock")
   const [exportingCsv, setExportingCsv] = useState(false)
 
@@ -871,7 +953,18 @@ export default function MetadataPanel({ activeTab, onChangeTab }: MetadataPanelP
                 </div>
               </div>
 
-              <div className="md-stage-scroll">
+              <div
+                className={`md-stage-scroll ${wsPageItems.length > 0 ? "is-fit" : ""} ${
+                  wsViewMode === "grid" ? "is-fit-grid" : "is-fit-list"
+                }`}
+                ref={setWsStageEl}
+                style={
+                  {
+                    ["--fit-rows" as string]: wsFit.rows,
+                    ["--fit-cols" as string]: wsFit.cols,
+                  } as React.CSSProperties
+                }
+              >
                 {wsPageItems.length === 0 ? (
                   <div className="md-empty-stage">
                     <div className="md-empty-icon">
@@ -956,7 +1049,7 @@ export default function MetadataPanel({ activeTab, onChangeTab }: MetadataPanelP
                     )
                   })
                 ) : (
-                  <div className="md-card-grid">
+                  <div className="md-card-grid is-fit">
                     {wsPageItems.map((item) => {
                       const isRunning = item.status === "running"
                       const isSelected = wsSelectedIds.has(item.id)
@@ -1015,22 +1108,6 @@ export default function MetadataPanel({ activeTab, onChangeTab }: MetadataPanelP
               {filteredWorkspaceItems.length > 0 && (
                 <div className="md-pagination">
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span>Per page</span>
-                    <select
-                      className="md-select"
-                      style={{ width: 68, height: 24, fontSize: 11 }}
-                      value={wsPageSize}
-                      onChange={(e) => {
-                        setWsPageSize(Number(e.target.value))
-                        setWsPage(1)
-                      }}
-                    >
-                      {[25, 50, 100, 200].map((n) => (
-                        <option key={n} value={n}>
-                          {n}
-                        </option>
-                      ))}
-                    </select>
                     <span className="tabular-nums">
                       Showing {(wsSafePage - 1) * wsPageSize + 1}–
                       {Math.min(wsSafePage * wsPageSize, filteredWorkspaceItems.length)} of{" "}
@@ -2127,9 +2204,20 @@ export default function MetadataPanel({ activeTab, onChangeTab }: MetadataPanelP
             </div>
           ) : resMode === "gallery" ? (
             <>
-              <div className="md-stage-scroll">
+              <div
+                className={`md-stage-scroll ${filteredResultItems.length > 0 ? "is-fit" : ""} ${
+                  resGalleryView === "grid" ? "is-fit-grid" : "is-fit-list"
+                }`}
+                ref={setResStageEl}
+                style={
+                  {
+                    ["--fit-rows" as string]: resFit.rows,
+                    ["--fit-cols" as string]: resFit.cols,
+                  } as React.CSSProperties
+                }
+              >
                 {resGalleryView === "grid" ? (
-                  <div className="md-card-grid">
+                  <div className="md-card-grid is-fit">
                     {resPageItems.map((item) => {
                       const checked = resSelectedIds.has(item.id)
                       return (

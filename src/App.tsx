@@ -1606,7 +1606,11 @@ export default function App() {
         updateProgress={updateProgress}
         onInstallUpdate={() => void handleDirectUpdateInstall()}
       />
-      <main className="content">
+      <main
+        className={`content ${
+          view === "metadata" || view === "motion-studio" ? "is-fill" : ""
+        }`}
+      >
         <header>
           <div>
             <div className="eyebrow">

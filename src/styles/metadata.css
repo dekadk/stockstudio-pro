@@ -616,6 +616,50 @@
   gap: 8px;
 }
 
+/* Auto-fit pagination stage: the page holds exactly as many rows/cards as fit the viewport,
+   stretched proportionally to fill it (no inner scroll; user flips pages instead). */
+.md-stage-scroll.is-fit {
+  overflow: hidden;
+}
+
+.md-stage-scroll.is-fit-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(var(--fit-rows, 8), minmax(54px, 1fr));
+  gap: 8px;
+}
+
+.md-stage-scroll.is-fit-list > .md-queue-row {
+  min-height: 0;
+}
+
+.md-stage-scroll.is-fit-grid {
+  display: flex;
+  flex-direction: column;
+}
+
+.md-card-grid.is-fit {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-columns: repeat(var(--fit-cols, 3), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--fit-rows, 3), minmax(0, 1fr));
+}
+
+.md-card-grid.is-fit > .md-grid-card {
+  min-height: 0;
+}
+
+.md-card-grid.is-fit .md-grid-thumb {
+  flex: 1 1 0;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+
+.md-card-grid.is-fit .md-grid-thumb img {
+  position: absolute;
+  inset: 0;
+}
+
 /* Empty Drop State */
 .md-empty-stage {
   flex: 1;

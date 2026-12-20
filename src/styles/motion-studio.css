@@ -9,9 +9,8 @@
    Prevents right sidebar accordion expansions from stretching the workspace
    or player height in both Full Window and Non-Full Window modes. */
 .md-shell.ms2-shell {
-  flex: none;
-  height: clamp(500px, calc(100vh - 180px), 940px);
-  max-height: calc(100vh - 140px);
+  /* Height is supplied by `.app > .content.is-fill > .md-shell` (exact remaining viewport). */
+  min-height: 460px;
 }
 
 .md-shell.ms2-shell .md-workspace-layout {
