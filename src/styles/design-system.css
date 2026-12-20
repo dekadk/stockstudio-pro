@@ -226,12 +226,12 @@ button:disabled {
   --sb-row: 38px;
   --sb-radius: 8px;
 
-  /* Derived alignment geometry (zero hardcoded px drift) */
-  --sb-inset: calc((var(--sb-row) - var(--sb-icon)) / 2);          /* 11px */
-  --sb-spine: calc(var(--sb-pad) + var(--sb-row) / 2);             /* 29px — single icon spine */
-  --sb-band: calc(var(--sb-row) + 2 * var(--sb-pad));              /* 58px — fixed header band */
-  --sb-section: calc(var(--sb-row) / 2);                           /* 19px — group separation */
-  --sidebar-width-icon: calc(var(--sb-row) + 2 * var(--sb-pad));   /* 58px — square icon rail */
+  /* Derived alignment geometry (accounts for 1px borders on aside & nav buttons) */
+  --sb-inset: calc((var(--sb-row) - var(--sb-icon) - 2px) / 2);          /* 10px (+1px border = 11px) */
+  --sb-spine: calc(var(--sb-pad) + var(--sb-row) / 2 + 1px);             /* 30px — exact center spine */
+  --sb-band: calc(var(--sb-row) + 2 * var(--sb-pad));                    /* 58px — fixed header band */
+  --sb-section: calc(var(--sb-row) / 2);                                 /* 19px — group separation */
+  --sidebar-width-icon: calc(var(--sb-row) + 2 * var(--sb-pad) + 2px);   /* 60px (58px inner = 10+38+10) */
 
   background: var(--ss-bg-primary);
   padding: 16px;
@@ -523,7 +523,7 @@ aside button.side-bottom-btn {
   gap: 8px;
   border: 1px solid transparent;
   border-radius: var(--sb-radius);
-  padding: 8px calc((var(--sb-row) - 28px) / 2);
+  padding: 8px calc((var(--sb-row) - 28px - 2px) / 2);
   background: transparent;
   color: var(--ss-text-secondary);
   cursor: pointer;
