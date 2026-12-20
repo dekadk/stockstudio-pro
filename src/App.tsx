@@ -2644,73 +2644,64 @@ function MasteringSchematic({
     return (
       <svg
         className="mastering-schematic is-upscaler"
-        viewBox="0 0 240 164"
+        viewBox="0 0 240 160"
         fill="none"
         aria-hidden="true"
       >
         <defs>
           <clipPath id="ss-up-l">
-            <rect x="34" y="26" width="86" height="112" rx="10" />
+            <rect x="0" y="0" width="120" height="160" />
           </clipPath>
           <clipPath id="ss-up-r">
-            <rect x="120" y="26" width="86" height="112" rx="10" />
+            <rect x="120" y="0" width="120" height="160" />
           </clipPath>
         </defs>
-        {/* Clean inner artwork card */}
-        <rect
-          x="34"
-          y="26"
-          width="172"
-          height="112"
-          rx="10"
-          fill="#181B20"
-          stroke="rgba(255, 255, 255, 0.09)"
-          strokeWidth="1"
-        />
-        {/* Left: stepped coarse blocks */}
+        {/* Full-bleed Left Half: low-res pixelated mountain blocks */}
         <g clipPath="url(#ss-up-l)">
-          <rect x="46" y="92" width="18" height="18" fill="#2A2E37" />
-          <rect x="64" y="74" width="18" height="18" fill="#323742" />
-          <rect x="64" y="92" width="18" height="18" fill="#2A2E37" />
-          <rect x="82" y="56" width="18" height="18" fill="#3B414E" />
-          <rect x="82" y="74" width="18" height="18" fill="#323742" />
-          <rect x="82" y="92" width="18" height="18" fill="#2A2E37" />
-          <rect x="100" y="74" width="20" height="18" fill="#323742" />
-          <rect x="100" y="92" width="20" height="18" fill="#2A2E37" />
-          <rect x="34" y="110" width="86" height="28" fill="#23272F" />
+          <rect x="0" y="0" width="120" height="160" fill="#13161B" />
+          <rect x="24" y="108" width="24" height="24" fill="#232831" />
+          <rect x="48" y="84" width="24" height="24" fill="#2B303B" />
+          <rect x="48" y="108" width="24" height="24" fill="#232831" />
+          <rect x="72" y="60" width="24" height="24" fill="#353B48" />
+          <rect x="72" y="84" width="24" height="24" fill="#2B303B" />
+          <rect x="72" y="108" width="24" height="24" fill="#232831" />
+          <rect x="96" y="84" width="24" height="24" fill="#2B303B" />
+          <rect x="96" y="108" width="24" height="24" fill="#232831" />
+          <rect x="0" y="132" width="120" height="28" fill="#1C2027" />
         </g>
-        {/* Right: crisp high-res silhouette */}
+        {/* Full-bleed Right Half: razor-sharp 4K vector-crisp peaks + sun */}
         <g clipPath="url(#ss-up-r)">
-          <circle cx="174" cy="54" r="10" fill="#FE9300" />
+          <rect x="120" y="0" width="120" height="160" fill="#151920" />
+          <circle cx="184" cy="48" r="12" fill="#FE9300" />
           <path
-            d="M112 138 L148 72 L172 102 L190 82 L214 138 Z"
-            fill="#343944"
+            d="M104 160 L152 68 L182 108 L204 82 L244 160 Z"
+            fill="#2E3440"
           />
           <path
-            d="M112 138 L148 72 L162 90 L144 138 Z"
-            fill="#454B59"
+            d="M104 160 L152 68 L168 90 L146 160 Z"
+            fill="#3F4655"
           />
         </g>
-        {/* Clean vertical split slider */}
+        {/* Full-height centered split slider at x=120, cy=80 */}
         <g className="mastering-schematic-mover">
           <line
             x1="120"
-            y1="20"
+            y1="0"
             x2="120"
-            y2="144"
-            stroke="#ECEEF2"
+            y2="160"
+            stroke="rgba(236, 238, 242, 0.85)"
             strokeWidth="1.5"
           />
           <circle
             cx="120"
-            cy="82"
-            r="11"
-            fill="#232730"
+            cy="80"
+            r="12"
+            fill="#1E222A"
             stroke="#ECEEF2"
             strokeWidth="1.5"
           />
           <path
-            d="M117 79 L114 82 L117 85 M123 79 L126 82 L123 85"
+            d="M116.5 77 L113.5 80 L116.5 83 M123.5 77 L126.5 80 L123.5 83"
             stroke="#FE9300"
             strokeWidth="1.5"
             strokeLinecap="round"
@@ -2725,59 +2716,50 @@ function MasteringSchematic({
     return (
       <svg
         className="mastering-schematic is-remove-bg"
-        viewBox="0 0 240 164"
+        viewBox="0 0 240 160"
         fill="none"
         aria-hidden="true"
       >
         <defs>
           <pattern
             id="ss-calm-checker"
-            width="16"
-            height="16"
+            width="20"
+            height="20"
             patternUnits="userSpaceOnUse"
           >
-            <rect width="8" height="8" fill="#1E2128" />
-            <rect x="8" width="8" height="8" fill="#171A20" />
-            <rect y="8" width="8" height="8" fill="#171A20" />
-            <rect x="8" y="8" width="8" height="8" fill="#1E2128" />
+            <rect width="10" height="10" fill="#191D24" />
+            <rect x="10" width="10" height="10" fill="#13161B" />
+            <rect y="10" width="10" height="10" fill="#13161B" />
+            <rect x="10" y="10" width="10" height="10" fill="#191D24" />
           </pattern>
         </defs>
-        {/* Checkerboard canvas */}
+        {/* Full-bleed edge-to-edge alpha checkerboard (no wasted outer moat) */}
+        <rect x="0" y="0" width="240" height="160" fill="url(#ss-calm-checker)" />
+        {/* Symmetrically centered cutout guide: x=[68..172], y=[28..132] */}
         <rect
-          x="34"
-          y="26"
-          width="172"
-          height="112"
-          rx="10"
-          fill="url(#ss-calm-checker)"
-          stroke="rgba(255, 255, 255, 0.09)"
-          strokeWidth="1"
-        />
-        {/* Subtle cutout guide */}
-        <rect
-          x="78"
-          y="38"
-          width="84"
-          height="88"
-          rx="16"
+          x="68"
+          y="28"
+          width="104"
+          height="104"
+          rx="22"
           stroke="rgba(255, 255, 255, 0.20)"
-          strokeWidth="1.2"
+          strokeWidth="1.25"
           strokeDasharray="4 4"
         />
-        {/* Isolated clean object */}
+        {/* Isolated clean object dead-center at (120, 80) */}
         <g className="mastering-schematic-float">
           <circle
             cx="120"
-            cy="82"
-            r="28"
-            fill="#2B303A"
+            cy="80"
+            r="32"
+            fill="#252A34"
             stroke="#ECEEF2"
             strokeWidth="1.75"
           />
           <path
-            d="M109 82.5 L116.5 90 L132 74.5"
+            d="M107.5 80.5 L116 89 L133.5 71.5"
             stroke="#FE9300"
-            strokeWidth="2.4"
+            strokeWidth="2.5"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -2790,42 +2772,35 @@ function MasteringSchematic({
     return (
       <svg
         className="mastering-schematic is-auto-trace"
-        viewBox="0 0 240 164"
+        viewBox="0 0 240 160"
         fill="none"
         aria-hidden="true"
       >
-        <rect
-          x="34"
-          y="26"
-          width="172"
-          height="112"
-          rx="10"
-          fill="#181B20"
-          stroke="rgba(255, 255, 255, 0.09)"
-          strokeWidth="1"
-        />
-        {/* Left raster steps */}
+        {/* Full-bleed artboard with subtle center crosshairs (no nested inner box) */}
+        <line x1="0" y1="80" x2="240" y2="80" stroke="rgba(255,255,255,0.035)" strokeWidth="1" />
+        <line x1="120" y1="0" x2="120" y2="160" stroke="rgba(255,255,255,0.035)" strokeWidth="1" />
+        {/* Left raster steps: x=[36..104], y=[56..112] */}
         <path
-          d="M54 110 H70 V94 H86 V78 H102"
-          stroke="#5A606E"
-          strokeWidth="2.2"
+          d="M36 112 H53 V94 H70 V76 H87 V58 H104"
+          stroke="#5E6575"
+          strokeWidth="2.4"
           strokeLinecap="square"
         />
-        {/* Right smooth vector curve & handles */}
+        {/* Right smooth Bézier curve & handles: x=[124..200], y=[48..112] -> exact 36px L/R & 44px T/B margin */}
         <g className="mastering-schematic-bezier">
-          <line x1="114" y1="108" x2="114" y2="62" stroke="#6E7585" strokeWidth="1.2" />
-          <line x1="186" y1="54" x2="146" y2="54" stroke="#6E7585" strokeWidth="1.2" />
-          <circle cx="114" cy="62" r="3.2" fill="#181B20" stroke="#9CA2B0" strokeWidth="1.3" />
-          <circle cx="146" cy="54" r="3.2" fill="#181B20" stroke="#9CA2B0" strokeWidth="1.3" />
+          <line x1="124" y1="112" x2="124" y2="56" stroke="#6E7585" strokeWidth="1.25" />
+          <line x1="200" y1="48" x2="156" y2="48" stroke="#6E7585" strokeWidth="1.25" />
+          <circle cx="124" cy="56" r="3.4" fill="#13161B" stroke="#9CA2B0" strokeWidth="1.35" />
+          <circle cx="156" cy="48" r="3.4" fill="#13161B" stroke="#9CA2B0" strokeWidth="1.35" />
           <path
-            d="M114 108 C114 66 150 54 186 54"
+            d="M124 112 C124 62 158 48 200 48"
             stroke="#ECEEF2"
-            strokeWidth="2.5"
+            strokeWidth="2.6"
             strokeLinecap="round"
           />
-          <rect x="110" y="104" width="8" height="8" rx="2" fill="#FE9300" />
-          <rect x="143" y="65" width="8" height="8" rx="2" fill="#181B20" stroke="#ECEEF2" strokeWidth="1.6" />
-          <rect x="182" y="50" width="8" height="8" rx="2" fill="#FE9300" />
+          <rect x="120" y="108" width="8" height="8" rx="2" fill="#FE9300" />
+          <rect x="152" y="61" width="8" height="8" rx="2" fill="#13161B" stroke="#ECEEF2" strokeWidth="1.6" />
+          <rect x="196" y="44" width="8" height="8" rx="2" fill="#FE9300" />
         </g>
       </svg>
     )
@@ -2834,48 +2809,49 @@ function MasteringSchematic({
   return (
     <svg
       className="mastering-schematic is-optimizer"
-      viewBox="0 0 240 164"
+      viewBox="0 0 240 160"
       fill="none"
       aria-hidden="true"
     >
-      <rect
-        x="34"
-        y="26"
-        width="172"
-        height="112"
-        rx="10"
-        fill="#181B20"
-        stroke="rgba(255, 255, 255, 0.09)"
-        strokeWidth="1"
-      />
-      {/* Left: unmerged overlapping wireframes */}
+      {/* Full-bleed artboard with subtle center crosshairs (no nested inner box) */}
+      <line x1="0" y1="80" x2="240" y2="80" stroke="rgba(255,255,255,0.035)" strokeWidth="1" />
+      <line x1="120" y1="0" x2="120" y2="160" stroke="rgba(255,255,255,0.035)" strokeWidth="1" />
+      {/* Left: unmerged overlapping circles — exact bounds x=[36..104], y=[58..102] */}
       <circle
-        cx="72"
-        cy="82"
-        r="19"
-        stroke="#5F6574"
-        strokeWidth="1.4"
-        strokeDasharray="3.5 3.5"
+        cx="58"
+        cy="80"
+        r="22"
+        stroke="#636A7A"
+        strokeWidth="1.5"
+        strokeDasharray="3.8 3.8"
       />
       <circle
-        cx="92"
-        cy="82"
-        r="19"
-        stroke="#5F6574"
-        strokeWidth="1.4"
-        strokeDasharray="3.5 3.5"
+        cx="82"
+        cy="80"
+        r="22"
+        stroke="#636A7A"
+        strokeWidth="1.5"
+        strokeDasharray="3.8 3.8"
       />
-      {/* Right: clean welded union shape */}
+      {/* Subtle center transition arrow at x=[115..125], cy=80 */}
+      <path
+        d="M115 80 H125 M121.5 76.5 L125 80 L121.5 83.5"
+        stroke="#555B68"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {/* Right: exact boolean arc union of r=22 circles at cx=158 & cx=182 — exact bounds x=[136..204], y=[58..102] (36px margin on both L & R) */}
       <g className="mastering-schematic-weld">
         <path
-          d="M148 61 C155.5 61 162 65 165.5 71 C169 65 175.5 61 183 61 C194 61 203 70.4 203 82 C203 93.6 194 103 183 103 C175.5 103 169 99 165.5 93 C162 99 155.5 103 148 103 C137 103 128 93.6 128 82 C128 70.4 137 61 148 61 Z"
-          fill="#262B34"
+          d="M 170 61.56 A 22 22 0 1 1 170 98.44 A 22 22 0 1 1 170 61.56 Z"
+          fill="#242933"
           stroke="#ECEEF2"
-          strokeWidth="2"
+          strokeWidth="2.1"
           strokeLinejoin="round"
         />
-        <rect x="162" y="67.5" width="7" height="7" rx="1.6" fill="#FE9300" />
-        <rect x="162" y="89.5" width="7" height="7" rx="1.6" fill="#FE9300" />
+        <rect x="166.5" y="58.06" width="7" height="7" rx="1.6" fill="#FE9300" />
+        <rect x="166.5" y="94.94" width="7" height="7" rx="1.6" fill="#FE9300" />
       </g>
     </svg>
   )
