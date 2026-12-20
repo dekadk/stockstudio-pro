@@ -115,19 +115,19 @@ type LicenseDevicesResponse = {
   devices: LicenseDeviceInfo[]
 }
 const licensePlanLabel = (plan: string) =>
-  ({
-    five_minutes: "5 Minutes",
-    one_day: "1 Day",
-    seven_days: "Trial 7 Hari",
-    trial_7d: "Trial 7 Hari",
-    thirty_days: "30 Days",
-    pro_monthly: "Pro Bulanan",
-    pro_quarterly: "Pro 3 Bulan",
-    three_months: "Pro 3 Bulan",
-    one_year: "Pro 1 Tahun",
-    pro_yearly: "Pro 1 Tahun",
-    lifetime: "Lifetime Pro",
-  }[plan] || plan)
+({
+  five_minutes: "5 Minutes",
+  one_day: "1 Day",
+  seven_days: "Trial 7 Hari",
+  trial_7d: "Trial 7 Hari",
+  thirty_days: "30 Days",
+  pro_monthly: "Pro Bulanan",
+  pro_quarterly: "Pro 3 Bulan",
+  three_months: "Pro 3 Bulan",
+  one_year: "Pro 1 Tahun",
+  pro_yearly: "Pro 1 Tahun",
+  lifetime: "Lifetime Pro",
+}[plan] || plan)
 const licenseTypeLabel = (state: LicenseState | null) => {
   if (!state) return "—"
   if (state.license_type === "perpetual" || state.lifetime) return "Perpetual (Lifetime)"
@@ -145,8 +145,8 @@ const licenseExpiryLabel = (state: LicenseState | null) =>
   state?.lifetime || state?.license_type === "perpetual"
     ? "Never (Lifetime)"
     : state?.expires_at
-    ? new Date(state.expires_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
-    : "—"
+      ? new Date(state.expires_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })
+      : "—"
 const licenseDevicesLabel = (state: LicenseState | null) =>
   state && typeof state.device_limit === "number" && state.device_limit > 0
     ? `${state.devices_used ?? 1} / ${state.device_limit} Devices`
@@ -189,10 +189,10 @@ function computeLicenseProgress(state: LicenseState | null, nowMs: number) {
     state.plan === "trial_7d" || state.plan === "seven_days"
       ? 7
       : state.plan === "pro_quarterly" || state.plan === "three_months"
-      ? 90
-      : state.billing_interval === "yearly"
-      ? 365
-      : 30
+        ? 90
+        : state.billing_interval === "yearly"
+          ? 365
+          : 30
   const totalMs =
     Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs
       ? endMs - startMs
@@ -328,7 +328,7 @@ export default function App() {
     try {
       return JSON.parse(
         localStorage.getItem("stockstudio-profile") ||
-          '{"name":"StockStudio Pro","avatar":null}'
+        '{"name":"StockStudio Pro","avatar":null}'
       )
     } catch {
       return { name: "StockStudio Pro", avatar: null }
@@ -344,7 +344,7 @@ export default function App() {
           return normalizeRemoteStudioTools(parsed)
         }
       }
-    } catch {}
+    } catch { }
     return [...STUDIO_TOOLS]
   })
   const [toolsSyncing, setToolsSyncing] = useState(false)
@@ -578,7 +578,7 @@ export default function App() {
       .then((items) => {
         if (mounted && Array.isArray(items)) setDownloads(items)
       })
-      .catch(() => {})
+      .catch(() => { })
     void listen<DownloadRecord[]>("stockstudio-downloads-updated", (event) => {
       if (mounted && Array.isArray(event.payload)) setDownloads(event.payload)
     }).then((fn) => {
@@ -676,9 +676,9 @@ export default function App() {
     () =>
       selectedAccountProvider
         ? accounts.filter(
-            (a) =>
-              normalizeAccountProvider(a.provider) === selectedAccountProvider
-          )
+          (a) =>
+            normalizeAccountProvider(a.provider) === selectedAccountProvider
+        )
         : [],
     [accounts, selectedAccountProvider]
   )
@@ -799,7 +799,8 @@ export default function App() {
   const activateLicense = async () => {
     if (!key.trim() || !deviceId) { setLicenseError("Masukkan License Key yang valid."); return }
     setLicenseChecking(true); setLicenseError("")
-    try { const activated=await invoke<LicenseState>("activate_license", { licenseKey: key }); setLicenseState(activated); setKey(""); setLicensed(true)
+    try {
+      const activated = await invoke<LicenseState>("activate_license", { licenseKey: key }); setLicenseState(activated); setKey(""); setLicensed(true)
       await invoke("expand_main_window"); return
     } catch (error) { setLicenseError(typeof error === "string" && error.trim() ? error : "Server Unavailable") } finally { setLicenseChecking(false) }
   }
@@ -882,7 +883,7 @@ export default function App() {
     setDefaultFlowAccountId(accountId)
     try {
       localStorage.setItem("stockstudio-default-flow-account", accountId)
-    } catch {}
+    } catch { }
     // Update unpinned studio tools so sidebar/Market Insight launches follow the active default account
     setToolAccountMap((prev) => {
       const next = { ...prev }
@@ -893,7 +894,7 @@ export default function App() {
       }
       try {
         localStorage.setItem("stockstudio-tool-accounts", JSON.stringify(next))
-      } catch {}
+      } catch { }
       return next
     })
   }
@@ -907,7 +908,7 @@ export default function App() {
       }
       try {
         localStorage.setItem("stockstudio-pinned-tool-accounts", JSON.stringify(next))
-      } catch {}
+      } catch { }
       return next
     })
     const effective = accountId || effectiveDefaultFlowAccountId
@@ -990,7 +991,7 @@ export default function App() {
       setStudioTools(normalized)
       try {
         localStorage.setItem("stockstudio-remote-tools", JSON.stringify(remote))
-      } catch {}
+      } catch { }
       if (showNotice) {
         setToolNotice({
           text: `Synced ${normalized.length} studio tool${normalized.length === 1 ? "" : "s"} from server.`,
@@ -1017,7 +1018,7 @@ export default function App() {
       .then((ver) => {
         if (ver) setAppVersion(ver)
       })
-      .catch(() => {})
+      .catch(() => { })
   }, [])
   useEffect(() => {
     if (!licensed) return
@@ -1046,7 +1047,7 @@ export default function App() {
       const next = !prev
       try {
         localStorage.setItem("stockstudio-sidebar-collapsed", next ? "1" : "0")
-      } catch {}
+      } catch { }
       return next
     })
   }
@@ -1057,7 +1058,7 @@ export default function App() {
     setUpdateInstallState("downloading")
     setUpdateProgress(0)
     try {
-      await invoke("close_google_flow").catch(() => {})
+      await invoke("close_google_flow").catch(() => { })
       let downloaded = 0
       let total = 0
       await availableUpdate.downloadAndInstall((event) => {
@@ -1368,10 +1369,10 @@ export default function App() {
         currentTool.id === "background"
           ? "Background Studio"
           : currentTool.id === "mascot"
-          ? "Mascot Studio"
-          : currentTool.id === "pattern"
-          ? "Pattern Studio"
-          : currentTool.name
+            ? "Mascot Studio"
+            : currentTool.id === "pattern"
+              ? "Pattern Studio"
+              : currentTool.name
       return (
         <div className={`app ${fullView ? "full" : ""}`}>
           {!fullView && (
@@ -1613,98 +1614,98 @@ export default function App() {
               {view === "settings"
                 ? "SETTINGS"
                 : view === "asset-creator"
-                ? "ASSET CREATOR"
-                : view === "motion-studio"
-                ? "MOTION STUDIO"
-                : view === "mastering" ||
-                  view === "converter" ||
-                  view === "auto-trace" ||
-                  view === "upscaler" ||
-                  view === "remove-bg"
-                ? "MASTERING"
-                : view === "accounts"
-                ? selectedAccountProvider
-                  ? `ACCOUNTS / ${getAccountProviderMeta(selectedAccountProvider).name.toUpperCase()}`
-                  : "ACCOUNTS"
-                : view === "market-insight"
-                ? selectedMarketAgencyId
-                  ? `MARKET INSIGHT / ${(
-                      marketCatalog?.agencies.find((a) => a.id === selectedMarketAgencyId)
-                        ?.name || selectedMarketAgencyId
-                    ).toUpperCase()}`
-                  : "MARKET INSIGHT"
-                : view === "metadata"
-                ? `METADATA / ${metadataTab.toUpperCase()}`
-                : view.toUpperCase()}
+                  ? "ASSET CREATOR"
+                  : view === "motion-studio"
+                    ? "MOTION STUDIO"
+                    : view === "mastering" ||
+                      view === "converter" ||
+                      view === "auto-trace" ||
+                      view === "upscaler" ||
+                      view === "remove-bg"
+                      ? "MASTERING"
+                      : view === "accounts"
+                        ? selectedAccountProvider
+                          ? `ACCOUNTS / ${getAccountProviderMeta(selectedAccountProvider).name.toUpperCase()}`
+                          : "ACCOUNTS"
+                        : view === "market-insight"
+                          ? selectedMarketAgencyId
+                            ? `MARKET INSIGHT / ${(
+                              marketCatalog?.agencies.find((a) => a.id === selectedMarketAgencyId)
+                                ?.name || selectedMarketAgencyId
+                            ).toUpperCase()}`
+                            : "MARKET INSIGHT"
+                          : view === "metadata"
+                            ? `METADATA / ${metadataTab.toUpperCase()}`
+                            : view.toUpperCase()}
             </div>
             <h1>
               {view === "settings"
                 ? "Settings"
                 : view === "downloads"
-                ? "Downloads"
-                : view === "market-insight"
-                ? marketCatalog?.agencies.find((a) => a.id === selectedMarketAgencyId)?.name ||
-                  "Market Insight"
-                : view === "metadata"
-                ? "Metadata"
-                : view === "asset-creator"
-                ? "Asset Creator"
-                : view === "motion-studio"
-                ? "Motion Studio"
-                : view === "mastering"
-                ? "Mastering"
-                : view === "converter"
-                ? "Vector Optimizer"
-                : view === "auto-trace"
-                ? "Auto-Trace"
-                : view === "upscaler"
-                ? "AI Image Upscaler"
-                : view === "remove-bg"
-                ? "Remove Background"
-                : view === "license"
-                ? "License"
-                : view === "updates"
-                ? "Updates"
-                : view === "info"
-                ? "How to Use StockStudio Pro"
-                : selectedAccountProvider
-                ? getAccountProviderMeta(selectedAccountProvider).name
-                : "Accounts"}
+                  ? "Downloads"
+                  : view === "market-insight"
+                    ? marketCatalog?.agencies.find((a) => a.id === selectedMarketAgencyId)?.name ||
+                    "Market Insight"
+                    : view === "metadata"
+                      ? "Metadata"
+                      : view === "asset-creator"
+                        ? "Asset Creator"
+                        : view === "motion-studio"
+                          ? "Motion Studio"
+                          : view === "mastering"
+                            ? "Mastering"
+                            : view === "converter"
+                              ? "Vector Optimizer"
+                              : view === "auto-trace"
+                                ? "Auto-Trace"
+                                : view === "upscaler"
+                                  ? "AI Image Upscaler"
+                                  : view === "remove-bg"
+                                    ? "Remove Background"
+                                    : view === "license"
+                                      ? "License"
+                                      : view === "updates"
+                                        ? "Updates"
+                                        : view === "info"
+                                          ? "How to Use StockStudio Pro"
+                                          : selectedAccountProvider
+                                            ? getAccountProviderMeta(selectedAccountProvider).name
+                                            : "Accounts"}
             </h1>
             <p>
               {view === "settings"
                 ? "Keep StockStudio Pro personal, private, and ready to use."
                 : view === "downloads"
-                ? "Track active and completed downloads and reveal saved files in Windows Explorer."
-                : view === "market-insight"
-                ? selectedMarketAgencyId
-                  ? "Ready-to-create keyword ideas, timing verdicts, and 1-click Asset Creator shortcuts."
-                  : "Choose a microstock agency to explore validated niches and ready-to-create Asset Creator ideas."
-                : view === "metadata"
-                ? "AI-powered titles, descriptions, keywords, EXIF embedding, and 6-agency CSV exports."
-                : view === "asset-creator"
-                ? "Generate backgrounds, icons, mascots, and patterns directly in Google Flow."
-                : view === "motion-studio"
-                ? "Code-to-Video motion graphics studio powered by motlab — frame-by-frame review, visual revision notes, and 4K export."
-                : view === "mastering"
-                ? "Upscale images, remove backgrounds, auto-trace images, and optimize vectors for microstock."
-                : view === "converter"
-                ? "Clean, optimize, and export SVG files to microstock-ready EPS."
-                : view === "auto-trace"
-                ? "Trace raster images (.png, .jpg, .webp) into smooth, microstock-ready EPS vectors."
-                : view === "upscaler"
-                ? "Upscale images to microstock resolution (min 3000 px)."
-                : view === "remove-bg"
-                ? "Isolate subjects cleanly with transparent PNG output and halo-free edges."
-                : view === "license"
-                ? "Choose the StockStudio Pro license that fits your needs."
-                : view === "updates"
-                ? "Keep StockStudio Pro up to date with the latest version."
-                : view === "info"
-                ? "A quick guide to managing your isolated AI accounts."
-                : selectedAccountProvider
-                ? `Open, reorder, and manage unlimited isolated ${getAccountProviderMeta(selectedAccountProvider).name} accounts.`
-                : "Choose an AI platform to manage unlimited isolated multi-account sessions."}
+                  ? "Track active and completed downloads and reveal saved files in Windows Explorer."
+                  : view === "market-insight"
+                    ? selectedMarketAgencyId
+                      ? "Ready-to-create keyword ideas, timing verdicts, and 1-click Asset Creator shortcuts."
+                      : "Choose a microstock agency to explore validated niches and ready-to-create Asset Creator ideas."
+                    : view === "metadata"
+                      ? "AI-powered titles, descriptions, keywords, EXIF embedding, and 6-agency CSV exports."
+                      : view === "asset-creator"
+                        ? "Generate backgrounds, icons, mascots, and patterns directly in Google Flow."
+                        : view === "motion-studio"
+                          ? "Code-to-Video motion graphics studio powered by motlab — frame-by-frame review, visual revision notes, and 4K export."
+                          : view === "mastering"
+                            ? "Upscale images, remove backgrounds, auto-trace images, and optimize vectors for microstock."
+                            : view === "converter"
+                              ? "Clean, optimize, and export SVG files to microstock-ready EPS."
+                              : view === "auto-trace"
+                                ? "Trace raster images (.png, .jpg, .webp) into smooth, microstock-ready EPS vectors."
+                                : view === "upscaler"
+                                  ? "Upscale images to microstock resolution (min 3000 px)."
+                                  : view === "remove-bg"
+                                    ? "Isolate subjects cleanly with transparent PNG output and halo-free edges."
+                                    : view === "license"
+                                      ? "Choose the StockStudio Pro license that fits your needs."
+                                      : view === "updates"
+                                        ? "Keep StockStudio Pro up to date with the latest version."
+                                        : view === "info"
+                                          ? "A quick guide to managing your isolated AI accounts."
+                                          : selectedAccountProvider
+                                            ? `Open, reorder, and manage unlimited isolated ${getAccountProviderMeta(selectedAccountProvider).name} accounts.`
+                                            : "Choose an AI platform to manage unlimited isolated multi-account sessions."}
             </p>
           </div>
           {view === "accounts" && !selectedAccountProvider && (
@@ -1782,9 +1783,8 @@ export default function App() {
                     type="button"
                     role="tab"
                     aria-selected={selectedAccountProvider === prov.id}
-                    className={`mastering-tab ${
-                      selectedAccountProvider === prov.id ? "is-active" : ""
-                    }`}
+                    className={`mastering-tab ${selectedAccountProvider === prov.id ? "is-active" : ""
+                      }`}
                     onClick={() => {
                       setSelectedAccountProvider(prov.id)
                       setQuery("")
@@ -1846,9 +1846,8 @@ export default function App() {
                     type="button"
                     role="tab"
                     aria-selected={selectedMarketAgencyId === ag.id}
-                    className={`mastering-tab ${
-                      selectedMarketAgencyId === ag.id ? "is-active" : ""
-                    }`}
+                    className={`mastering-tab ${selectedMarketAgencyId === ag.id ? "is-active" : ""
+                      }`}
                     onClick={() => setSelectedMarketAgencyId(ag.id)}
                   >
                     {ag.logo_data_url ? (
@@ -1869,9 +1868,8 @@ export default function App() {
                 <label className="ac-top-account-bar" title="Default Google Flow account for Asset Creator">
                   <ProviderBrandLogo provider="google-flow" size={16} />
                   <span
-                    className={`ac-top-account-dot ${
-                      liveSessionIds.includes(effectiveDefaultFlowAccountId) ? "is-live" : ""
-                    }`}
+                    className={`ac-top-account-dot ${liveSessionIds.includes(effectiveDefaultFlowAccountId) ? "is-live" : ""
+                      }`}
                     aria-hidden="true"
                   />
                   <select
@@ -1960,57 +1958,57 @@ export default function App() {
             view === "remove-bg" ||
             view === "auto-trace" ||
             view === "converter") && (
-            <div className="mastering-nav-bar" role="tablist" aria-label="Mastering tools">
-              <button
-                type="button"
-                className="mastering-back-btn"
-                onClick={() => setView("mastering")}
-                title="Back to Mastering overview"
-              >
-                ‹ All
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={view === "upscaler"}
-                className={`mastering-tab ${view === "upscaler" ? "is-active" : ""}`}
-                onClick={() => setView("upscaler")}
-              >
-                <span>Upscaler</span>
-                {toolJobs.upscaler.running && <span className="mastering-tab-dot" />}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={view === "remove-bg"}
-                className={`mastering-tab ${view === "remove-bg" ? "is-active" : ""}`}
-                onClick={() => setView("remove-bg")}
-              >
-                <span>Remove BG</span>
-                {toolJobs.bgRemover.running && <span className="mastering-tab-dot" />}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={view === "auto-trace"}
-                className={`mastering-tab ${view === "auto-trace" ? "is-active" : ""}`}
-                onClick={() => setView("auto-trace")}
-              >
-                <span>Auto-Trace</span>
-                {toolJobs.autoTrace.running && <span className="mastering-tab-dot" />}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={view === "converter"}
-                className={`mastering-tab ${view === "converter" ? "is-active" : ""}`}
-                onClick={() => setView("converter")}
-              >
-                <span>Vector Optimizer</span>
-                {toolJobs.converter.running && <span className="mastering-tab-dot" />}
-              </button>
-            </div>
-          )}
+              <div className="mastering-nav-bar" role="tablist" aria-label="Mastering tools">
+                <button
+                  type="button"
+                  className="mastering-back-btn"
+                  onClick={() => setView("mastering")}
+                  title="Back to Mastering overview"
+                >
+                  ‹ All
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={view === "upscaler"}
+                  className={`mastering-tab ${view === "upscaler" ? "is-active" : ""}`}
+                  onClick={() => setView("upscaler")}
+                >
+                  <span>Upscaler</span>
+                  {toolJobs.upscaler.running && <span className="mastering-tab-dot" />}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={view === "remove-bg"}
+                  className={`mastering-tab ${view === "remove-bg" ? "is-active" : ""}`}
+                  onClick={() => setView("remove-bg")}
+                >
+                  <span>Remove BG</span>
+                  {toolJobs.bgRemover.running && <span className="mastering-tab-dot" />}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={view === "auto-trace"}
+                  className={`mastering-tab ${view === "auto-trace" ? "is-active" : ""}`}
+                  onClick={() => setView("auto-trace")}
+                >
+                  <span>Auto-Trace</span>
+                  {toolJobs.autoTrace.running && <span className="mastering-tab-dot" />}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={view === "converter"}
+                  className={`mastering-tab ${view === "converter" ? "is-active" : ""}`}
+                  onClick={() => setView("converter")}
+                >
+                  <span>Vector Optimizer</span>
+                  {toolJobs.converter.running && <span className="mastering-tab-dot" />}
+                </button>
+              </div>
+            )}
         </header>
         {toolNotice && (
           <div className={`notice-banner ${toolNotice.isError ? "is-error" : ""}`} role="status">
@@ -2125,7 +2123,21 @@ export default function App() {
               </div>
               <div className="header-actions">
                 <div className="search">
-                  ⌕
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    style={{ flexShrink: 0, opacity: 0.65 }}
+                  >
+                    <circle cx="11" cy="11" r="8" />
+                    <path d="m21 21-4.3-4.3" />
+                  </svg>
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
@@ -2139,21 +2151,37 @@ export default function App() {
                   aria-label="Download History"
                   onClick={() => setView("downloads")}
                 >
-                  ↓{activeDownloadsCount > 0 ? ` ${activeDownloadsCount}` : ""}
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 3v12" />
+                    <path d="m7 10 5 5 5-5" />
+                    <path d="M5 20h14" />
+                  </svg>
+                  {activeDownloadsCount > 0 ? <span>{activeDownloadsCount}</span> : null}
                 </button>
                 <button
                   className="primary"
                   onClick={() => handleAddAccount(selectedAccountProvider)}
                 >
-                  ＋ Add {getAccountProviderMeta(selectedAccountProvider).name} Account
+                  + Add {getAccountProviderMeta(selectedAccountProvider).name} Account
                 </button>
               </div>
             </div>
-            <div className="grid">
-              {displayed.map((a) => (
+            <div className="acc-items-grid">
+              {displayed.map((a, idx) => (
                 <Card
                   key={a.id}
                   a={a}
+                  index={idx}
                   isLive={liveSessionIds.includes(a.id)}
                   menuOpen={menu === a.id}
                   onMenu={() => setMenu(menu === a.id ? null : a.id)}
@@ -2264,12 +2292,12 @@ function Brand({
     updateInstallState === "installing"
       ? "Installing…"
       : updateInstallState === "downloading"
-      ? updateProgress !== null
-        ? `Updating ${updateProgress}%`
-        : "Downloading…"
-      : availableUpdate?.version
-      ? `↑ Update v${availableUpdate.version}`
-      : "↑ Update"
+        ? updateProgress !== null
+          ? `Updating ${updateProgress}%`
+          : "Downloading…"
+        : availableUpdate?.version
+          ? `↑ Update v${availableUpdate.version}`
+          : "↑ Update"
   return (
     <div className={`brand ${collapsed ? "is-collapsed" : ""}`}>
       <img className="brand-image" src={brandLogoOrange} alt="StockStudio Pro logo" />
@@ -2482,9 +2510,8 @@ function Sidebar({
       <div className="side-footer">
         <button
           type="button"
-          className={`side-bottom side-bottom-btn ${
-            view === "license" || view === "settings" || view === "info" ? "is-active" : ""
-          }`}
+          className={`side-bottom side-bottom-btn ${view === "license" || view === "settings" || view === "info" ? "is-active" : ""
+            }`}
           onClick={() => {
             if (view !== "license" && view !== "settings" && view !== "info") {
               setView("license")
@@ -2507,9 +2534,8 @@ function Sidebar({
                   {licenseMeter.planDisplay}
                 </span>
                 <span
-                  className={`side-license-status ${
-                    licenseState?.is_offline_grace ? "is-offline" : ""
-                  }`}
+                  className={`side-license-status ${licenseState?.is_offline_grace ? "is-offline" : ""
+                    }`}
                 >
                   {licenseState?.is_offline_grace ? "Offline" : "Active"}
                 </span>
@@ -2902,7 +2928,7 @@ function AssetCreatorGrid({
         const needsAccount = !isExternal && accounts.length === 0
         const pinnedId =
           pinnedToolAccounts[tool.id] &&
-          accounts.some((a) => a.id === pinnedToolAccounts[tool.id])
+            accounts.some((a) => a.id === pinnedToolAccounts[tool.id])
             ? pinnedToolAccounts[tool.id]
             : null
         const assignedId = pinnedId || defaultAccount?.id || ""
@@ -2914,25 +2940,24 @@ function AssetCreatorGrid({
         const subtitleLabel = isExternal
           ? `${tool.badge || "WEB"} · External Browser`
           : pinnedId && assignedAccount
-          ? `${tool.badge || "FLOW"} · Pinned: ${assignedAccount.name}`
-          : tool.category || `${tool.badge || "FLOW"} Studio`
+            ? `${tool.badge || "FLOW"} · Pinned: ${assignedAccount.name}`
+            : tool.category || `${tool.badge || "FLOW"} Studio`
 
         const ctaLabel = needsAccount
           ? "Setup"
           : isExternal
-          ? "Open ↗"
-          : isAssignedLive
-          ? "Resume"
-          : "Open"
+            ? "Open ↗"
+            : isAssignedLive
+              ? "Resume"
+              : "Open"
 
         return (
           <article
             key={tool.id}
             role="button"
             tabIndex={0}
-            className={`showcase-card ${isAssignedLive ? "is-running" : ""} ${
-              isMenuOpen ? "is-menu-open" : ""
-            }`}
+            className={`showcase-card ${isAssignedLive ? "is-running" : ""} ${isMenuOpen ? "is-menu-open" : ""
+              }`}
             style={{ ["--bento-delay" as string]: `${idx * 40}ms` }}
             onClick={() => onLaunch(tool, isExternal ? undefined : assignedId)}
             onKeyDown={(e) => {
@@ -3301,85 +3326,85 @@ function MasteringGrid({
     completedCount: number
     queuedCount: number
   }> = [
-    {
-      id: "upscaler",
-      name: "Upscaler",
-      subtitle: "JPG / PNG → 4K UHD",
-      footerLine1: "Clean batch upscale",
-      footerLine2: "Min 3000 px microstock",
-      isRunning: jobs.upscaler.running,
-      progressPercent: computePercent(
-        jobs.upscaler.progress.current,
-        jobs.upscaler.progress.total,
-        jobs.upscaler.progress.percent
-      ),
-      progressText:
-        jobs.upscaler.progress.total > 0
-          ? `${jobs.upscaler.progress.current}/${jobs.upscaler.progress.total} files`
-          : jobs.upscaler.stage === "downloading"
-          ? "Downloading model…"
-          : "Upscaling…",
-      completedCount: jobs.upscaler.summary?.succeeded ?? 0,
-      queuedCount: jobs.upscaler.items.length,
-    },
-    {
-      id: "remove-bg",
-      name: "Remove BG",
-      subtitle: "PNG / JPG → Alpha PNG",
-      footerLine1: "Halo-free edge cutout",
-      footerLine2: "Transparent PNG output",
-      isRunning: jobs.bgRemover.running,
-      progressPercent: computePercent(
-        jobs.bgRemover.progress.current,
-        jobs.bgRemover.progress.total,
-        jobs.bgRemover.progress.percent
-      ),
-      progressText:
-        jobs.bgRemover.progress.total > 0
-          ? `${jobs.bgRemover.progress.current}/${jobs.bgRemover.progress.total} files`
-          : jobs.bgRemover.stage === "downloading"
-          ? "Downloading model…"
-          : "Processing…",
-      completedCount: jobs.bgRemover.summary?.succeeded ?? 0,
-      queuedCount: jobs.bgRemover.items.length,
-    },
-    {
-      id: "auto-trace",
-      name: "Auto-Trace",
-      subtitle: "PNG / JPG → EPS-10",
-      footerLine1: "Smooth Bézier curves",
-      footerLine2: "Ripple-free vector EPS",
-      isRunning: jobs.autoTrace.running,
-      progressPercent: computePercent(
-        jobs.autoTrace.progress.current,
-        jobs.autoTrace.progress.total
-      ),
-      progressText:
-        jobs.autoTrace.progress.total > 0
-          ? `${jobs.autoTrace.progress.current}/${jobs.autoTrace.progress.total} files`
-          : "Tracing…",
-      completedCount: jobs.autoTrace.summary?.succeeded ?? 0,
-      queuedCount: jobs.autoTrace.items.length,
-    },
-    {
-      id: "converter",
-      name: "Vector Optimizer",
-      subtitle: "SVG → Clean EPS-10",
-      footerLine1: "Weld paths & clean nodes",
-      footerLine2: "Agency-ready EPS-10",
-      isRunning: jobs.converter.running,
-      progressPercent: computePercent(
-        jobs.converter.progress.current,
-        jobs.converter.progress.total
-      ),
-      progressText:
-        jobs.converter.progress.total > 0
-          ? `${jobs.converter.progress.current}/${jobs.converter.progress.total} files`
-          : "Optimizing…",
-      completedCount: jobs.converter.summary?.succeeded ?? 0,
-      queuedCount: jobs.converter.items.length,
-    },
-  ]
+      {
+        id: "upscaler",
+        name: "Upscaler",
+        subtitle: "JPG / PNG → 4K UHD",
+        footerLine1: "Clean batch upscale",
+        footerLine2: "Min 3000 px microstock",
+        isRunning: jobs.upscaler.running,
+        progressPercent: computePercent(
+          jobs.upscaler.progress.current,
+          jobs.upscaler.progress.total,
+          jobs.upscaler.progress.percent
+        ),
+        progressText:
+          jobs.upscaler.progress.total > 0
+            ? `${jobs.upscaler.progress.current}/${jobs.upscaler.progress.total} files`
+            : jobs.upscaler.stage === "downloading"
+              ? "Downloading model…"
+              : "Upscaling…",
+        completedCount: jobs.upscaler.summary?.succeeded ?? 0,
+        queuedCount: jobs.upscaler.items.length,
+      },
+      {
+        id: "remove-bg",
+        name: "Remove BG",
+        subtitle: "PNG / JPG → Alpha PNG",
+        footerLine1: "Halo-free edge cutout",
+        footerLine2: "Transparent PNG output",
+        isRunning: jobs.bgRemover.running,
+        progressPercent: computePercent(
+          jobs.bgRemover.progress.current,
+          jobs.bgRemover.progress.total,
+          jobs.bgRemover.progress.percent
+        ),
+        progressText:
+          jobs.bgRemover.progress.total > 0
+            ? `${jobs.bgRemover.progress.current}/${jobs.bgRemover.progress.total} files`
+            : jobs.bgRemover.stage === "downloading"
+              ? "Downloading model…"
+              : "Processing…",
+        completedCount: jobs.bgRemover.summary?.succeeded ?? 0,
+        queuedCount: jobs.bgRemover.items.length,
+      },
+      {
+        id: "auto-trace",
+        name: "Auto-Trace",
+        subtitle: "PNG / JPG → EPS-10",
+        footerLine1: "Smooth Bézier curves",
+        footerLine2: "Ripple-free vector EPS",
+        isRunning: jobs.autoTrace.running,
+        progressPercent: computePercent(
+          jobs.autoTrace.progress.current,
+          jobs.autoTrace.progress.total
+        ),
+        progressText:
+          jobs.autoTrace.progress.total > 0
+            ? `${jobs.autoTrace.progress.current}/${jobs.autoTrace.progress.total} files`
+            : "Tracing…",
+        completedCount: jobs.autoTrace.summary?.succeeded ?? 0,
+        queuedCount: jobs.autoTrace.items.length,
+      },
+      {
+        id: "converter",
+        name: "Vector Optimizer",
+        subtitle: "SVG → Clean EPS-10",
+        footerLine1: "Weld paths & clean nodes",
+        footerLine2: "Agency-ready EPS-10",
+        isRunning: jobs.converter.running,
+        progressPercent: computePercent(
+          jobs.converter.progress.current,
+          jobs.converter.progress.total
+        ),
+        progressText:
+          jobs.converter.progress.total > 0
+            ? `${jobs.converter.progress.current}/${jobs.converter.progress.total} files`
+            : "Optimizing…",
+        completedCount: jobs.converter.summary?.succeeded ?? 0,
+        queuedCount: jobs.converter.items.length,
+      },
+    ]
 
   return (
     <div className="showcase-card-grid">
@@ -3948,9 +3973,98 @@ function AccountProvidersGrid({
   liveSessionIds: string[]
   onSelectProvider: (provider: AccountProviderId) => void
 }) {
+  const providerMetaPresentation: Record<
+    AccountProviderId,
+    {
+      subtitle: string
+      domain: string
+      capabilities: Array<{ label: string; icon: "sparkles" | "code" | "shield" | "image" }>
+    }
+  > = {
+    "google-flow": {
+      subtitle: "Visual Asset Studio",
+      domain: "flow.google",
+      capabilities: [
+        { label: "Asset Creator", icon: "image" },
+        { label: "Studio Tools", icon: "sparkles" },
+        { label: "Isolated", icon: "shield" },
+      ],
+    },
+    gemini: {
+      subtitle: "Google AI Workspace",
+      domain: "gemini.google.com",
+      capabilities: [
+        { label: "Motion Code", icon: "code" },
+        { label: "Canvas AI", icon: "sparkles" },
+        { label: "Isolated", icon: "shield" },
+      ],
+    },
+    chatgpt: {
+      subtitle: "OpenAI Workspace",
+      domain: "chatgpt.com",
+      capabilities: [
+        { label: "Motion Code", icon: "code" },
+        { label: "Prompt AI", icon: "sparkles" },
+        { label: "Isolated", icon: "shield" },
+      ],
+    },
+    claude: {
+      subtitle: "Anthropic Workspace",
+      domain: "claude.ai",
+      capabilities: [
+        { label: "Motion Code", icon: "code" },
+        { label: "Code & Copy", icon: "sparkles" },
+        { label: "Isolated", icon: "shield" },
+      ],
+    },
+  }
+
+  const renderCapIcon = (kind: "sparkles" | "code" | "shield" | "image") => {
+    const common = {
+      width: 14,
+      height: 14,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.85,
+      strokeLinecap: "round" as const,
+      strokeLinejoin: "round" as const,
+      "aria-hidden": true,
+    }
+    if (kind === "image") {
+      return (
+        <svg {...common}>
+          <rect x="3" y="4" width="18" height="16" rx="2.5" />
+          <circle cx="8.5" cy="9.5" r="1.5" />
+          <path d="m21 16-5.2-5.2L6 20" />
+        </svg>
+      )
+    }
+    if (kind === "code") {
+      return (
+        <svg {...common}>
+          <polyline points="16 18 22 12 16 6" />
+          <polyline points="8 6 2 12 8 18" />
+        </svg>
+      )
+    }
+    if (kind === "shield") {
+      return (
+        <svg {...common}>
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        </svg>
+      )
+    }
+    return (
+      <svg {...common}>
+        <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z" />
+      </svg>
+    )
+  }
+
   return (
-    <div className="grid">
-      {ACCOUNT_PROVIDERS.map((prov) => {
+    <div className="acc-providers-grid">
+      {ACCOUNT_PROVIDERS.map((prov, idx) => {
         const provAccounts = accounts.filter(
           (a) => normalizeAccountProvider(a.provider) === prov.id
         )
@@ -3958,30 +4072,139 @@ function AccountProvidersGrid({
         const liveCount = provAccounts.filter((a) =>
           liveSessionIds.includes(a.id)
         ).length
+        const meta = providerMetaPresentation[prov.id]
+
         return (
-          <article className="card uniform-feature-card" key={prov.id}>
-            <div className="card-top is-end">
-              {liveCount > 0 ? (
-                <span className="badge">{liveCount} LIVE</span>
-              ) : (
-                <span className={`badge ${count > 0 ? "badge-accent" : "badge-muted"}`}>
-                  {count} {count === 1 ? "ACCOUNT" : "ACCOUNTS"}
-                </span>
-              )}
+          <button
+            type="button"
+            className={`mi-agency-card ${liveCount > 0 ? "is-live-card" : ""}`}
+            key={prov.id}
+            style={{ ["--bento-delay" as string]: `${idx * 45}ms` }}
+            onClick={() => onSelectProvider(prov.id)}
+          >
+            {/* Row 1: Provider Name/Subtitle + Outlined Accounts Count Pill */}
+            <div className="mi-agency-card-head">
+              <div className="mi-agency-card-titles">
+                <h2>{prov.name}</h2>
+                <p>{meta.subtitle}</p>
+              </div>
+              <span
+                className={`mi-agency-kw-pill ${
+                  liveCount > 0
+                    ? "is-live-pill"
+                    : count === 0
+                    ? "is-muted-pill"
+                    : ""
+                }`}
+              >
+                {liveCount > 0 ? (
+                  <>
+                    <span className="acc-pill-live-dot" aria-hidden="true" />
+                    <span>{liveCount} LIVE</span>
+                  </>
+                ) : (
+                  <>
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                      <circle cx="9" cy="7" r="4" />
+                      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                    </svg>
+                    <span>
+                      {count} {count === 1 ? "ACCOUNT" : "ACCOUNTS"}
+                    </span>
+                  </>
+                )}
+              </span>
             </div>
-            <div className="avatar large provider-brand-emblem">
-              <ProviderBrandLogo provider={prov.id} size={82} />
+
+            <div className="mi-agency-card-divider" aria-hidden="true" />
+
+            {/* Row 2: Concentric Brand Logo Ring | Vertical Rule | Capabilities + Session Capsule */}
+            <div className="mi-agency-card-body">
+              <div className="mi-agency-logo-ring">
+                <div className="mi-agency-logo-core is-provider-logo">
+                  <ProviderBrandLogo provider={prov.id} size={46} />
+                </div>
+              </div>
+
+              <div className="mi-agency-vsep" aria-hidden="true" />
+
+              <div className="mi-agency-info-col">
+                <div className="mi-agency-cats-row">
+                  {meta.capabilities.map((cap, cIdx) => (
+                    <span className="mi-agency-cat-item" key={cap.label}>
+                      {cIdx > 0 && (
+                        <span className="mi-agency-cat-sep" aria-hidden="true" />
+                      )}
+                      <span className="mi-agency-cat-icon">
+                        {renderCapIcon(cap.icon)}
+                      </span>
+                      <span>{cap.label}</span>
+                    </span>
+                  ))}
+                </div>
+
+                <div className="mi-agency-gems-pill">
+                  <span
+                    className={`mi-agency-gems-icon ${
+                      liveCount > 0 ? "is-live-text" : count === 0 ? "is-muted-text" : ""
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {liveCount > 0 ? (
+                      <span className="acc-pill-live-dot" />
+                    ) : (
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                        <path d="m9 12 2 2 4-4" />
+                      </svg>
+                    )}
+                  </span>
+                  <span>
+                    {liveCount > 0 ? (
+                      <>
+                        <strong>{liveCount}</strong> active{" "}
+                        {liveCount === 1 ? "session" : "sessions"} running
+                      </>
+                    ) : count > 0 ? (
+                      <>
+                        <strong>{count}</strong> isolated{" "}
+                        {count === 1 ? "profile" : "profiles"} ready
+                      </>
+                    ) : (
+                      "Ready to add isolated accounts"
+                    )}
+                  </span>
+                </div>
+              </div>
             </div>
-            <h2>{prov.name}</h2>
-            <p className="feature-card-desc">{prov.description}</p>
-            <button
-              type="button"
-              className="primary wide"
-              onClick={() => onSelectProvider(prov.id)}
-            >
-              Open {prov.name} →
-            </button>
-          </article>
+
+            {/* Row 3: Official Domain + Clean Brand Orange "Open" Pill */}
+            <div className="mi-agency-card-foot">
+              <span className="mi-agency-updated">{meta.domain}</span>
+              <span className="mi-agency-open-pill">Open</span>
+            </div>
+          </button>
         )
       })}
     </div>
@@ -3996,16 +4219,32 @@ function AddAccountCard({
   onAdd: () => void
 }) {
   return (
-    <button className="add-card" onClick={onAdd}>
-      <span>＋</span>
-      <b>Add {providerName} Account</b>
-      <small>Create another isolated {providerName} session</small>
+    <button type="button" className="acc-add-editorial-card" onClick={onAdd}>
+      <span className="acc-add-icon-ring" aria-hidden="true">
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      </span>
+      <span className="acc-add-text">
+        <b>Add {providerName} Account</b>
+        <small>Create another isolated {providerName} cookie session</small>
+      </span>
     </button>
   )
 }
 
 function Card({
   a,
+  index = 0,
   isLive = false,
   menuOpen,
   onMenu,
@@ -4018,6 +4257,7 @@ function Card({
   onPointerDown,
 }: {
   a: Account
+  index?: number
   isLive?: boolean
   menuOpen: boolean
   onMenu: () => void
@@ -4035,41 +4275,198 @@ function Card({
     <article
       data-account-id={a.id}
       onPointerDown={onPointerDown}
-      className={`card ${dragEnabled ? "is-draggable" : ""} ${
-        isDragging ? "is-dragging" : ""
-      } ${isDropTarget ? "is-drop-target" : ""}`}
+      style={{ ["--bento-delay" as string]: `${index * 35}ms` }}
+      className={`mi-agency-card acc-profile-card ${
+        isLive ? "is-live-card" : ""
+      } ${menuOpen ? "is-menu-open" : ""} ${
+        dragEnabled ? "is-draggable" : ""
+      } ${isDragging ? "is-dragging" : ""} ${
+        isDropTarget ? "is-drop-target" : ""
+      }`}
     >
-      <div className={`card-top ${isLive ? "" : "is-end"}`}>
-        {isLive && <span className="badge">LIVE</span>}
-        <div className="menu-wrap">
-          <button className="more" onClick={onMenu}>
-            •••
-          </button>
-          {menuOpen && (
-            <div className="account-menu">
-              <button onClick={onRename}>Rename</button>
-              <div className="menu-rule" />
-              <button className="menu-danger" onClick={onDelete}>
-                Delete Account
-              </button>
-            </div>
-          )}
+      {/* Row 1: Account Name + Provider/Email Subtitle + Status Pill & Overflow Menu */}
+      <div className="mi-agency-card-head">
+        <div className="mi-agency-card-titles">
+          <h2>{a.name}</h2>
+          <p>{a.email || `${provMeta.name} Isolated Profile`}</p>
+        </div>
+
+        <div className="acc-card-head-actions">
+          <span
+            className={`mi-agency-kw-pill ${
+              isLive ? "is-live-pill" : "is-muted-pill"
+            }`}
+          >
+            {isLive ? (
+              <>
+                <span className="acc-pill-live-dot" aria-hidden="true" />
+                <span>LIVE</span>
+              </>
+            ) : (
+              <span>READY</span>
+            )}
+          </span>
+
+          <div className="menu-wrap">
+            <button
+              type="button"
+              className="acc-more-btn"
+              aria-label={`More options for ${a.name}`}
+              onClick={onMenu}
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <circle cx="5" cy="12" r="1.8" />
+                <circle cx="12" cy="12" r="1.8" />
+                <circle cx="19" cy="12" r="1.8" />
+              </svg>
+            </button>
+            {menuOpen && (
+              <div className="account-menu">
+                <button type="button" onClick={onRename}>
+                  Rename
+                </button>
+                <div className="menu-rule" />
+                <button type="button" className="menu-danger" onClick={onDelete}>
+                  Delete Account
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
-      <div className="avatar large provider-brand-emblem">
-        <ProviderBrandLogo
-          provider={provId}
-          size={82}
-          customAvatarUrl={a.avatarUrl}
-        />
+
+      <div className="mi-agency-card-divider" aria-hidden="true" />
+
+      {/* Row 2: Concentric Avatar/Brand Ring | Vertical Rule | Profile Tags + Session Capsule */}
+      <div className="mi-agency-card-body">
+        <div className="mi-agency-logo-ring is-compact">
+          <div className="mi-agency-logo-core is-provider-logo">
+            <ProviderBrandLogo
+              provider={provId}
+              size={44}
+              customAvatarUrl={a.avatarUrl}
+            />
+          </div>
+        </div>
+
+        <div className="mi-agency-vsep is-compact" aria-hidden="true" />
+
+        <div className="mi-agency-info-col">
+          <div className="mi-agency-cats-row">
+            <span className="mi-agency-cat-item">
+              <span className="mi-agency-cat-icon">
+                <svg
+                  width="13.5"
+                  height="13.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="11" width="18" height="11" rx="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              </span>
+              <span>Isolated Cookie</span>
+            </span>
+            <span className="mi-agency-cat-item">
+              <span className="mi-agency-cat-sep" aria-hidden="true" />
+              <span>{provMeta.shortName}</span>
+            </span>
+          </div>
+
+          <div className="mi-agency-gems-pill">
+            <span
+              className={`mi-agency-gems-icon ${isLive ? "is-live-text" : ""}`}
+              aria-hidden="true"
+            >
+              {isLive ? (
+                <span className="acc-pill-live-dot" />
+              ) : (
+                <svg
+                  width="13.5"
+                  height="13.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              )}
+            </span>
+            <span>
+              {isLive ? (
+                <strong>Active session running</strong>
+              ) : (
+                "Persistent sign-in ready"
+              )}
+            </span>
+          </div>
+        </div>
       </div>
-      <h2>{a.name}</h2>
-      <button className="primary wide" onClick={onOpen}>
-        Open {provMeta.name} <span>→</span>
-      </button>
-      <div className="card-links">
-        <button onClick={onRename}>✎ Rename</button>
-        <button onClick={onDelete}>⌫ Remove</button>
+
+      {/* Row 3: Clean SVG Quick Actions (Rename / Remove) + Compact Brand Orange Pill */}
+      <div className="mi-agency-card-foot">
+        <div className="acc-quick-actions">
+          <button type="button" className="acc-quick-link" onClick={onRename}>
+            <svg
+              width="12.5"
+              height="12.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+            </svg>
+            <span>Rename</span>
+          </button>
+          <button
+            type="button"
+            className="acc-quick-link is-danger"
+            onClick={onDelete}
+          >
+            <svg
+              width="12.5"
+              height="12.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 6h18" />
+              <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+              <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+            </svg>
+            <span>Remove</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="mi-agency-open-pill"
+          onClick={onOpen}
+        >
+          {isLive ? "Resume" : "Open"}
+        </button>
       </div>
     </article>
   )
@@ -4089,26 +4486,46 @@ function DragPreview({
   return (
     <div className="custom-drag-layer" aria-hidden="true">
       <article
-        className="drag-preview-card"
+        className="mi-agency-card acc-profile-card acc-drag-preview"
         style={{
           transform: `translate3d(${point.x - offset.x}px, ${
             point.y - offset.y
-          }px, 0) scale(1.04) rotate(2deg)`,
+          }px, 0) scale(1.02) rotate(1.2deg)`,
         }}
       >
-        <div className="card-top is-end">
-          <span className="more">•••</span>
+        <div className="mi-agency-card-head">
+          <div className="mi-agency-card-titles">
+            <h2>{account.name}</h2>
+            <p>{account.email || `${provMeta.name} Isolated Profile`}</p>
+          </div>
+          <span className="mi-agency-kw-pill is-muted-pill">MOVING</span>
         </div>
-        <div className="avatar large provider-brand-emblem">
-          <ProviderBrandLogo
-            provider={provId}
-            size={82}
-            customAvatarUrl={account.avatarUrl}
-          />
-        </div>
-        <h2>{account.name}</h2>
-        <div className="primary wide">
-          Open {provMeta.name} <span>→</span>
+        <div className="mi-agency-card-divider" />
+        <div className="mi-agency-card-body">
+          <div className="mi-agency-logo-ring is-compact">
+            <div className="mi-agency-logo-core is-provider-logo">
+              <ProviderBrandLogo
+                provider={provId}
+                size={44}
+                customAvatarUrl={account.avatarUrl}
+              />
+            </div>
+          </div>
+          <div className="mi-agency-vsep is-compact" />
+          <div className="mi-agency-info-col">
+            <div className="mi-agency-cats-row">
+              <span className="mi-agency-cat-item">
+                <span>Isolated Cookie</span>
+              </span>
+              <span className="mi-agency-cat-item">
+                <span className="mi-agency-cat-sep" />
+                <span>{provMeta.shortName}</span>
+              </span>
+            </div>
+            <div className="mi-agency-gems-pill">
+              <span>Reordering account position…</span>
+            </div>
+          </div>
         </div>
       </article>
     </div>
@@ -4280,7 +4697,7 @@ function FlowShell({
       mounted = false
       if (unlistenSwitch) unlistenSwitch()
       if (unlistenAdd) unlistenAdd()
-      void invoke("hide_account_switcher_popover").catch(() => {})
+      void invoke("hide_account_switcher_popover").catch(() => { })
     }
   }, [])
   useEffect(() => {
@@ -4410,8 +4827,8 @@ function FlowShell({
                 ? `${toolName} resumed (${account.name})`
                 : `${toolName} ready — sign in if prompted`
               : info?.reused
-              ? `Session resumed (${account.name})`
-              : "Google Flow ready — sign in if prompted"
+                ? `Session resumed (${account.name})`
+                : "Google Flow ready — sign in if prompted"
           )
           onSessionUpdated()
           containerRef.current?.dispatchEvent(new Event("stockstudio-webview-ready"))
@@ -4614,7 +5031,7 @@ function FlowShell({
                     try {
                       await navigator.clipboard.writeText(bridgeSession.bridgePromptText)
                       setBridgeCopiedStep("prompt")
-                    } catch {}
+                    } catch { }
                   }}
                   title="Copy motlab scene prompt to clipboard, then press Ctrl+V in chat"
                 >
@@ -4623,8 +5040,8 @@ function FlowShell({
                       ? "✓ ② Prompt Copied (Ctrl+V)"
                       : "② Copy Prompt"
                     : bridgeCopiedStep === "prompt"
-                    ? "✓ Prompt Copied (Ctrl+V)"
-                    : "Copy Prompt"}
+                      ? "✓ Prompt Copied (Ctrl+V)"
+                      : "Copy Prompt"}
                 </button>
               )}
 

@@ -3138,6 +3138,272 @@ body.is-download-toast-window {
   font-size: 12.5px;
 }
 
+/* ============================================================================
+   ACCOUNTS — FLAT-MATTE EDITORIAL CARDS (Providers + Individual Accounts)
+   Harmonized with Market Insight 3-row card layout & Mastering/Asset Creator
+   flat-matte surface craft (zero gradients, concentric logo ring clearance,
+   clean text-only "Open" / "Resume" pill CTA, full pointer drag-to-reorder).
+   ============================================================================ */
+
+/* Symmetrical 2x2 grid for the 4 AI/Studio providers (zero 3+1 orphan wrap on 1080p+) */
+.acc-providers-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 450px));
+  gap: 18px;
+  align-items: stretch;
+  width: 100%;
+}
+
+/* Flexible auto-fill grid for variable account counts + Add Account card */
+.acc-items-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(350px, 440px));
+  gap: 18px;
+  align-items: stretch;
+  width: 100%;
+}
+
+.mi-agency-card.is-live-card {
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.38);
+}
+
+.mi-agency-card.is-live-card:hover {
+  box-shadow:
+    0 0 0 1px rgba(52, 211, 153, 0.55),
+    0 14px 30px -16px rgba(0, 0, 0, 0.65);
+}
+
+.mi-agency-kw-pill.is-live-pill {
+  background: rgba(52, 211, 153, 0.10);
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.36);
+  color: var(--ss-success);
+}
+
+.mi-agency-kw-pill.is-muted-pill {
+  background: #13161b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  color: #989da6;
+}
+
+.acc-pill-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ss-success);
+  display: inline-block;
+  flex: none;
+  animation: mastering-pulse-dot 1.2s ease-in-out infinite;
+}
+
+.mi-agency-gems-icon.is-live-text {
+  color: var(--ss-success);
+}
+
+.mi-agency-gems-icon.is-muted-text {
+  color: #7c828e;
+}
+
+/* ProviderBrandLogo already renders its own clean circular emblem; zero extra inner padding needed */
+.mi-agency-logo-core.is-provider-logo {
+  padding: 0;
+}
+
+.mi-agency-logo-ring.is-compact {
+  width: 60px;
+  height: 60px;
+  padding: 6px;
+}
+
+.mi-agency-vsep.is-compact {
+  height: 48px;
+}
+
+/* Individual Account Profile Card inside Provider */
+.acc-profile-card {
+  cursor: default;
+}
+
+.acc-profile-card:active {
+  transform: none;
+}
+
+.acc-profile-card.is-menu-open {
+  z-index: 30;
+}
+
+.acc-profile-card.is-draggable {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.acc-profile-card.is-draggable:active {
+  cursor: grabbing;
+}
+
+.acc-profile-card.is-dragging {
+  opacity: 0.28;
+  background: rgba(254, 147, 0, 0.06);
+  box-shadow: inset 0 0 0 1.5px rgba(254, 147, 0, 0.48);
+}
+
+.acc-profile-card.is-drop-target {
+  box-shadow:
+    0 0 0 1.5px var(--ss-orange),
+    0 0 0 4px rgba(254, 147, 0, 0.14);
+}
+
+.acc-drag-preview {
+  position: absolute;
+  width: min(400px, calc(100vw - 32px));
+  box-sizing: border-box;
+  opacity: 0.96;
+  animation: none;
+  box-shadow:
+    0 0 0 1.5px rgba(254, 147, 0, 0.62),
+    0 24px 52px -12px rgba(0, 0, 0, 0.78);
+  transform-origin: center;
+  will-change: transform;
+}
+
+.acc-card-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.acc-more-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #8a909d;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+.acc-more-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f4f6;
+}
+
+.acc-quick-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.acc-quick-link {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: transparent;
+  color: #8a909d;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+.acc-quick-link:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #eceef2;
+}
+
+.acc-quick-link.is-danger:hover {
+  background: rgba(239, 68, 68, 0.10);
+  color: #f87171;
+}
+
+/* Flat-Matte Dashed "Add Account" Companion Card */
+.acc-add-editorial-card {
+  appearance: none;
+  background: #14161a;
+  border: 1.5px dashed rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
+  padding: 22px;
+  min-height: 206px;
+  width: 100%;
+  color: var(--ss-text-secondary);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  transition:
+    border-color 180ms ease-out,
+    background-color 180ms ease-out,
+    transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.acc-add-editorial-card:hover {
+  background: #181a20;
+  border-color: rgba(254, 147, 0, 0.48);
+  transform: translateY(-2px);
+}
+
+.acc-add-editorial-card:active {
+  transform: scale(0.985);
+}
+
+.acc-add-icon-ring {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: rgba(254, 147, 0, 0.10);
+  box-shadow: inset 0 0 0 1px rgba(254, 147, 0, 0.28);
+  color: var(--ss-orange);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 160ms ease-out;
+}
+
+.acc-add-editorial-card:hover .acc-add-icon-ring {
+  background: rgba(254, 147, 0, 0.18);
+}
+
+.acc-add-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.acc-add-text b {
+  font-family: var(--ss-font-display, "Space Grotesk", sans-serif);
+  font-size: 15px;
+  font-weight: 700;
+  color: #eceef2;
+}
+
+.acc-add-text small {
+  font-size: 12px;
+  color: #8a909d;
+}
+
+.header-downloads-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+@media (max-width: 860px) {
+  .acc-providers-grid,
+  .acc-items-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 1120px) {
   .showcase-card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
