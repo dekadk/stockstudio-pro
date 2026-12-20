@@ -2540,33 +2540,20 @@ function Sidebar({
               )}
             </div>
             <div className="side-license-meta">
-              <div className="side-license-top">
-                <span className="side-license-plan" title={licenseMeter.planDisplay}>
-                  {licenseMeter.planDisplay}
-                </span>
-                <span
-                  className={`side-license-status ${licenseState?.is_offline_grace ? "is-offline" : ""
-                    }`}
-                >
-                  {licenseState?.is_offline_grace ? "Offline" : "Active"}
-                </span>
-              </div>
-              <div className="side-license-countdown">
-                <span>{licenseMeter.countdownLabel}</span>
-                <svg
-                  className="side-bottom-chevron"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M6 4l4 4-4 4" />
-                </svg>
-              </div>
+              <span className="side-license-plan" title={licenseMeter.planDisplay}>
+                {licenseMeter.planDisplay}
+              </span>
+              <span className="side-license-countdown">
+                {licenseMeter.countdownLabel}
+              </span>
             </div>
+            <span
+              className={`side-license-status ${
+                licenseState?.is_offline_grace ? "is-offline" : ""
+              }`}
+            >
+              {licenseState?.is_offline_grace ? "Offline" : "Active"}
+            </span>
           </div>
           <div className="side-license-bar-track" aria-label={`License remaining ${licenseMeter.percent}%`}>
             <div
