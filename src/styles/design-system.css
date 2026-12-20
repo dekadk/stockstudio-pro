@@ -245,11 +245,16 @@ button:disabled {
   --sb-radius: 8px;
 
   /* Derived alignment geometry (accounts for 1px borders on aside & nav buttons) */
-  --sb-inset: calc((var(--sb-row) - var(--sb-icon) - 2px) / 2);          /* 10px (+1px border = 11px) */
-  --sb-spine: calc(var(--sb-pad) + var(--sb-row) / 2 + 1px);             /* 30px — exact center spine */
-  --sb-band: calc(var(--sb-row) + 2 * var(--sb-pad));                    /* 58px — fixed header band */
-  --sb-section: calc(var(--sb-row) / 2);                                 /* 19px — group separation */
-  --sidebar-width-icon: calc(var(--sb-row) + 2 * var(--sb-pad) + 2px);   /* 60px (58px inner = 10+38+10) */
+  --sb-inset: calc((var(--sb-row) - var(--sb-icon) - 2px) / 2);
+  /* 10px (+1px border = 11px) */
+  --sb-spine: calc(var(--sb-pad) + var(--sb-row) / 2 + 1px);
+  /* 30px — exact center spine */
+  --sb-band: calc(var(--sb-row) + 2 * var(--sb-pad));
+  /* 58px — fixed header band */
+  --sb-section: calc(var(--sb-row) / 2);
+  /* 19px — group separation */
+  --sidebar-width-icon: calc(var(--sb-row) + 2 * var(--sb-pad) + 2px);
+  /* 60px (58px inner = 10+38+10) */
 
   background: var(--ss-bg-primary);
   padding: 16px;
@@ -660,6 +665,7 @@ aside[data-collapsed="true"] .side-license-meta {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   aside,
   aside .brand,
   .brand-meta,
@@ -683,7 +689,7 @@ aside[data-collapsed="true"] .side-license-meta {
   overflow: visible;
 }
 
-.side-license-countdown > span:first-child {
+.side-license-countdown>span:first-child {
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -716,16 +722,14 @@ aside[data-collapsed="true"] .side-license-meta {
   bottom: 0;
   left: 0;
   width: 95%;
-  background: linear-gradient(
-    100deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(255, 237, 213, 0.08) 18%,
-    rgba(255, 247, 237, 0.28) 34%,
-    rgba(255, 255, 255, 0.62) 50%,
-    rgba(255, 247, 237, 0.28) 66%,
-    rgba(255, 237, 213, 0.08) 82%,
-    rgba(255, 255, 255, 0) 100%
-  );
+  background: linear-gradient(100deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 237, 213, 0.08) 18%,
+      rgba(255, 247, 237, 0.28) 34%,
+      rgba(255, 255, 255, 0.62) 50%,
+      rgba(255, 247, 237, 0.28) 66%,
+      rgba(255, 237, 213, 0.08) 82%,
+      rgba(255, 255, 255, 0) 100%);
   will-change: transform, opacity;
   animation: ss-bar-shimmer 4.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
 }
@@ -735,16 +739,20 @@ aside[data-collapsed="true"] .side-license-meta {
     transform: translate3d(-105%, 0, 0);
     opacity: 0;
   }
+
   14% {
     opacity: 0.95;
   }
+
   72% {
     opacity: 0.95;
   }
+
   88% {
     transform: translate3d(115%, 0, 0);
     opacity: 0;
   }
+
   100% {
     transform: translate3d(115%, 0, 0);
     opacity: 0;
@@ -820,10 +828,13 @@ aside.is-collapsed .side-job-dot {
 }
 
 @keyframes ss-job-pulse {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 1;
     transform: scale(1);
   }
+
   50% {
     opacity: 0.45;
     transform: scale(0.82);
@@ -1608,6 +1619,7 @@ aside.is-collapsed .side-job-dot {
   from {
     transform: rotate(0deg);
   }
+
   to {
     transform: rotate(360deg);
   }
@@ -2012,6 +2024,7 @@ body.is-popover-window {
     opacity: 0;
     transform: translateY(-4px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -2409,6 +2422,7 @@ body.is-download-toast-window {
   0% {
     transform: translateX(-100%);
   }
+
   100% {
     transform: translateX(260%);
   }
@@ -2700,6 +2714,7 @@ body.is-download-toast-window {
     opacity: 0;
     transform: translateY(6px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -2771,10 +2786,13 @@ body.is-download-toast-window {
 }
 
 @keyframes mastering-pulse-dot {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 1;
     transform: scale(1);
   }
+
   50% {
     opacity: 0.4;
     transform: scale(0.78);
@@ -2844,7 +2862,7 @@ body.is-download-toast-window {
   color: #989da6;
 }
 
-.showcase-card-spec > span {
+.showcase-card-spec>span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3145,22 +3163,56 @@ body.is-download-toast-window {
    clean text-only "Open" / "Resume" pill CTA, full pointer drag-to-reorder).
    ============================================================================ */
 
-/* Symmetrical 2x2 full-frame grid for the 4 AI/Studio providers (flush right edge whether sidebar is expanded or collapsed) */
-.acc-providers-grid {
+/* Responsive multi-column Accounts grid:
+   - Full Window + Sidebar Collapsed (~1738px content): 4 cards per row (~422px each)
+   - Full Window + Sidebar Expanded  (~1543px content): 3 cards per row (~503px each)
+   - Non-Full / Medium Window        (816px..1231px):   2 cards per row
+   - Narrow / Split Window           (<816px):          1 card per row */
+.acc-providers-grid,
+.acc-items-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+  gap: 16px;
   align-items: stretch;
   width: 100%;
 }
 
-/* Full-frame auto-fit grid for variable account counts + Add Account card (zero empty right-side void) */
-.acc-items-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-  gap: 18px;
-  align-items: stretch;
-  width: 100%;
+/* Keep capability items on 1 clean horizontal line even in 4-column collapsed mode (~422px card width) */
+.acc-providers-grid .mi-agency-card,
+.acc-items-grid .mi-agency-card {
+  padding: 18px 20px;
+  gap: 14px;
+}
+
+.acc-providers-grid .mi-agency-logo-ring {
+  width: 60px;
+  height: 60px;
+  padding: 6px;
+}
+
+.acc-providers-grid .mi-agency-vsep {
+  height: 48px;
+}
+
+.acc-providers-grid .mi-agency-card-body,
+.acc-items-grid .mi-agency-card-body {
+  gap: 14px;
+}
+
+.acc-providers-grid .mi-agency-cats-row,
+.acc-items-grid .mi-agency-cats-row {
+  gap: 8px;
+}
+
+.acc-providers-grid .mi-agency-cat-item,
+.acc-items-grid .mi-agency-cat-item {
+  font-size: 12px;
+  gap: 5px;
+}
+
+.acc-providers-grid .mi-agency-cat-sep,
+.acc-items-grid .mi-agency-cat-sep {
+  margin-right: 3px;
 }
 
 .mi-agency-card.is-live-card {
@@ -3398,6 +3450,7 @@ body.is-download-toast-window {
 }
 
 @media (max-width: 860px) {
+
   .acc-providers-grid,
   .acc-items-grid {
     grid-template-columns: 1fr;
@@ -3417,6 +3470,7 @@ body.is-download-toast-window {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   *,
   *::before,
   *::after {

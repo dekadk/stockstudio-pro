@@ -4134,7 +4134,7 @@ function AccountProvidersGrid({
             <div className="mi-agency-card-body">
               <div className="mi-agency-logo-ring">
                 <div className="mi-agency-logo-core is-provider-logo">
-                  <ProviderBrandLogo provider={prov.id} size={46} />
+                  <ProviderBrandLogo provider={prov.id} size={44} />
                 </div>
               </div>
 
