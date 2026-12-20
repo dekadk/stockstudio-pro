@@ -114,19 +114,6 @@ function StatusBadge({ status, label }: { status: string; label?: string }) {
   return <span className={`md-status-badge ${tone}`}>{label || fallback}</span>
 }
 
-function exportFormatLabel(fmt: MotionExportFormat): string {
-  switch (fmt) {
-    case "mp4":
-      return ".MP4 (H.264)"
-    case "mov":
-      return ".MOV (ProRes 422)"
-    case "mov_alpha":
-      return ".MOV Alpha (4444)"
-    case "gif":
-      return ".GIF Loop"
-  }
-}
-
 function exportFormatExt(fmt: MotionExportFormat): string {
   switch (fmt) {
     case "mp4":
@@ -146,6 +133,46 @@ function slugifyStem(raw: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 38)
   return s || "motion-scene"
+}
+
+function sanitizeFileNameStem(raw: string, fallback: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/\.(mp4|mov|gif)$/i, "")
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, "-")
+    .replace(/\.+$/g, "")
+    .trim()
+  return cleaned || fallback
+}
+
+function formatDurationHMS(durationSec: number): string {
+  const total = Math.max(0, Math.round(durationSec))
+  const hrs = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  return [hrs, mins, secs].map((v) => String(v).padStart(2, "0")).join(":")
+}
+
+function estimateExportSizeMb(
+  fmt: MotionExportFormat,
+  width: number,
+  height: number,
+  fps: number,
+  durationSec: number
+): string {
+  const pxRatio = (width * height) / (1920 * 1080)
+  const fpsRatio = fps / 30
+  let mb = 8
+  if (fmt === "mp4") {
+    mb = (14 / 8) * pxRatio * Math.pow(fpsRatio, 0.75) * durationSec
+  } else if (fmt === "mov") {
+    mb = (185 / 8) * pxRatio * fpsRatio * durationSec
+  } else if (fmt === "mov_alpha") {
+    mb = (275 / 8) * pxRatio * fpsRatio * durationSec
+  } else {
+    mb = 5.2 * Math.pow(pxRatio, 0.8) * (Math.min(50, fps) / 30) * durationSec
+  }
+  return Math.max(0.4, mb).toFixed(1)
 }
 
 function StylePreviewThumbnail({
@@ -299,13 +326,14 @@ export default function MotionStudioPanel({
   const [openSections, setOpenSections] = useState({
     brief: true,
     controls: true,
-    output: true,
   })
   const [styleModalOpen, setStyleModalOpen] = useState(false)
   const [styleSearch, setStyleSearch] = useState("")
   const [styleCategoryFilter, setStyleCategoryFilter] = useState<string>("All")
   const [hoveredStyleCardId, setHoveredStyleCardId] = useState<string | null>(null)
   const [codeModalOpen, setCodeModalOpen] = useState(false)
+  const [exportModalOpen, setExportModalOpen] = useState(false)
+  const [exportFileName, setExportFileName] = useState("")
   const [checkDrawerOpen, setCheckDrawerOpen] = useState(false)
 
   // Sandbox Playback & QA State
@@ -1213,11 +1241,19 @@ export default function MotionStudioPanel({
       })
     })
 
-  const handleRenderVideo = async () => {
+  const openExportModal = () => {
+    const verLabel = activeVersion ? `v${activeVersion.versionNumber}` : "v1"
+    const suggested = `${slugifyStem(themePrompt)}-${verLabel}`
+    setExportFileName((prev) => (prev.trim() ? prev : suggested))
+    setExportError(null)
+    setExportModalOpen(true)
+  }
+
+  const handleRenderVideo = async (customName?: string) => {
     if (exportBusy || !activeCode.trim()) return
     if (!ffmpegInfo?.installed) {
-      setOpenSections((s) => ({ ...s, output: true }))
-      showToast("Install FFmpeg first in Output & Export Setting.")
+      setExportModalOpen(true)
+      showToast("Install FFmpeg Engine first in the Export dialog.")
       return
     }
 
@@ -1225,7 +1261,8 @@ export default function MotionStudioPanel({
     setLastExportResult(null)
 
     const verLabel = activeVersion ? `v${activeVersion.versionNumber}` : "v1"
-    const defaultStem = `${slugifyStem(themePrompt)}-${verLabel}-${dims.width}x${dims.height}-${config.fps}fps`
+    const fallbackStem = `${slugifyStem(themePrompt)}-${verLabel}-${dims.width}x${dims.height}-${config.fps}fps`
+    const defaultStem = sanitizeFileNameStem(customName ?? exportFileName, fallbackStem)
 
     let targetPath: string | null = null
     if (outputDir.trim()) {
@@ -1459,7 +1496,7 @@ export default function MotionStudioPanel({
     : 0
 
   return (
-    <div className="md-shell">
+    <div className="md-shell ms2-shell">
       {toastMsg && <div className="mi-copy-toast">{toastMsg}</div>}
 
       {/* Hidden Multi-Asset Reference File Input */}
@@ -1729,15 +1766,7 @@ export default function MotionStudioPanel({
               </div>
             ) : (
               <>
-                <div
-                  className={`ms2-viewport-area ${
-                    effectiveBackdrop === "checkerboard"
-                      ? "is-checker"
-                      : effectiveBackdrop === "light"
-                      ? "is-light"
-                      : ""
-                  }`}
-                >
+                <div className="ms2-viewport-area">
                   {/* Floating `motlab` Frame Annotator Bar */}
                   <div
                     className="ms2-annotator-bar"
@@ -1775,37 +1804,61 @@ export default function MotionStudioPanel({
                     )}
                   </div>
 
-                  {/* Single or Side-by-Side Synchronized Version Compare */}
+                  {/* Single or Side-by-Side Synchronized Version Compare (Static Proportional Frame) */}
                   <div
                     className={`ms2-compare-grid ${
                       compareVersion ? "" : "is-single"
                     }`}
+                    style={{
+                      ["--ms2-aspect-num" as string]: String(
+                        dims.width / Math.max(1, dims.height)
+                      ),
+                    }}
                   >
                     {compareVersion && (
-                      <div className="ms2-frame-pane">
-                        <iframe
-                          ref={compareIframeRef}
-                          className="ms2-sandbox-iframe"
-                          sandbox="allow-scripts allow-same-origin"
-                          src="/motion-sandbox.html"
-                          title="Motion Studio Comparison Sandbox"
-                          onLoad={() => postToCompareSandbox({ type: "MOTION_PING" })}
-                        />
-                        <span className="ms2-pane-tag">
-                          v{compareVersion.versionNumber} (Compare)
-                        </span>
+                      <div className="ms2-pane-slot">
+                        <div
+                          className={`ms2-frame-pane ${
+                            effectiveBackdrop === "checkerboard"
+                              ? "is-checker"
+                              : effectiveBackdrop === "light"
+                              ? "is-light"
+                              : ""
+                          }`}
+                        >
+                          <iframe
+                            ref={compareIframeRef}
+                            className="ms2-sandbox-iframe"
+                            sandbox="allow-scripts allow-same-origin"
+                            src="/motion-sandbox.html"
+                            title="Motion Studio Comparison Sandbox"
+                            onLoad={() => postToCompareSandbox({ type: "MOTION_PING" })}
+                          />
+                          <span className="ms2-pane-tag">
+                            v{compareVersion.versionNumber} (Compare)
+                          </span>
+                        </div>
                       </div>
                     )}
 
-                    <div className="ms2-frame-pane">
-                      <iframe
-                        ref={iframeRef}
-                        className="ms2-sandbox-iframe"
-                        sandbox="allow-scripts allow-same-origin"
-                        src="/motion-sandbox.html"
-                        title="Motion Studio Primary Sandbox"
-                        onLoad={() => postToSandbox({ type: "MOTION_PING" })}
-                      />
+                    <div className="ms2-pane-slot">
+                      <div
+                        className={`ms2-frame-pane ${
+                          effectiveBackdrop === "checkerboard"
+                            ? "is-checker"
+                            : effectiveBackdrop === "light"
+                            ? "is-light"
+                            : ""
+                        }`}
+                      >
+                        <iframe
+                          ref={iframeRef}
+                          className="ms2-sandbox-iframe"
+                          sandbox="allow-scripts allow-same-origin"
+                          src="/motion-sandbox.html"
+                          title="Motion Studio Primary Sandbox"
+                          onLoad={() => postToSandbox({ type: "MOTION_PING" })}
+                        />
 
                       {/* Interactive SVG Overlay for Pin, Box & Directional Pencil */}
                       <div
@@ -1948,6 +2001,7 @@ export default function MotionStudioPanel({
                         {config.fps}fps
                         {config.transparentBg ? " · ALPHA" : ""}
                       </span>
+                      </div>
                     </div>
                   </div>
 
@@ -2726,204 +2780,12 @@ export default function MotionStudioPanel({
                 </div>
               </div>
             </div>
-
-            {/* SECTION 3: OUTPUT & EXPORT SETTING (MATCHES UPSCALER / REMOVE BG) */}
-            <div className={`md-hud-section ${openSections.output ? "is-open" : ""}`}>
-              <button
-                type="button"
-                className="md-hud-section-head"
-                onClick={() =>
-                  setOpenSections((prev) => ({ ...prev, output: !prev.output }))
-                }
-              >
-                <span className="md-hud-section-title">
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-                  </svg>
-                  Output &amp; Export Setting
-                </span>
-                <span className="md-hud-chevron">›</span>
-              </button>
-
-              <div className="md-hud-collapse">
-                <div className="md-hud-body">
-                  <div className="md-hud-body-inner">
-                    <div className="md-field-group">
-                      <label className="md-field-label">
-                        <span>Output Folder</span>
-                        <span className="md-field-hint">
-                          {outputDir.trim() ? "1-Click Save" : "Ask on Export"}
-                        </span>
-                      </label>
-                      <div className="md-path-row">
-                        <input
-                          type="text"
-                          className="md-input"
-                          placeholder="Select output directory (or leave blank for Save As)…"
-                          value={outputDir}
-                          onChange={(e) => setOutputDir(e.target.value)}
-                        />
-                        <button
-                          type="button"
-                          className="md-btn md-btn--sm md-btn--icon"
-                          title="Browse output folder"
-                          onClick={() => void handlePickOutputFolder()}
-                        >
-                          …
-                        </button>
-                        <button
-                          type="button"
-                          className="md-btn md-btn--sm md-btn--icon"
-                          title="Open output folder"
-                          disabled={!outputDir.trim()}
-                          onClick={() => void handleOpenFolder(outputDir)}
-                        >
-                          ↗
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="md-field-group">
-                      <span className="md-field-label">Video Format</span>
-                      <select
-                        className="md-select"
-                        disabled={exportBusy}
-                        value={exportFormat}
-                        onChange={(e) => {
-                          const fmt = e.target.value as MotionExportFormat
-                          setExportFormat(fmt)
-                          if (fmt === "mov_alpha") {
-                            setConfig((c) => ({ ...c, transparentBg: true }))
-                            setBackdropMode("checkerboard")
-                          } else if (fmt === "mp4" || fmt === "mov") {
-                            setConfig((c) => ({ ...c, transparentBg: false }))
-                          }
-                        }}
-                      >
-                        <option value="mp4">.MP4 — H.264 High Profile (Microstock)</option>
-                        <option value="mov">.MOV — Apple ProRes 422 HQ</option>
-                        <option value="mov_alpha">
-                          .MOV Alpha — ProRes 4444 Transparent
-                        </option>
-                        <option value="gif">.GIF — 256-Color Dithered Loop</option>
-                      </select>
-                    </div>
-
-                    {config.resolution !== "4k" && (
-                      <div className="md-switch-row">
-                        <span>2× Supersampling Anti-Aliasing</span>
-                        <button
-                          type="button"
-                          className={`md-switch ${supersample ? "is-on" : ""}`}
-                          disabled={exportBusy}
-                          onClick={() => setSupersample((s) => !s)}
-                        />
-                      </div>
-                    )}
-
-                    {/* FFmpeg Engine Readiness */}
-                    <div className="md-size-preview-box tabular-nums">
-                      <div className="md-size-preview-row">
-                        <span className="md-size-preview-label">FFmpeg Engine</span>
-                        <span
-                          style={{
-                            fontWeight: 600,
-                            color: ffmpegInfo?.installed
-                              ? "var(--md-green)"
-                              : "var(--md-amber)",
-                          }}
-                        >
-                          {ffmpegInfo?.installed
-                            ? `✓ Ready (${ffmpegInfo.version || ffmpegInfo.source})`
-                            : "Setup Required"}
-                        </span>
-                      </div>
-                      <div className="md-size-preview-row">
-                        <span className="md-size-preview-label">Target Clip</span>
-                        <span className="md-size-preview-val">
-                          {totalFrames} frames · {dims.width}×{dims.height}
-                        </span>
-                      </div>
-                    </div>
-
-                    {!ffmpegInfo?.installed && (
-                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                        {ffmpegInstallProgress && (
-                          <span className="md-field-hint tabular-nums">
-                            {ffmpegInstallProgress.detail} ({ffmpegInstallProgress.percent}
-                            %)
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          className="md-btn md-btn--accent"
-                          style={{ width: "100%", justifyContent: "center" }}
-                          disabled={ffmpegInstalling}
-                          onClick={() => void handleInstallFfmpeg()}
-                        >
-                          {ffmpegInstalling ? (
-                            "Installing FFmpeg…"
-                          ) : (
-                            <>
-                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                <polyline points="7 10 12 15 17 10" />
-                                <line x1="12" y1="15" x2="12" y2="3" />
-                              </svg>
-                              <span>Install FFmpeg Engine (1-Click)</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    )}
-
-                    {exportError && (
-                      <div className="md-inline-warn" style={{ color: "var(--md-red)" }}>
-                        <span>✕</span>
-                        <span>{exportError}</span>
-                      </div>
-                    )}
-
-                    {lastExportResult && (
-                      <div className="md-size-preview-box">
-                        <div
-                          style={{
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            color: "var(--md-green)",
-                            marginBottom: 4,
-                          }}
-                        >
-                          ✓ Saved ({(lastExportResult.bytes / (1024 * 1024)).toFixed(2)}{" "}
-                          MB · {(lastExportResult.elapsed_ms / 1000).toFixed(1)}s)
-                        </div>
-                        <button
-                          type="button"
-                          className="md-btn md-btn--sm"
-                          style={{ width: "100%", justifyContent: "center" }}
-                          onClick={() =>
-                            void handleRevealPath(lastExportResult.output_path)
-                          }
-                        >
-                          Show in Explorer
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
       </div>
 
       {/* =====================================================================
-          DOCKED HUD FOOTER (IDENTICAL TO UPSCALER & REMOVE BG)
+          DOCKED HUD FOOTER (CLEAN "Export" POP-UP TRIGGER)
           ===================================================================== */}
       <footer className="md-hud-footer">
         <div className="md-footer-meta">
@@ -3001,12 +2863,9 @@ export default function MotionStudioPanel({
               type="button"
               className="md-btn md-btn--accent"
               disabled={!hasScene || ffmpegInstalling}
-              onClick={() => void handleRenderVideo()}
+              onClick={openExportModal}
             >
-              <svg viewBox="0 0 24 24" fill="currentColor" width="13" height="13">
-                <polygon points="5 3 19 12 5 21 5 3" />
-              </svg>
-              <span>Export {exportFormatLabel(exportFormat)}</span>
+              Export
             </button>
           )}
         </div>
@@ -3195,6 +3054,420 @@ export default function MotionStudioPanel({
                 value={codeDraft}
                 onChange={(e) => setCodeDraft(e.target.value)}
               />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          POP-UP MODAL 3: FILMORA-STYLE OUTPUT & EXPORT SETTINGS DIALOG
+          ===================================================================== */}
+      {exportModalOpen && (
+        <div
+          className="md-modal-backdrop"
+          onClick={() => {
+            if (!exportBusy) setExportModalOpen(false)
+          }}
+        >
+          <div
+            className="md-modal-dialog ms2-export-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Export Settings"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Top Dialog Title Bar */}
+            <div className="ms2-export-head">
+              <strong>Export</strong>
+              <button
+                type="button"
+                className="ms2-export-close"
+                aria-label="Close export dialog"
+                onClick={() => setExportModalOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Inner 2-Column Split Card (Left Format Rail | Right Output Settings) */}
+            <div className="ms2-export-panel">
+              <div
+                className="ms2-export-formats"
+                role="tablist"
+                aria-label="Video export format"
+              >
+                {(
+                  [
+                    { id: "mp4", name: "MP4", sub: "H.264 High Profile" },
+                    { id: "mov", name: "MOV", sub: "ProRes 422 HQ" },
+                    { id: "mov_alpha", name: "MOV Alpha", sub: "ProRes 4444 RGBA" },
+                    { id: "gif", name: "GIF", sub: "256-Color Loop" },
+                  ] as Array<{ id: MotionExportFormat; name: string; sub: string }>
+                ).map((fmt) => {
+                  const active = exportFormat === fmt.id
+                  return (
+                    <button
+                      key={fmt.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      disabled={exportBusy}
+                      className={`ms2-export-fmt-btn ${active ? "is-active" : ""}`}
+                      onClick={() => {
+                        setExportFormat(fmt.id)
+                        if (fmt.id === "mov_alpha") {
+                          setConfig((c) => ({ ...c, transparentBg: true }))
+                          setBackdropMode("checkerboard")
+                        } else if (fmt.id === "mp4" || fmt.id === "mov") {
+                          setConfig((c) => ({ ...c, transparentBg: false }))
+                        }
+                      }}
+                    >
+                      <span className="ms2-export-fmt-name">{fmt.name}</span>
+                      <span className="ms2-export-fmt-sub">{fmt.sub}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="ms2-export-settings">
+                <div className="ms2-export-section-title">Output Settings</div>
+
+                {/* Row: Name */}
+                <div className="ms2-export-row">
+                  <label className="ms2-export-label" htmlFor="ms2-export-name">
+                    Name
+                  </label>
+                  <div className="ms2-export-name-wrap">
+                    <input
+                      id="ms2-export-name"
+                      type="text"
+                      className="md-input ms2-export-name-input"
+                      disabled={exportBusy}
+                      value={exportFileName}
+                      placeholder="motion-scene-v1"
+                      onChange={(e) => setExportFileName(e.target.value)}
+                    />
+                    <span className="ms2-export-ext-tag">
+                      .{exportFormatExt(exportFormat)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Row: Save to */}
+                <div className="ms2-export-row">
+                  <label className="ms2-export-label" htmlFor="ms2-export-dir">
+                    Save to
+                  </label>
+                  <div className="ms2-export-path-wrap">
+                    <input
+                      id="ms2-export-dir"
+                      type="text"
+                      className="md-input"
+                      disabled={exportBusy}
+                      placeholder="Ask on Export (Save As dialog)…"
+                      value={outputDir}
+                      onChange={(e) => setOutputDir(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="ms2-export-folder-btn"
+                      disabled={exportBusy}
+                      title="Browse output folder"
+                      onClick={() => void handlePickOutputFolder()}
+                    >
+                      <svg
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                      </svg>
+                    </button>
+                    {outputDir.trim() && (
+                      <button
+                        type="button"
+                        className="ms2-export-folder-btn"
+                        title="Open output folder in Explorer"
+                        onClick={() => void handleOpenFolder(outputDir)}
+                      >
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M15 3h6v6" />
+                          <path d="M10 14 21 3" />
+                          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                        </svg>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="ms2-export-divider" />
+
+                {/* Row: Quality */}
+                <div className="ms2-export-row">
+                  <span className="ms2-export-label">Quality</span>
+                  {config.resolution === "4k" ? (
+                    <div className="ms2-export-radios">
+                      <span className="ms2-export-radio is-checked">
+                        <span className="ms2-export-radio-dot" />
+                        <span>Native 4K UHD</span>
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="ms2-export-radios" role="radiogroup" aria-label="Render quality">
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={!supersample}
+                        disabled={exportBusy}
+                        className={`ms2-export-radio ${!supersample ? "is-checked" : ""}`}
+                        onClick={() => setSupersample(false)}
+                      >
+                        <span className="ms2-export-radio-dot" />
+                        <span>Standard (1×)</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={supersample}
+                        disabled={exportBusy}
+                        className={`ms2-export-radio ${supersample ? "is-checked" : ""}`}
+                        onClick={() => setSupersample(true)}
+                      >
+                        <span className="ms2-export-radio-dot" />
+                        <span>Higher (2× SSAA)</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Row: Resolution */}
+                <div className="ms2-export-row">
+                  <label className="ms2-export-label" htmlFor="ms2-export-res">
+                    Resolution
+                  </label>
+                  <select
+                    id="ms2-export-res"
+                    className="md-select"
+                    disabled={exportBusy}
+                    value={config.resolution}
+                    onChange={(e) =>
+                      setConfig((c) => ({
+                        ...c,
+                        resolution: e.target.value as MotionResolutionId,
+                      }))
+                    }
+                  >
+                    {(["720p", "1080p", "4k"] as MotionResolutionId[]).map((resId) => {
+                      const d = resolveCanvasDimensions(config.aspect, resId)
+                      const tag =
+                        resId === "4k" ? "4K UHD" : resId === "1080p" ? "Full HD" : "HD"
+                      return (
+                        <option key={resId} value={resId}>
+                          {d.width}×{d.height} ({tag})
+                        </option>
+                      )
+                    })}
+                  </select>
+                </div>
+
+                {/* Row: Frame Rate */}
+                <div className="ms2-export-row">
+                  <label className="ms2-export-label" htmlFor="ms2-export-fps">
+                    Frame Rate
+                  </label>
+                  <select
+                    id="ms2-export-fps"
+                    className="md-select"
+                    disabled={exportBusy}
+                    value={config.fps}
+                    onChange={(e) =>
+                      setConfig((c) => ({
+                        ...c,
+                        fps: Number(e.target.value) as 24 | 30 | 60,
+                      }))
+                    }
+                  >
+                    <option value={24}>24 fps</option>
+                    <option value={30}>30 fps</option>
+                    <option value={60}>60 fps</option>
+                  </select>
+                </div>
+
+                <div className="ms2-export-divider" />
+
+                {/* Row: Alpha Transparency Toggle */}
+                <div className="ms2-export-row">
+                  <span className="ms2-export-label">Alpha Channel</span>
+                  <div className="ms2-export-switch-line">
+                    <button
+                      type="button"
+                      className={`md-switch ${config.transparentBg ? "is-on" : ""}`}
+                      disabled={exportBusy || exportFormat === "mov_alpha"}
+                      onClick={() => {
+                        const nextAlpha = !config.transparentBg
+                        if (nextAlpha) {
+                          setBackdropMode("checkerboard")
+                          if (exportFormat === "mp4" || exportFormat === "mov") {
+                            setExportFormat("mov_alpha")
+                          }
+                        } else if (backdropMode === "checkerboard") {
+                          setBackdropMode("dark")
+                        }
+                        setConfig((c) => ({ ...c, transparentBg: nextAlpha }))
+                      }}
+                    />
+                    <span className="ms2-export-switch-caption">
+                      {exportFormat === "mov_alpha"
+                        ? "Transparent RGBA active (ProRes 4444)"
+                        : config.transparentBg
+                        ? "Transparent background active"
+                        : "Opaque scene background"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* FFmpeg Readiness / 1-Click Installer when missing */}
+                {!ffmpegInfo?.installed && (
+                  <div className="ms2-export-notice is-warn">
+                    <div className="ms2-export-notice-text">
+                      <strong>FFmpeg Engine Required</strong>
+                      <span>
+                        {ffmpegInstallProgress
+                          ? `${ffmpegInstallProgress.detail} (${ffmpegInstallProgress.percent}%)`
+                          : "Install the local FFmpeg mastering engine once to enable video export."}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="md-btn md-btn--accent"
+                      disabled={ffmpegInstalling}
+                      onClick={() => void handleInstallFfmpeg()}
+                    >
+                      {ffmpegInstalling ? "Installing…" : "Install FFmpeg"}
+                    </button>
+                  </div>
+                )}
+
+                {/* Live Encoding Progress Inside Modal */}
+                {exportBusy && (
+                  <div className="ms2-export-progress-box">
+                    <div className="ms2-export-progress-head tabular-nums">
+                      <span>{exportProgress?.stage || "Encoding video…"}</span>
+                      <strong>{exportPercent}%</strong>
+                    </div>
+                    <div className="md-progress-track">
+                      <div
+                        className="md-progress-fill"
+                        style={{ width: `${exportPercent}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Error Notice */}
+                {exportError && (
+                  <div className="md-inline-warn" style={{ color: "var(--md-red)" }}>
+                    <span>✕</span>
+                    <span>{exportError}</span>
+                  </div>
+                )}
+
+                {/* Saved Output Result Inside Modal */}
+                {lastExportResult && !exportBusy && (
+                  <div className="ms2-export-notice is-done">
+                    <div className="ms2-export-notice-text">
+                      <strong>
+                        ✓ Exported ({(lastExportResult.bytes / (1024 * 1024)).toFixed(2)} MB ·{" "}
+                        {(lastExportResult.elapsed_ms / 1000).toFixed(1)}s)
+                      </strong>
+                      <span>{lastExportResult.output_path}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="md-btn md-btn--sm"
+                      onClick={() => void handleRevealPath(lastExportResult.output_path)}
+                    >
+                      Show in Explorer
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Bottom Summary & Action Bar (Filmora-inspired footer) */}
+            <div className="ms2-export-foot">
+              <div className="ms2-export-foot-left">
+                <span className="ms2-export-gpu-check" aria-hidden="true">
+                  ✓
+                </span>
+                <span>
+                  {exportFormat === "mp4"
+                    ? "GPU accelerated video encoding (WebCodecs H.264)"
+                    : exportFormat === "gif"
+                    ? "2-Pass adaptive palette GIF encoding"
+                    : "Apple ProRes studio mastering pipeline"}
+                </span>
+              </div>
+
+              <div className="ms2-export-foot-right tabular-nums">
+                <span className="ms2-export-stat">
+                  Duration: <strong>{formatDurationHMS(config.durationSec)}</strong>
+                </span>
+                <span className="ms2-export-stat">
+                  Size:{" "}
+                  <strong>
+                    ~
+                    {estimateExportSizeMb(
+                      exportFormat,
+                      dims.width,
+                      dims.height,
+                      config.fps,
+                      config.durationSec
+                    )}{" "}
+                    MB
+                  </strong>{" "}
+                  (Estimated)
+                </span>
+
+                {exportBusy ? (
+                  <button
+                    type="button"
+                    className="md-btn md-btn--danger ms2-export-submit-btn"
+                    onClick={() => {
+                      cancelExportRef.current = true
+                      postToSandbox({ type: "MOTION_WEBCODECS_ABORT" })
+                    }}
+                  >
+                    Stop Export
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="md-btn md-btn--accent ms2-export-submit-btn"
+                    disabled={!hasScene || ffmpegInstalling}
+                    onClick={() => void handleRenderVideo(exportFileName)}
+                  >
+                    Export
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

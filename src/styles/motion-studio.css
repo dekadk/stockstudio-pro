@@ -5,6 +5,20 @@
    Upscaler, Remove BG, and Metadata.
    ============================================================================= */
 
+/* Viewport-bounded NLE Studio Shell:
+   Prevents right sidebar accordion expansions from stretching the workspace
+   or player height in both Full Window and Non-Full Window modes. */
+.md-shell.ms2-shell {
+  flex: none;
+  height: clamp(500px, calc(100vh - 180px), 940px);
+  max-height: calc(100vh - 140px);
+}
+
+.md-shell.ms2-shell .md-workspace-layout {
+  height: 100%;
+  min-height: 0;
+}
+
 /* Left Viewer Stage inside `.md-workspace-left` */
 .ms2-stage-body {
   flex: 1;
@@ -19,34 +33,21 @@
 .ms2-viewport-area {
   flex: 1;
   min-width: 0;
-  min-height: 280px;
+  min-height: 220px;
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px;
+  padding: 16px;
   background: #0c0e12;
   overflow: hidden;
-}
-
-.ms2-viewport-area.is-checker {
-  background-color: #15181e;
-  background-image:
-    linear-gradient(45deg, #20242d 25%, transparent 25%),
-    linear-gradient(-45deg, #20242d 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #20242d 75%),
-    linear-gradient(-45deg, transparent 75%, #20242d 75%);
-  background-size: 20px 20px;
-  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
-}
-
-.ms2-viewport-area.is-light {
-  background: #e6e8ec;
 }
 
 .ms2-compare-grid {
   width: 100%;
   height: 100%;
+  min-width: 0;
+  min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
@@ -57,18 +58,48 @@
   grid-template-columns: 1fr;
 }
 
-.ms2-frame-pane {
-  position: relative;
+/* Size-queried slot locks `.ms2-frame-pane` to its true proportional aspect ratio
+   (16:9, 9:16, 1:1) regardless of right sidebar height or window resize */
+.ms2-pane-slot {
+  container-type: size;
   width: 100%;
   height: 100%;
+  min-width: 0;
   min-height: 0;
-  border-radius: 10px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: transparent;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.ms2-frame-pane {
+  position: relative;
+  width: min(100cqw, calc(100cqh * var(--ms2-aspect-num, 1.777778)));
+  height: min(100cqh, calc(100cqw / var(--ms2-aspect-num, 1.777778)));
+  min-height: 0;
+  flex: none;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.78);
+  background: #111317;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ms2-frame-pane.is-checker {
+  background-color: #15181e;
+  background-image:
+    linear-gradient(45deg, #20242d 25%, transparent 25%),
+    linear-gradient(-45deg, #20242d 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #20242d 75%),
+    linear-gradient(-45deg, transparent 75%, #20242d 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+.ms2-frame-pane.is-light {
+  background: #e6e8ec;
 }
 
 .ms2-sandbox-iframe {
@@ -604,4 +635,401 @@
 
 .md-shell .md-preset-group.ms2-preset-2col {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* =============================================================================
+   POP-UP MODAL 3: FILMORA-INSPIRED EXPORT SETTINGS DIALOG
+   Flat-matte StockStudio Pro dark charcoal (#16181C / #1A1C21 / #13161B)
+   with Brand Orange (#FE9300 + #111316 dark ink).
+   ============================================================================= */
+
+.md-modal-dialog.ms2-export-modal {
+  width: min(760px, calc(100vw - 40px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border-radius: 16px;
+  background: #14161a;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 28px 70px -12px rgba(0, 0, 0, 0.82);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ms2-export-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: #14161a;
+}
+
+.ms2-export-head strong {
+  font-family: var(--ss-font-display, "Space Grotesk", sans-serif);
+  font-size: 15px;
+  font-weight: 700;
+  color: #f3f4f6;
+  letter-spacing: -0.01em;
+}
+
+.ms2-export-close {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #989da6;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.ms2-export-close:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+}
+
+.ms2-export-panel {
+  margin: 14px 16px 0;
+  border-radius: 12px;
+  background: #1a1c21;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.ms2-export-formats {
+  padding: 12px 10px;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  background: #17191e;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+
+.ms2-export-fmt-btn {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.ms2-export-fmt-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ms2-export-fmt-btn.is-active {
+  background: #252932;
+  box-shadow: inset 2.5px 0 0 var(--ss-orange, #fe9300);
+}
+
+.ms2-export-fmt-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #d6d9e0;
+}
+
+.ms2-export-fmt-btn.is-active .ms2-export-fmt-name {
+  color: #ffffff;
+}
+
+.ms2-export-fmt-sub {
+  font-size: 10.5px;
+  color: #7c828e;
+}
+
+.ms2-export-fmt-btn.is-active .ms2-export-fmt-sub {
+  color: #aeb4c0;
+}
+
+.ms2-export-settings {
+  padding: 16px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.ms2-export-section-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #eceef2;
+  margin-bottom: 2px;
+}
+
+.ms2-export-row {
+  display: grid;
+  grid-template-columns: 108px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.ms2-export-label {
+  font-size: 12.5px;
+  color: #989da6;
+  text-align: right;
+  user-select: none;
+}
+
+.ms2-export-name-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ms2-export-name-input {
+  padding-right: 48px !important;
+}
+
+.ms2-export-ext-tag {
+  position: absolute;
+  right: 10px;
+  font-family: var(--ss-font-mono, "JetBrains Mono", monospace);
+  font-size: 11px;
+  font-weight: 600;
+  color: #7c828e;
+  pointer-events: none;
+}
+
+.ms2-export-path-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ms2-export-folder-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex: none;
+  border-radius: 7px;
+  background: #232730;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  color: #cfd3dc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.ms2-export-folder-btn:hover:not(:disabled) {
+  background: #2c313c;
+  color: #ffffff;
+}
+
+.ms2-export-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.06);
+  margin: 2px 0;
+}
+
+.ms2-export-radios {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.ms2-export-radio {
+  background: transparent;
+  border: 0;
+  padding: 3px 0;
+  color: #aeb4c0;
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.ms2-export-radio.is-checked {
+  color: #f3f4f6;
+  font-weight: 600;
+}
+
+.ms2-export-radio-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px #6e7585;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.ms2-export-radio.is-checked .ms2-export-radio-dot {
+  box-shadow: inset 0 0 0 4.5px var(--ss-orange, #fe9300);
+}
+
+.ms2-export-switch-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ms2-export-switch-caption {
+  font-size: 12px;
+  color: #989da6;
+}
+
+.ms2-export-notice {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #13161b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ms2-export-notice.is-warn {
+  box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.32);
+}
+
+.ms2-export-notice.is-done {
+  box-shadow: inset 0 0 0 1px rgba(0, 211, 149, 0.32);
+}
+
+.ms2-export-notice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ms2-export-notice-text strong {
+  font-size: 12px;
+  color: #f3f4f6;
+}
+
+.ms2-export-notice.is-done .ms2-export-notice-text strong {
+  color: var(--md-green);
+}
+
+.ms2-export-notice-text span {
+  font-size: 11px;
+  color: #8c929e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms2-export-progress-box {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #13161b;
+  box-shadow: inset 0 0 0 1px rgba(254, 147, 0, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ms2-export-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #d6d9e0;
+}
+
+.ms2-export-progress-head strong {
+  color: var(--ss-orange, #fe9300);
+}
+
+.ms2-export-foot {
+  padding: 13px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.ms2-export-foot-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #cfd3dc;
+}
+
+.ms2-export-gpu-check {
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  background: var(--ss-orange, #fe9300);
+  color: #111316;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.ms2-export-foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ms2-export-stat {
+  font-size: 12px;
+  color: #989da6;
+}
+
+.ms2-export-stat strong {
+  color: #eceef2;
+  font-weight: 600;
+}
+
+.ms2-export-submit-btn {
+  min-width: 86px;
+  height: 34px;
+  padding: 0 20px;
+  font-weight: 700;
+}
+
+@media (max-width: 660px) {
+  .ms2-export-panel {
+    grid-template-columns: 1fr;
+  }
+
+  .ms2-export-formats {
+    flex-direction: row;
+    border-right: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    overflow-x: auto;
+  }
+
+  .ms2-export-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .ms2-export-label {
+    text-align: left;
+  }
 }
