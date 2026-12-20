@@ -1608,7 +1608,14 @@ export default function App() {
       />
       <main
         className={`content ${
-          view === "metadata" || view === "motion-studio" ? "is-fill" : ""
+          view === "metadata" ||
+          view === "motion-studio" ||
+          view === "upscaler" ||
+          view === "remove-bg" ||
+          view === "auto-trace" ||
+          view === "converter"
+            ? "is-fill"
+            : ""
         }`}
       >
         <header>

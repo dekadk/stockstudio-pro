@@ -6,9 +6,10 @@
 // .md-hud-footer) matching Metadata, Upscaler, and Remove BG 1:1.
 // =============================================================================
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { getCurrentWebview } from "@tauri-apps/api/webview"
+import { useFitLayout } from "../hooks/use-fit-layout"
 import {
   type ColorMergePreset,
   type ConverterQueueItem,
@@ -244,7 +245,9 @@ export default function ConverterPanel() {
   const [statusFilter, setStatusFilter] = useState("")
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(50)
+  const [stageEl, setStageEl] = useState<HTMLDivElement | null>(null)
+  const fit = useFitLayout(stageEl, viewMode, 66, setPage)
+  const pageSize = fit.pageSize
   const [previewItemId, setPreviewItemId] = useState<string | null>(null)
   const [toasts, setToasts] = useState<ToastMessage[]>([])
   const [confirmCleanupOpen, setConfirmCleanupOpen] = useState(false)
@@ -737,7 +740,18 @@ export default function ConverterPanel() {
             </div>
           </div>
 
-          <div className="md-stage-scroll">
+          <div
+            className={`md-stage-scroll ${pageItems.length > 0 ? "is-fit" : ""} ${
+              viewMode === "grid" ? "is-fit-grid" : "is-fit-list"
+            }`}
+            ref={setStageEl}
+            style={
+              {
+                ["--fit-rows" as string]: fit.rows,
+                ["--fit-cols" as string]: fit.cols,
+              } as CSSProperties
+            }
+          >
             {pageItems.length === 0 ? (
               <div className="md-empty-stage">
                 <div className="md-empty-icon">
@@ -842,7 +856,7 @@ export default function ConverterPanel() {
                 )
               })
             ) : (
-              <div className="md-card-grid">
+              <div className="md-card-grid is-fit">
                 {pageItems.map((item) => {
                   const isRunning = item.status === "running"
                   const isSelected = selectedIds.has(item.id)
@@ -912,22 +926,6 @@ export default function ConverterPanel() {
           {filteredItems.length > 0 && (
             <div className="md-pagination">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span>Per page</span>
-                <select
-                  className="md-select"
-                  style={{ width: 68, height: 24, fontSize: 11 }}
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value))
-                    setPage(1)
-                  }}
-                >
-                  {[25, 50, 100, 200].map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
                 <span className="tabular-nums">
                   Showing {(safePage - 1) * pageSize + 1}–
                   {Math.min(safePage * pageSize, filteredItems.length)} of {filteredItems.length}
