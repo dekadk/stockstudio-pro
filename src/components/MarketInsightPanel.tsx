@@ -627,55 +627,221 @@ export default function MarketInsightPanel({
   }
 
   // ===========================================================================
-  // STAGE 1: INITIAL AGENCY CONTAINER BOX GRID (Matches Mastering & Accounts)
+  // STAGE 1: INITIAL AGENCY CONTAINER BOX GRID (Flat-Matte Editorial Card)
   // ===========================================================================
   if (!selectedAgencyId) {
+    const renderCategoryIcon = (catName: string, catSlug: string) => {
+      const key = `${catName} ${catSlug}`.toLowerCase()
+      const svgCommon = {
+        width: 15,
+        height: 15,
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.85,
+        strokeLinecap: "round" as const,
+        strokeLinejoin: "round" as const,
+        "aria-hidden": true,
+      }
+      if (key.includes("vector") || key.includes("illustr") || key.includes("eps") || key.includes("svg")) {
+        // Bezier curve with nodes & tangent handles (matches reference mockup)
+        return (
+          <svg {...svgCommon}>
+            <path d="M5 17 C5 10 19 10 19 17" />
+            <line x1="4" y1="9" x2="20" y2="9" strokeOpacity="0.65" />
+            <circle cx="4" cy="9" r="1.8" fill="#1A1C21" />
+            <circle cx="20" cy="9" r="1.8" fill="#1A1C21" />
+            <rect x="10.2" y="7.2" width="3.6" height="3.6" rx="0.8" fill="#1A1C21" />
+            <circle cx="5" cy="17" r="2" fill="#1A1C21" />
+            <circle cx="19" cy="17" r="2" fill="#1A1C21" />
+          </svg>
+        )
+      }
+      if (key.includes("video") || key.includes("motion") || key.includes("footage") || key.includes("anim")) {
+        return (
+          <svg {...svgCommon}>
+            <polygon points="7 5 19 12 7 19 7 5" />
+          </svg>
+        )
+      }
+      if (key.includes("photo") || key.includes("image") || key.includes("picture")) {
+        return (
+          <svg {...svgCommon}>
+            <rect x="3" y="4" width="18" height="16" rx="2.5" />
+            <circle cx="8.5" cy="9.5" r="1.5" />
+            <path d="m21 16-5.2-5.2L6 20" />
+          </svg>
+        )
+      }
+      if (key.includes("3d")) {
+        return (
+          <svg {...svgCommon}>
+            <path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z" />
+            <path d="M12 12 20 7.5M12 12v9M12 12 4 7.5" />
+          </svg>
+        )
+      }
+      return (
+        <svg {...svgCommon}>
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+      )
+    }
+
     return (
-      <div className="grid">
-        {catalog.agencies.map((ag) => {
+      <div className="mi-agency-grid">
+        {catalog.agencies.map((ag, idx) => {
           const cats = catalog.categories.filter((c) => c.agency_id === ag.id)
           const totalKw = cats.reduce((acc, c) => acc + c.keyword_count, 0)
           const totalGems = cats.reduce((acc, c) => acc + c.hidden_gem_count, 0)
-          const catNames = cats.map((c) => c.name).join(" · ")
+          const totalTopics = cats.reduce((acc, c) => acc + c.topic_count, 0)
+          const latestPublished = cats
+            .map((c) => c.published_at)
+            .filter((d): d is string => Boolean(d))
+            .sort()
+            .pop()
 
           return (
-            <article className="card uniform-feature-card" key={ag.id}>
-              <div className="card-top is-end">
-                <span className="badge badge-accent">
-                  {totalKw.toLocaleString()} KEYWORDS
+            <button
+              type="button"
+              className="mi-agency-card"
+              key={ag.id}
+              style={{ ["--bento-delay" as string]: `${idx * 45}ms` }}
+              onClick={() => {
+                setSubTab("overview")
+                onSelectAgency(ag.id)
+              }}
+            >
+              {/* Row 1: Header — Left Agency Title/Subtitle + Right Outlined Keywords Pill */}
+              <div className="mi-agency-card-head">
+                <div className="mi-agency-card-titles">
+                  <h2>{ag.name}</h2>
+                  <p>Microstock Agency</p>
+                </div>
+                <span className="mi-agency-kw-pill">
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />
+                    <circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none" />
+                  </svg>
+                  <span>{totalKw.toLocaleString()} KEYWORDS</span>
                 </span>
               </div>
 
-              <div className="avatar large mi-card-emblem">
-                {ag.logo_data_url ? (
-                  <img src={ag.logo_data_url} alt={ag.name} />
-                ) : (
-                  <span className="mi-card-monogram">
-                    {ag.name.slice(0, 2).toUpperCase()}
-                  </span>
-                )}
+              <div className="mi-agency-card-divider" aria-hidden="true" />
+
+              {/* Row 2: Concentric Agency Emblem | Vertical Rule | Categories + Hidden Gems Capsule */}
+              <div className="mi-agency-card-body">
+                <div className="mi-agency-logo-ring">
+                  <div className="mi-agency-logo-core">
+                    {ag.logo_data_url ? (
+                      <img src={ag.logo_data_url} alt={ag.name} />
+                    ) : (
+                      <span className="mi-agency-monogram">
+                        {ag.name.slice(0, 2)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mi-agency-vsep" aria-hidden="true" />
+
+                <div className="mi-agency-info-col">
+                  <div className="mi-agency-cats-row">
+                    {cats.length > 0 ? (
+                      cats.map((cat, cIdx) => (
+                        <span className="mi-agency-cat-item" key={cat.id}>
+                          {cIdx > 0 && (
+                            <span className="mi-agency-cat-sep" aria-hidden="true" />
+                          )}
+                          <span className="mi-agency-cat-icon">
+                            {renderCategoryIcon(cat.name, cat.slug)}
+                          </span>
+                          <span>{cat.name}</span>
+                        </span>
+                      ))
+                    ) : (
+                      <span className="mi-agency-cat-item">
+                        <span>Validated Dataset</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mi-agency-gems-pill">
+                    <span className="mi-agency-gems-icon" aria-hidden="true">
+                      <MiIcon name="gem" size={14} />
+                    </span>
+                    <span>
+                      {totalGems > 0 ? (
+                        <>
+                          <strong>{totalGems.toLocaleString()}</strong> Hidden Gems ready
+                        </>
+                      ) : totalTopics > 0 ? (
+                        <>
+                          <strong>{totalTopics.toLocaleString()}</strong> Topic clusters ready
+                        </>
+                      ) : (
+                        "Validated search signals ready"
+                      )}
+                    </span>
+                  </div>
+                </div>
               </div>
 
-              <h2>{ag.name}</h2>
+              {/* Row 3: Subtle Updated Timestamp + Right-Aligned Compact Brand Orange Capsule CTA */}
+              <div className="mi-agency-card-foot">
+                <span className="mi-agency-updated">
+                  {latestPublished
+                    ? `Updated ${latestPublished.slice(0, 10)}`
+                    : `${cats.length} ${cats.length === 1 ? "category" : "categories"} synced`}
+                </span>
 
-              <p className="feature-card-desc">
-                {catNames || "Ready"}
-                {totalGems > 0
-                  ? ` — ${totalGems.toLocaleString()} Hidden Gems ready`
-                  : " — Validated search signals ready"}
-              </p>
-
-              <button
-                type="button"
-                className="primary wide"
-                onClick={() => {
-                  setSubTab("overview")
-                  onSelectAgency(ag.id)
-                }}
-              >
-                Open {ag.name} <span>→</span>
-              </button>
-            </article>
+                <span className="mi-agency-open-pill">
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.1"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 3h6v6" />
+                    <path d="M10 14 21 3" />
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                  </svg>
+                  <span>Open {ag.name}</span>
+                  <svg
+                    className="mi-agency-open-arrow"
+                    width="13"
+                    height="13"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3.5 8h9M8.5 4l4 4-4 4" />
+                  </svg>
+                </span>
+              </div>
+            </button>
           )
         })}
       </div>
