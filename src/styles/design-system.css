@@ -554,7 +554,7 @@ aside button.side-bottom-btn {
   gap: 9px;
   border: 1px solid transparent;
   border-radius: 10px;
-  padding: 9px 10px 9px calc((var(--sb-row) - 28px - 2px) / 2);
+  padding: 10px;
   background: transparent;
   color: var(--ss-text-secondary);
   cursor: pointer;
