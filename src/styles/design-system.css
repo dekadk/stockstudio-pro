@@ -3145,19 +3145,19 @@ body.is-download-toast-window {
    clean text-only "Open" / "Resume" pill CTA, full pointer drag-to-reorder).
    ============================================================================ */
 
-/* Symmetrical 2x2 grid for the 4 AI/Studio providers (zero 3+1 orphan wrap on 1080p+) */
+/* Symmetrical 2x2 full-frame grid for the 4 AI/Studio providers (flush right edge whether sidebar is expanded or collapsed) */
 .acc-providers-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 450px));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
   align-items: stretch;
   width: 100%;
 }
 
-/* Flexible auto-fill grid for variable account counts + Add Account card */
+/* Full-frame auto-fit grid for variable account counts + Add Account card (zero empty right-side void) */
 .acc-items-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(350px, 440px));
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
   gap: 18px;
   align-items: stretch;
   width: 100%;
