@@ -176,7 +176,7 @@ aside button.active, aside button:hover { background: var(--ss-orange-soft, rgba
 .drag-preview-card .more { color: var(--ss-text-muted, #73767D); }
 
 /* Gate Tabs (540x620 Compact Onboarding: License Key, 1x 7-Day Free Trial, Decoy Pricing, Lynk.id Claim) */
-.gate .gate-card.gate-card--onboarding { padding: 24px 30px; max-width: 492px; justify-content: flex-start; overflow-y: auto; }
+.gate .gate-card.gate-card--onboarding { padding: 24px 30px; max-width: 492px; justify-content: flex-start; overflow-y: auto; scrollbar-gutter: stable; }
 .gate .gate-card.gate-card--onboarding .brand { margin: 0 0 14px; }
 .gate .gate-card.gate-card--onboarding h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
 .gate .gate-card.gate-card--onboarding > p { font-size: 12.5px; margin: 0 0 14px; line-height: 1.5; }

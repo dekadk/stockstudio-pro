@@ -164,37 +164,151 @@ export interface MarketInsightPanelProps {
   refreshSignal?: number
 }
 
+type MiIconName =
+  | "flame"
+  | "gem"
+  | "calendar"
+  | "clock"
+  | "shield"
+  | "check"
+  | "warn"
+  | "image"
+  | "sparkles"
+  | "grid"
+  | "star"
+
+function MiIcon({ name, size = 13 }: { name: MiIconName; size?: number }) {
+  const props = {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: "1.9",
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+    style: { flexShrink: 0, display: "inline-block", verticalAlign: "-2px" },
+  }
+  switch (name) {
+    case "flame":
+      return (
+        <svg {...props}>
+          <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
+        </svg>
+      )
+    case "gem":
+      return (
+        <svg {...props}>
+          <path d="M6 3h12l4 6-10 13L2 9Z" />
+          <path d="M11 3 8 9l4 13 4-13-3-6" />
+          <path d="M2 9h20" />
+        </svg>
+      )
+    case "calendar":
+      return (
+        <svg {...props}>
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <line x1="16" y1="2" x2="16" y2="6" />
+          <line x1="8" y1="2" x2="8" y2="6" />
+          <line x1="3" y1="10" x2="21" y2="10" />
+        </svg>
+      )
+    case "clock":
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="12" r="10" />
+          <polyline points="12 6 12 12 16 14" />
+        </svg>
+      )
+    case "shield":
+      return (
+        <svg {...props}>
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+      )
+    case "warn":
+      return (
+        <svg {...props}>
+          <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+          <line x1="12" y1="9" x2="12" y2="13" />
+          <line x1="12" y1="17" x2="12.01" y2="17" />
+        </svg>
+      )
+    case "image":
+      return (
+        <svg {...props}>
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <circle cx="8.5" cy="8.5" r="1.5" />
+          <path d="m21 15-5-5L5 21" />
+        </svg>
+      )
+    case "sparkles":
+      return (
+        <svg {...props}>
+          <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z" />
+        </svg>
+      )
+    case "grid":
+      return (
+        <svg {...props}>
+          <rect x="3" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="14" y="14" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" />
+        </svg>
+      )
+    case "star":
+      return (
+        <svg {...props}>
+          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+        </svg>
+      )
+    default:
+      return (
+        <svg {...props}>
+          <polyline points="20 6 9 17 4 12" />
+        </svg>
+      )
+  }
+}
+
 function getVerdictPresentation(kw: MarketKeywordItem): {
   className: string
-  icon: string
+  icon: React.ReactNode
   text: string
 } {
   if (kw.trademark_risk || kw.action_verdict === "skip_ip_risk") {
-    return { className: "mi-verdict-badge is-skip", icon: "⚠", text: "Skip — IP Risk" }
+    return {
+      className: "mi-verdict-badge is-skip",
+      icon: <MiIcon name="warn" size={12} />,
+      text: "Skip — IP Risk",
+    }
   }
   switch (kw.action_verdict) {
     case "upcoming_peak":
       return {
         className: "mi-verdict-badge is-peak",
-        icon: "📅",
+        icon: <MiIcon name="calendar" size={12} />,
         text: "Upcoming Peak",
       }
     case "build_now":
       return {
         className: "mi-verdict-badge is-build",
-        icon: "🔥",
+        icon: <MiIcon name="flame" size={12} />,
         text: "Build Now",
       }
     case "off_season_hold":
       return {
         className: "mi-verdict-badge is-hold",
-        icon: "⏳",
+        icon: <MiIcon name="clock" size={12} />,
         text: kw.action_label || "Hold (Off-Season)",
       }
     default:
       return {
         className: "mi-verdict-badge is-safe",
-        icon: "✓",
+        icon: <MiIcon name="check" size={12} />,
         text: "Evergreen Safe",
       }
   }
@@ -722,7 +836,9 @@ export default function MarketInsightPanel({
               onClick={() => jumpToPreset("build_now")}
               title="Click to view all Build Now ideas"
             >
-              <div className="mi-kpi-label">🔥 Ready to Build Now</div>
+              <div className="mi-kpi-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <MiIcon name="flame" size={13} /> Ready to Build Now
+              </div>
               <div className="mi-kpi-value is-green">
                 {buildNowCount.toLocaleString()}
               </div>
@@ -737,7 +853,9 @@ export default function MarketInsightPanel({
               onClick={() => jumpToPreset("hidden_gem")}
               title="Click to filter low-competition Hidden Gems"
             >
-              <div className="mi-kpi-label">💎 Hidden Gems</div>
+              <div className="mi-kpi-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <MiIcon name="gem" size={13} /> Hidden Gems
+              </div>
               <div className="mi-kpi-value is-accent">
                 {dashboard.overview.hidden_gem_count.toLocaleString()}
               </div>
@@ -754,7 +872,9 @@ export default function MarketInsightPanel({
               }
               title="Validated across accumulated dataset uploads"
             >
-              <div className="mi-kpi-label">✓ Sample Pool</div>
+              <div className="mi-kpi-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <MiIcon name="check" size={13} /> Sample Pool
+              </div>
               <div className="mi-kpi-value">
                 {dashboard.overview.total_keywords.toLocaleString()}
               </div>
@@ -766,7 +886,9 @@ export default function MarketInsightPanel({
             </button>
 
             <div className="mi-kpi-card">
-              <div className="mi-kpi-label">🛡️ Smart Guardrails</div>
+              <div className="mi-kpi-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <MiIcon name="shield" size={13} /> Smart Guardrails
+              </div>
               <div className="mi-kpi-value">
                 {dashboard.overview.evergreen_count.toLocaleString()}
               </div>
@@ -800,8 +922,8 @@ export default function MarketInsightPanel({
                 <p>{dashboard.overview.recommended_focus}</p>
               </div>
               <div className="mi-callout is-caution">
-                <div className="mi-callout-title">
-                  ⏳ {dashboard.overview.data_lag_months ?? 3}-Month Lag &amp; IP
+                <div className="mi-callout-title" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <MiIcon name="clock" size={13} /> {dashboard.overview.data_lag_months ?? 3}-Month Lag &amp; IP
                   Protection
                 </div>
                 <p>{dashboard.overview.caution_area}</p>
@@ -813,7 +935,9 @@ export default function MarketInsightPanel({
           <div className="mi-dual-grid">
             <section className="mi-panel-card">
               <div className="mi-panel-header">
-                <h3>🔥 Top Ready-to-Build Ideas</h3>
+                <h3 style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <MiIcon name="flame" size={14} /> Top Ready-to-Build Ideas
+                </h3>
                 <button
                   type="button"
                   className="mi-text-link"
@@ -897,7 +1021,9 @@ export default function MarketInsightPanel({
 
             <section className="mi-panel-card">
               <div className="mi-panel-header">
-                <h3>💎 Low-Competition Hidden Gems</h3>
+                <h3 style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <MiIcon name="gem" size={14} /> Low-Competition Hidden Gems
+                </h3>
                 {dashboard.overview.hidden_gem_count > 0 && (
                   <button
                     type="button"
@@ -911,7 +1037,7 @@ export default function MarketInsightPanel({
 
               {dashboard.top_hidden_gems.length === 0 ? (
                 <p style={{ fontSize: 12.5, margin: "8px 0" }}>
-                  No explicit Hidden Gem tags in this batch—use the &ldquo;🔥 Top
+                  No explicit Hidden Gem tags in this batch—use the &ldquo;Top
                   Ready-to-Build Ideas&rdquo; list on the left to pick high-upside
                   niches!
                 </p>
@@ -995,16 +1121,16 @@ export default function MarketInsightPanel({
             {(
               [
                 { id: "all", label: "All Ideas" },
-                { id: "build_now", label: "🔥 Build Now" },
-                { id: "hidden_gem", label: "💎 Hidden Gems" },
+                { id: "build_now", icon: "flame", label: "Build Now" },
+                { id: "hidden_gem", icon: "gem", label: "Hidden Gems" },
                 ...(multiWaveCount > 0
-                  ? [{ id: "multi_wave" as QuickPresetId, label: "✓ Multi-Wave (2x+)" }]
+                  ? [{ id: "multi_wave" as QuickPresetId, icon: "check" as MiIconName, label: "Multi-Wave (2x+)" }]
                   : []),
-                { id: "tool_background", label: "🖼 For Background" },
-                { id: "tool_mascot", label: "🦊 For Mascot" },
-                { id: "tool_pattern", label: "❖ For Pattern" },
-                { id: "saved", label: `★ Saved (${categoryBookmarksCount})` },
-              ] as Array<{ id: QuickPresetId; label: string }>
+                { id: "tool_background", icon: "image", label: "For Background" },
+                { id: "tool_mascot", icon: "sparkles", label: "For Mascot" },
+                { id: "tool_pattern", icon: "grid", label: "For Pattern" },
+                { id: "saved", icon: "star", label: `Saved (${categoryBookmarksCount})` },
+              ] as Array<{ id: QuickPresetId; icon?: MiIconName; label: string }>
             ).map((preset) => (
               <button
                 key={preset.id}
@@ -1012,12 +1138,14 @@ export default function MarketInsightPanel({
                 className={`mi-preset-pill ${
                   quickPreset === preset.id ? "is-active" : ""
                 }`}
+                style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
                 onClick={() => {
                   setQuickPreset(preset.id)
                   setPage(1)
                 }}
               >
-                {preset.label}
+                {preset.icon && <MiIcon name={preset.icon} size={12} />}
+                <span>{preset.label}</span>
               </button>
             ))}
           </div>

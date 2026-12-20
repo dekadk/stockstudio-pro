@@ -1098,8 +1098,12 @@ export default function App() {
               Enter a different license key
             </button>
           </div>
-          <small>
-            🔒 Your saved license credentials remain intact on this device.
+          <small style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            <span>Your saved license credentials remain intact on this device.</span>
           </small>
         </div>
       </div>
@@ -1264,8 +1268,12 @@ export default function App() {
 
           {licenseError && <p className="dialog-error">{licenseError}</p>}
 
-          <small className="gate-footer-note">
-            🔒 Pembayaran via Lynk.id terhubung otomatis 24 jam ke server lisensi StockStudio Pro.
+          <small className="gate-footer-note" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            <span>Pembayaran via Lynk.id terhubung otomatis 24 jam ke server lisensi StockStudio Pro.</span>
           </small>
         </div>
       </div>
@@ -3124,7 +3132,12 @@ function InfoPage() {
           <span className="badge">LOCAL ACCOUNT DATA</span>
         </div>
         <div className="privacy-row">
-          <span>🔒</span>
+          <span className="privacy-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+          </span>
           <div>
             <h3>Google Login Stays in Google Flow</h3>
             <p>
@@ -3135,7 +3148,13 @@ function InfoPage() {
           </div>
         </div>
         <div className="privacy-row">
-          <span>🔑</span>
+          <span className="privacy-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="7.5" cy="15.5" r="5.5" />
+              <path d="m21 2-9.6 9.6" />
+              <path d="m15.5 7.5 3 3L22 7l-3-3" />
+            </svg>
+          </span>
           <div>
             <h3>No Password Storage</h3>
             <p>
@@ -3145,7 +3164,13 @@ function InfoPage() {
           </div>
         </div>
         <div className="privacy-row">
-          <span>💻</span>
+          <span className="privacy-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="2" y="3" width="20" height="14" rx="2" />
+              <line x1="8" y1="21" x2="16" y2="21" />
+              <line x1="12" y1="17" x2="12" y2="21" />
+            </svg>
+          </span>
           <div>
             <h3>Local Account Management</h3>
             <p>
@@ -3155,7 +3180,12 @@ function InfoPage() {
           </div>
         </div>
         <div className="privacy-row">
-          <span>🛡️</span>
+          <span className="privacy-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+          </span>
           <div>
             <h3>No Unnecessary Account Data Collection</h3>
             <p>

@@ -2097,7 +2097,22 @@ export default function MotionStudioPanel({
                         className="md-btn md-btn--sm md-btn--accent"
                         onClick={togglePlay}
                       >
-                        {isPlaying ? "⏸ Pause" : "▶ Play"}
+                        {isPlaying ? (
+                          <>
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <rect x="6" y="4" width="4" height="16" rx="1" />
+                              <rect x="14" y="4" width="4" height="16" rx="1" />
+                            </svg>
+                            <span>Pause</span>
+                          </>
+                        ) : (
+                          <>
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                              <polygon points="6 4 20 12 6 20 6 4" />
+                            </svg>
+                            <span>Play</span>
+                          </>
+                        )}
                       </button>
                       <button
                         type="button"
@@ -2123,7 +2138,11 @@ export default function MotionStudioPanel({
                         title="Save current frame as PNG"
                         onClick={triggerSnapshotPng}
                       >
-                        📸 PNG
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                          <circle cx="12" cy="13" r="3" />
+                        </svg>
+                        <span>PNG</span>
                       </button>
                     </div>
 
@@ -2847,9 +2866,18 @@ export default function MotionStudioPanel({
                           disabled={ffmpegInstalling}
                           onClick={() => void handleInstallFfmpeg()}
                         >
-                          {ffmpegInstalling
-                            ? "Installing FFmpeg…"
-                            : "⬇ Install FFmpeg Engine (1-Click)"}
+                          {ffmpegInstalling ? (
+                            "Installing FFmpeg…"
+                          ) : (
+                            <>
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                <polyline points="7 10 12 15 17 10" />
+                                <line x1="12" y1="15" x2="12" y2="3" />
+                              </svg>
+                              <span>Install FFmpeg Engine (1-Click)</span>
+                            </>
+                          )}
                         </button>
                       </div>
                     )}
