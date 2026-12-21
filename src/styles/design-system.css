@@ -3007,13 +3007,23 @@ body.is-download-toast-window {
 }
 
 /* ============================================================================
-   PROFILE & SETTINGS — UNIFIED FLAT-MATTE EDITORIAL CARD
-   Single compact card (max-width: 540px) matching Accounts, Market Insight,
-   Mastering, & License card craft.
+   PROFILE — UNIFIED TWO-ROW FLAT-MATTE EDITORIAL LAYOUT
+   Row 1: 2 balanced cards (Profile & App Updates + Privacy & Local Security)
+   Row 2: Section Heading + 6 Workflow Guide Cards (3x2 grid)
    ============================================================================ */
 
-.ps-shell {
-  width: min(100%, 540px);
+.ps-page {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.ps-top-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: stretch;
 }
 
 .ps-card {
@@ -3029,6 +3039,7 @@ body.is-download-toast-window {
     box-shadow 180ms cubic-bezier(0.23, 1, 0.32, 1),
     background-color 180ms cubic-bezier(0.23, 1, 0.32, 1);
   animation: showcase-card-enter 260ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+  animation-delay: var(--bento-delay, 0ms);
 }
 
 .ps-card:hover {
@@ -3067,23 +3078,39 @@ body.is-download-toast-window {
   color: #8e939d;
 }
 
-.ps-local-pill {
+.ps-local-pill,
+.ps-status-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: 26px;
   padding: 0 10px;
   border-radius: 999px;
-  background: rgba(0, 211, 149, 0.10);
-  box-shadow: inset 0 0 0 1px rgba(0, 211, 149, 0.34);
-  color: var(--ss-success, #00d395);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  text-transform: uppercase;
   white-space: nowrap;
   flex: none;
   margin-top: 2px;
+}
+
+.ps-local-pill {
+  background: rgba(0, 211, 149, 0.10);
+  box-shadow: inset 0 0 0 1px rgba(0, 211, 149, 0.34);
+  color: var(--ss-success, #00d395);
+  text-transform: uppercase;
+}
+
+.ps-status-pill {
+  background: #13161b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  color: #b4b9c3;
+}
+
+.ps-status-pill.is-orange {
+  background: rgba(254, 147, 0, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(254, 147, 0, 0.38);
+  color: var(--ss-orange);
 }
 
 .ps-divider {
@@ -3096,12 +3123,13 @@ body.is-download-toast-window {
   display: flex;
   align-items: center;
   gap: 16px;
+  padding: 4px 0;
 }
 
 .ps-avatar-ring {
   position: relative;
-  width: 64px;
-  height: 64px;
+  width: 68px;
+  height: 68px;
   border-radius: 50%;
   background: #13161b;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
@@ -3121,8 +3149,8 @@ body.is-download-toast-window {
 }
 
 .ps-avatar-core {
-  width: 50px;
-  height: 50px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
   overflow: hidden;
   background: #1a1e25;
@@ -3175,7 +3203,7 @@ body.is-download-toast-window {
 
 .ps-vsep {
   width: 1px;
-  height: 46px;
+  height: 48px;
   background: rgba(255, 255, 255, 0.08);
   flex: none;
 }
@@ -3206,7 +3234,7 @@ body.is-download-toast-window {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 6px;
+  margin-top: 7px;
 }
 
 .ps-action-pill {
@@ -3221,6 +3249,8 @@ body.is-download-toast-window {
   font-weight: 700;
   letter-spacing: 0.01em;
   word-spacing: 0.05em;
+  white-space: nowrap;
+  flex: none;
   cursor: pointer;
   transition:
     background-color 150ms ease-out,
@@ -3229,13 +3259,28 @@ body.is-download-toast-window {
     transform 150ms ease-out;
 }
 
-.ps-action-pill:hover {
+.ps-action-pill:hover:not(:disabled) {
   background: var(--ss-orange);
   color: #111316;
   box-shadow: inset 0 0 0 1px var(--ss-orange);
 }
 
-.ps-action-pill:active {
+.ps-action-pill.is-brand {
+  background: var(--ss-orange);
+  color: #111316;
+  box-shadow: none;
+}
+
+.ps-action-pill.is-brand:hover:not(:disabled) {
+  background: var(--ss-orange-hover, #ffaa33);
+}
+
+.ps-action-pill:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ps-action-pill:active:not(:disabled) {
   transform: scale(0.98);
 }
 
@@ -3264,6 +3309,21 @@ body.is-download-toast-window {
   background: #13161b;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   padding: 14px 16px;
+  gap: 11px;
+}
+
+.ps-version-panel {
+  margin-top: auto;
+}
+
+.ps-privacy-panel {
+  flex: 1;
+  justify-content: center;
+}
+
+.ps-version-row {
+  display: flex;
+  align-items: center;
   gap: 12px;
 }
 
@@ -3324,6 +3384,200 @@ body.is-download-toast-window {
   height: 1px;
   width: 100%;
   background: rgba(255, 255, 255, 0.06);
+}
+
+/* Section Heading Above Row 2 */
+.ps-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.ps-section-head .eyebrow {
+  color: var(--ss-orange);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.ps-section-head h2 {
+  margin: 0;
+  font-family: var(--ss-font-display, "Space Grotesk", sans-serif);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #f3f4f6;
+}
+
+.ps-section-head p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #8e939d;
+}
+
+/* Row 2: 6 Workflow Guide Cards (3x2 Flat-Matte Grid) */
+.ps-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+
+.ps-guide-card {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 20px;
+  border: none;
+  border-radius: 20px;
+  background: #1a1c21;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.10);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  animation: showcase-card-enter 260ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+  animation-delay: var(--bento-delay, 0ms);
+}
+
+.ps-guide-card:hover {
+  background: #1e2026;
+  transform: translateY(-3px);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.18),
+    0 16px 32px -16px rgba(0, 0, 0, 0.68);
+}
+
+.ps-guide-card:active {
+  transform: translateY(-1px) scale(0.992);
+}
+
+.ps-guide-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ps-guide-title-group {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.ps-guide-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #13161b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: var(--ss-orange);
+  display: grid;
+  place-items: center;
+  flex: none;
+  transition: box-shadow 160ms ease-out, background-color 160ms ease-out;
+}
+
+.ps-guide-card:hover .ps-guide-icon {
+  background: rgba(254, 147, 0, 0.10);
+  box-shadow: inset 0 0 0 1px rgba(254, 147, 0, 0.35);
+}
+
+.ps-guide-title-group h3 {
+  margin: 0;
+  font-family: var(--ss-font-display, "Space Grotesk", sans-serif);
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: #f3f4f6;
+  line-height: 1.25;
+}
+
+.ps-guide-step-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #13161b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  color: #989da6;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  flex: none;
+}
+
+.ps-guide-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #989da6;
+  flex: 1 1 auto;
+}
+
+.ps-guide-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+.ps-guide-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #7c828e;
+}
+
+.ps-guide-open-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: #232730;
+  color: #eceef2;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.ps-guide-card:hover .ps-guide-open-pill {
+  background: var(--ss-orange);
+  color: #111316;
+  box-shadow: inset 0 0 0 1px var(--ss-orange);
+}
+
+@media (max-width: 1160px) {
+  .ps-guide-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .ps-top-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .ps-guide-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .info-steps {

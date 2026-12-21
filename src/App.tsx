@@ -62,7 +62,6 @@ const LYNK_URL_LIFETIME =
   (import.meta.env.VITE_LYNK_URL_LIFETIME as string | undefined)?.trim() ||
   "https://lynk.id/dekadk/vp3wodg1lege/checkout"
 const LICENSE_PURCHASE_URL = LYNK_URL_LIFETIME
-const TELEGRAM_CHANNEL_URL = ""
 const APP_VERSION = packageJson.version
 type LicenseEntitlements = {
   features: string[]
@@ -1739,7 +1738,7 @@ export default function App() {
             <div className="eyebrow">
               STOCKSTUDIO PRO /{" "}
               {view === "settings"
-                ? "SETTINGS"
+                ? "PROFILE"
                 : view === "asset-creator"
                   ? "ASSET CREATOR"
                   : view === "motion-studio"
@@ -1767,7 +1766,7 @@ export default function App() {
             </div>
             <h1>
               {view === "settings"
-                ? "Settings"
+                ? "Profile"
                 : view === "downloads"
                   ? "Downloads"
                   : view === "market-insight"
@@ -1791,17 +1790,13 @@ export default function App() {
                                     ? "Remove Background"
                                     : view === "license"
                                       ? "License"
-                                      : view === "updates"
-                                        ? "Updates"
-                                        : view === "info"
-                                          ? "How to Use StockStudio Pro"
-                                          : selectedAccountProvider
-                                            ? getAccountProviderMeta(selectedAccountProvider).name
-                                            : "Accounts"}
+                                      : selectedAccountProvider
+                                        ? getAccountProviderMeta(selectedAccountProvider).name
+                                        : "Accounts"}
             </h1>
             <p>
               {view === "settings"
-                ? "Keep StockStudio Pro personal, private, and ready to use."
+                ? "Manage your local profile, check application updates, and explore the StockStudio Pro workflow."
                 : view === "downloads"
                   ? "Track active and completed downloads and reveal saved files in Windows Explorer."
                   : view === "market-insight"
@@ -1826,13 +1821,9 @@ export default function App() {
                                     ? "Isolate subjects cleanly with transparent PNG output and halo-free edges."
                                     : view === "license"
                                       ? "Choose the StockStudio Pro license that fits your needs."
-                                      : view === "updates"
-                                        ? "Keep StockStudio Pro up to date with the latest version."
-                                        : view === "info"
-                                          ? "A quick guide to managing your isolated AI accounts."
-                                          : selectedAccountProvider
-                                            ? `Open, reorder, and manage unlimited isolated ${getAccountProviderMeta(selectedAccountProvider).name} accounts.`
-                                            : "Choose an AI platform to manage unlimited isolated multi-account sessions."}
+                                      : selectedAccountProvider
+                                        ? `Open, reorder, and manage unlimited isolated ${getAccountProviderMeta(selectedAccountProvider).name} accounts.`
+                                        : "Choose an AI platform to manage unlimited isolated multi-account sessions."}
             </p>
           </div>
           {view === "accounts" && !selectedAccountProvider && (
@@ -1848,8 +1839,8 @@ export default function App() {
               </button>
             </div>
           )}
-          {(view === "license" || view === "settings" || view === "info") && (
-            <div className="mastering-nav-bar" role="tablist" aria-label="Account and workspace sections">
+          {(view === "license" || view === "settings") && (
+            <div className="mastering-nav-bar" role="tablist" aria-label="License and profile sections">
               <button
                 type="button"
                 role="tab"
@@ -1867,18 +1858,8 @@ export default function App() {
                 className={`mastering-tab ${view === "settings" ? "is-active" : ""}`}
                 onClick={() => setView("settings")}
               >
-                <SidebarIcon name="settings" />
-                <span>Profile &amp; Settings</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={view === "info"}
-                className={`mastering-tab ${view === "info" ? "is-active" : ""}`}
-                onClick={() => setView("info")}
-              >
-                <SidebarIcon name="info" />
-                <span>Guide &amp; Info</span>
+                <SidebarIcon name="user" />
+                <span>Profile</span>
               </button>
             </div>
           )}
@@ -2150,6 +2131,7 @@ export default function App() {
             profile={profile}
             appVersion={appVersion}
             onAvatarChange={updateProfileAvatar}
+            onNavigate={(targetView) => handleSidebarNavigate(targetView, true)}
           />
         ) : view === "downloads" ? (
           <DownloadsPanel
@@ -2233,10 +2215,6 @@ export default function App() {
             }}
             onDeactivate={() => void deactivateCurrentDevice()}
           />
-        ) : view === "updates" ? (
-          <UpdatesPage />
-        ) : view === "info" ? (
-          <InfoPage />
         ) : !selectedAccountProvider ? (
           <AccountProvidersGrid
             accounts={accounts}
@@ -2645,15 +2623,15 @@ function Sidebar({
       <div className="side-footer">
         <button
           type="button"
-          className={`side-bottom side-bottom-btn ${view === "license" || view === "settings" || view === "info" ? "is-active" : ""
+          className={`side-bottom side-bottom-btn ${view === "license" || view === "settings" ? "is-active" : ""
             }`}
           onClick={() => {
-            if (view !== "license" && view !== "settings" && view !== "info") {
+            if (view !== "license" && view !== "settings") {
               setView("license")
             }
           }}
-          title={`${licenseMeter.planDisplay} · ${licenseMeter.countdownLabel} — Klik untuk Profile, License & Info`}
-          aria-label="Buka Profile, Status Lisensi, dan Info"
+          title={`${licenseMeter.planDisplay} · ${licenseMeter.countdownLabel} — Klik untuk License & Profile`}
+          aria-label="Buka Status Lisensi dan Profile"
         >
           <div className="side-license-row">
             <div className="avatar">
@@ -2741,6 +2719,7 @@ type SidebarIconName =
   | "updates"
   | "info"
   | "settings"
+  | "user"
 
 function SidebarIcon({
   name,
@@ -2817,6 +2796,7 @@ function SidebarIcon({
     updates: <><path d="M20 11a8 8 0 0 0-14.7-4L4 9" /><path d="M4 4v5h5M4 13a8 8 0 0 0 14.7 4L20 15" /><path d="M20 20v-5h-5" /></>,
     info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5M12 8h.01" /></>,
     settings: <><path d="M4 6h16M4 12h16M4 18h16" /><circle cx="9" cy="6" r="1.8" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.8" fill="currentColor" stroke="none" /><circle cx="10" cy="18" r="1.8" fill="currentColor" stroke="none" /></>,
+    user: <><circle cx="12" cy="8" r="3.8" /><path d="M5 20a7 7 0 0 1 14 0" /></>,
   }
   return <svg className="sidebar-icon" {...common}>{paths[name] || paths.sparkles}</svg>
 }
@@ -3917,235 +3897,6 @@ function LicensePage({
     </div>
   )
 }
-function UpdatesPage() {
-  type UpdatePhase = "checking" | "upToDate" | "available" | "downloading" | "installing" | "relaunching" | "error"
-  const [phase, setPhase] = useState<UpdatePhase>("checking")
-  const [currentVersion, setCurrentVersion] = useState("—")
-  const [latestVersion, setLatestVersion] = useState("—")
-  const [releaseNotes, setReleaseNotes] = useState<string[]>([])
-  const [availableUpdate, setAvailableUpdate] = useState<Update | null>(null)
-  const [downloaded, setDownloaded] = useState(0)
-  const [contentLength, setContentLength] = useState<number | null>(null)
-  const checking = useRef(false)
-
-  const checkForUpdates = async () => {
-    if (checking.current) return
-    checking.current = true
-    setPhase("checking")
-    try {
-      const installedVersion = await getVersion()
-      setCurrentVersion(installedVersion)
-      const update = await check()
-      setAvailableUpdate(update)
-      if (!update) {
-        setLatestVersion(installedVersion)
-        setReleaseNotes([])
-        setPhase("upToDate")
-        return
-      }
-      setLatestVersion(update.version)
-      setReleaseNotes(update.body ? update.body.split(/\r?\n/).filter(Boolean) : [])
-      setPhase("available")
-    } catch {
-      setAvailableUpdate(null)
-      setPhase("error")
-    } finally {
-      checking.current = false
-    }
-  }
-
-  useEffect(() => {
-    void checkForUpdates()
-  }, [])
-
-  const installUpdate = async () => {
-    if (!availableUpdate) return
-    setDownloaded(0)
-    setContentLength(null)
-    setPhase("downloading")
-    try {
-      await availableUpdate.downloadAndInstall((event) => {
-        if (event.event === "Started") {
-          setContentLength(event.data.contentLength ?? null)
-          setDownloaded(0)
-        } else if (event.event === "Progress") {
-          setDownloaded((value) => value + event.data.chunkLength)
-        } else if (event.event === "Finished") {
-          setPhase("installing")
-        }
-      })
-      setPhase("relaunching")
-      await relaunch()
-    } catch {
-      setPhase("error")
-    }
-  }
-
-  const status: Record<UpdatePhase, string> = {
-    checking: "Checking for updates",
-    upToDate: "Up to date",
-    available: "Update available",
-    downloading: "Downloading",
-    installing: "Installing",
-    relaunching: "Relaunching",
-    error: "Update unavailable",
-  }
-  const progress = contentLength ? Math.min(100, Math.round((downloaded / contentLength) * 100)) : null
-  const busy = phase === "checking" || phase === "downloading" || phase === "installing" || phase === "relaunching"
-
-  return (
-    <div className="feature-page">
-      <section className="info-card">
-        <div>
-          <div className="eyebrow">CURRENT VERSION</div>
-          <h2>{currentVersion}</h2>
-        </div>
-        <div>
-          <div className="eyebrow">LATEST VERSION</div>
-          <h2>{latestVersion}</h2>
-        </div>
-        <span className="badge">{status[phase]}</span>
-        <button className="primary" disabled={busy || phase === "upToDate" || !availableUpdate} onClick={() => void installUpdate()}>
-          {phase === "downloading" ? "Downloading…" : phase === "installing" ? "Installing…" : phase === "relaunching" ? "Relaunching…" : "Update Now"}
-        </button>
-        {phase === "error" && <button className="secondary" onClick={() => void checkForUpdates()}>Retry</button>}
-        {phase === "downloading" && <div className="update-progress" role="status">{progress === null ? `${Math.round(downloaded / 1024)} KB downloaded` : `${progress}% downloaded`}</div>}
-      </section>
-      <section className="info-card release-notes">
-        <div className="eyebrow">WHAT'S NEW</div>
-        {releaseNotes.length === 0 && <p>{phase === "upToDate" ? "You are using the latest version." : "Release notes are not available."}</p>}
-        {releaseNotes.map((note) => (
-          <p key={note}>• {note}</p>
-        ))}
-      </section>
-    </div>
-  )
-}
-function InfoPage() {
-  const steps = [
-    [
-      "Enter Your License",
-      "Enter your StockStudio Pro license on the initial screen to activate the application.",
-    ],
-    [
-      "Add an Account",
-      "Click + Add Account to add another Google Flow account.",
-    ],
-    [
-      "Sign In to Google Flow",
-      "Sign in directly through Google Flow. StockStudio Pro does not ask for or store your Google password.",
-    ],
-    [
-      "Manage Your Accounts",
-      "Use Account Cards to open, rename, favorite, remove, and reorder your Google Flow accounts.",
-    ],
-    [
-      "Open Google Flow",
-      "Click Open Google Flow to open the selected account.",
-    ],
-    [
-      "Switch Between Accounts",
-      "Use the mini navigation while Google Flow is open to quickly switch between your accounts.",
-    ],
-  ]
-  return (
-    <div className="feature-page info-page">
-      <div className="info-steps">
-        {steps.map((step, i) => (
-          <section className="info-step" key={step[0]}>
-            <div className="step-number">{String(i + 1).padStart(2, "0")}</div>
-            <div>
-              <h2>{step[0]}</h2>
-              <p>{step[1]}</p>
-            </div>
-          </section>
-        ))}
-      </div>
-      <section className="privacy-info info-card">
-        <div className="privacy-heading">
-          <div className="eyebrow">PRIVACY &amp; SECURITY</div>
-          <h2>Your accounts stay under your control.</h2>
-          <span className="badge">LOCAL ACCOUNT DATA</span>
-        </div>
-        <div className="privacy-row">
-          <span className="privacy-icon" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
-          </span>
-          <div>
-            <h3>Google Login Stays in Google Flow</h3>
-            <p>
-              Your Google account login is handled directly inside Google Flow.
-              StockStudio Pro does not ask you to enter your Google password into
-              StockStudio Pro.
-            </p>
-          </div>
-        </div>
-        <div className="privacy-row">
-          <span className="privacy-icon" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="7.5" cy="15.5" r="5.5" />
-              <path d="m21 2-9.6 9.6" />
-              <path d="m15.5 7.5 3 3L22 7l-3-3" />
-            </svg>
-          </span>
-          <div>
-            <h3>No Password Storage</h3>
-            <p>
-              StockStudio Pro does not store your Google password or ask you to
-              provide it to the application.
-            </p>
-          </div>
-        </div>
-        <div className="privacy-row">
-          <span className="privacy-icon" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="2" y="3" width="20" height="14" rx="2" />
-              <line x1="8" y1="21" x2="16" y2="21" />
-              <line x1="12" y1="17" x2="12" y2="21" />
-            </svg>
-          </span>
-          <div>
-            <h3>Local Account Management</h3>
-            <p>
-              StockStudio Pro stores account-management metadata locally on your
-              device so you can organize your Google Flow accounts.
-            </p>
-          </div>
-        </div>
-        <div className="privacy-row">
-          <span className="privacy-icon" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-          </span>
-          <div>
-            <h3>No Unnecessary Account Data Collection</h3>
-            <p>
-              StockStudio Pro is designed to manage account shortcuts without
-              requiring unnecessary Google account information. Your Google
-              account remains managed through Google Flow.
-            </p>
-          </div>
-        </div>
-      </section>
-      <section className="info-card telegram-card">
-        <h2>Need help or want the latest updates?</h2>
-        <p>
-          Follow the StockStudio Pro Telegram channel for announcements, guides, and
-          product updates.
-        </p>
-        <button className="secondary" disabled={!TELEGRAM_CHANNEL_URL}>
-          Join Telegram Channel
-        </button>
-      </section>
-    </div>
-  )
-}
-
 function AccountProvidersGrid({
   accounts,
   liveSessionIds,
@@ -4717,12 +4468,29 @@ function Settings({
   profile,
   appVersion,
   onAvatarChange,
+  onNavigate,
 }: {
   profile: { name: string; avatar: string | null }
   appVersion: string
   onAvatarChange: (avatar: string | null) => void
+  onNavigate: (targetView: string) => void
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null)
+  type InlineUpdatePhase =
+    | "idle"
+    | "checking"
+    | "upToDate"
+    | "available"
+    | "downloading"
+    | "installing"
+    | "relaunching"
+    | "error"
+  const [updatePhase, setUpdatePhase] = useState<InlineUpdatePhase>("idle")
+  const [availableUpdate, setAvailableUpdate] = useState<Update | null>(null)
+  const [latestVersion, setLatestVersion] = useState("")
+  const [downloaded, setDownloaded] = useState(0)
+  const [contentLength, setContentLength] = useState<number | null>(null)
+  const checkingRef = useRef(false)
 
   const handlePickAvatar = (file?: File | null) => {
     if (!file) return
@@ -4735,178 +4503,460 @@ function Settings({
     reader.readAsDataURL(file)
   }
 
+  const handleCheckUpdates = async () => {
+    if (checkingRef.current) return
+    checkingRef.current = true
+    setUpdatePhase("checking")
+    try {
+      const update = await check()
+      setAvailableUpdate(update)
+      if (!update) {
+        setLatestVersion(appVersion || APP_VERSION)
+        setUpdatePhase("upToDate")
+        return
+      }
+      setLatestVersion(update.version)
+      setUpdatePhase("available")
+    } catch {
+      setAvailableUpdate(null)
+      setUpdatePhase("error")
+    } finally {
+      checkingRef.current = false
+    }
+  }
+
+  const handleInstallUpdate = async () => {
+    if (!availableUpdate) return
+    setDownloaded(0)
+    setContentLength(null)
+    setUpdatePhase("downloading")
+    try {
+      await availableUpdate.downloadAndInstall((event) => {
+        if (event.event === "Started") {
+          setContentLength(event.data.contentLength ?? null)
+          setDownloaded(0)
+        } else if (event.event === "Progress") {
+          setDownloaded((val) => val + event.data.chunkLength)
+        } else if (event.event === "Finished") {
+          setUpdatePhase("installing")
+        }
+      })
+      setUpdatePhase("relaunching")
+      await relaunch()
+    } catch {
+      setUpdatePhase("error")
+    }
+  }
+
+  const downloadPercent = contentLength
+    ? Math.min(100, Math.round((downloaded / contentLength) * 100))
+    : null
+  const updateBusy =
+    updatePhase === "checking" ||
+    updatePhase === "downloading" ||
+    updatePhase === "installing" ||
+    updatePhase === "relaunching"
+
+  const workflowGuides: Array<{
+    step: string
+    title: string
+    tag: string
+    description: string
+    icon: SidebarIconName
+    targetView: string
+  }> = [
+    {
+      step: "01",
+      title: "Multi-Account AI",
+      tag: "4 AI Platforms",
+      description:
+        "Manage unlimited isolated Google Flow, Gemini, ChatGPT, and Claude sessions without mixing cookies.",
+      icon: "accounts",
+      targetView: "accounts",
+    },
+    {
+      step: "02",
+      title: "Market Insight",
+      tag: "Agency Research",
+      description:
+        "Explore validated microstock keywords, timing verdicts, and Hidden Gems before producing new assets.",
+      icon: "market-insight",
+      targetView: "market-insight",
+    },
+    {
+      step: "03",
+      title: "Asset Creator",
+      tag: "Visual Studio",
+      description:
+        "Generate backgrounds, icons, mascots, and seamless patterns directly using your active Flow account.",
+      icon: "sparkles",
+      targetView: "asset-creator",
+    },
+    {
+      step: "04",
+      title: "Motion Studio",
+      tag: "MP4 · MOV Alpha · GIF",
+      description:
+        "Turn prompts or reference images into seamless looping procedural animations ready for 4K export.",
+      icon: "video",
+      targetView: "motion-studio",
+    },
+    {
+      step: "05",
+      title: "Mastering Suite",
+      tag: "4 Local Engines",
+      description:
+        "Upscale past 3000 px, remove backgrounds cleanly, auto-trace rasters, and optimize microstock EPS vectors.",
+      icon: "layers",
+      targetView: "mastering",
+    },
+    {
+      step: "06",
+      title: "AI Metadata",
+      tag: "6 Agency CSVs",
+      description:
+        "Generate SEO titles and keywords automatically, embed IPTC/EXIF data, and export multi-agency CSV files.",
+      icon: "tag",
+      targetView: "metadata",
+    },
+  ]
+
+  const activeVersionLabel = `v${appVersion || APP_VERSION}`
+
   return (
-    <div className="ps-shell">
-      <article className="ps-card">
-        {/* Row 1: Editorial Title + Proportional LOCAL ONLY Capsule */}
-        <div className="ps-card-head">
-          <div className="ps-card-titles">
-            <h2>StockStudio Pro Profile</h2>
-            <p>Local desktop workspace &amp; multi-account identity</p>
-          </div>
-          <span className="ps-local-pill" title="All profile and session data stays on this device">
-            <svg
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.1"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              <polyline points="9 12 11 14 15 10" />
-            </svg>
-            <span>LOCAL ONLY</span>
-          </span>
-        </div>
-
-        <div className="ps-divider" aria-hidden="true" />
-
-        {/* Row 2: Concentric Avatar Ring + Vertical Hairline + Photo Controls */}
-        <div className="ps-profile-row">
-          <div
-            className="ps-avatar-ring"
-            role="button"
-            tabIndex={0}
-            aria-label="Change profile photo"
-            title="Change profile photo"
-            onClick={() => fileInputRef.current?.click()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault()
-                fileInputRef.current?.click()
-              }
-            }}
-          >
-            <div className="ps-avatar-core">
-              {profile.avatar ? (
-                <img src={profile.avatar} alt="StockStudio Pro profile" />
-              ) : (
-                <img
-                  className="ps-avatar-fallback"
-                  src={brandLogoWhite}
-                  alt="StockStudio Pro"
-                />
-              )}
+    <div className="ps-page">
+      {/* Row 1: Two Balanced Flat-Matte Identity & Privacy Cards */}
+      <div className="ps-top-grid">
+        <article
+          className="ps-card"
+          style={{ ["--bento-delay" as string]: "0ms" }}
+        >
+          <div className="ps-card-head">
+            <div className="ps-card-titles">
+              <h2>StockStudio Pro Profile</h2>
+              <p>Local desktop workspace &amp; application build</p>
             </div>
-            <span className="ps-avatar-edit-badge" aria-hidden="true">
-              <svg
-                width="11"
-                height="11"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M12 20h9" />
-                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
-              </svg>
-            </span>
-            <input
-              ref={fileInputRef}
-              id="profile-avatar-input"
-              type="file"
-              accept="image/*"
-              className="ps-avatar-file-input"
-              onChange={(e) => {
-                handlePickAvatar(e.target.files?.[0])
-                e.currentTarget.value = ""
-              }}
-            />
+            {updatePhase === "available" && latestVersion ? (
+              <span className="ps-status-pill is-orange">
+                UPDATE v{latestVersion}
+              </span>
+            ) : updatePhase === "upToDate" ? (
+              <span className="ps-local-pill">UP TO DATE</span>
+            ) : (
+              <span className="ps-status-pill">{activeVersionLabel}</span>
+            )}
           </div>
 
-          <div className="ps-vsep" aria-hidden="true" />
+          <div className="ps-divider" aria-hidden="true" />
 
-          <div className="ps-profile-meta">
-            <span className="ps-meta-label">Your StockStudio Pro profile</span>
-            <p className="ps-meta-desc">
-              Displayed on your sidebar &amp; local account manager.
-            </p>
-            <div className="ps-profile-actions">
-              <button
-                type="button"
-                className="ps-action-pill"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                Change Photo
-              </button>
-              {profile.avatar && (
+          <div className="ps-profile-row">
+            <div
+              className="ps-avatar-ring"
+              role="button"
+              tabIndex={0}
+              aria-label="Change profile photo"
+              title="Change profile photo"
+              onClick={() => fileInputRef.current?.click()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault()
+                  fileInputRef.current?.click()
+                }
+              }}
+            >
+              <div className="ps-avatar-core">
+                {profile.avatar ? (
+                  <img src={profile.avatar} alt="StockStudio Pro profile" />
+                ) : (
+                  <img
+                    className="ps-avatar-fallback"
+                    src={brandLogoWhite}
+                    alt="StockStudio Pro"
+                  />
+                )}
+              </div>
+              <span className="ps-avatar-edit-badge" aria-hidden="true">
+                <svg
+                  width="11"
+                  height="11"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                </svg>
+              </span>
+              <input
+                ref={fileInputRef}
+                id="profile-avatar-input"
+                type="file"
+                accept="image/*"
+                className="ps-avatar-file-input"
+                onChange={(e) => {
+                  handlePickAvatar(e.target.files?.[0])
+                  e.currentTarget.value = ""
+                }}
+              />
+            </div>
+
+            <div className="ps-vsep" aria-hidden="true" />
+
+            <div className="ps-profile-meta">
+              <span className="ps-meta-label">Your StockStudio Pro profile</span>
+              <p className="ps-meta-desc">
+                Displayed on your sidebar &amp; local account manager.
+              </p>
+              <div className="ps-profile-actions">
                 <button
                   type="button"
-                  className="ps-reset-btn"
-                  onClick={() => onAvatarChange(null)}
+                  className="ps-action-pill"
+                  onClick={() => fileInputRef.current?.click()}
                 >
-                  Reset
+                  Change Photo
+                </button>
+                {profile.avatar && (
+                  <button
+                    type="button"
+                    className="ps-reset-btn"
+                    onClick={() => onAvatarChange(null)}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="ps-info-panel ps-version-panel">
+            <div className="ps-version-row">
+              <div className="ps-info-icon" aria-hidden="true">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                  <polyline points="2 17 12 22 22 17" />
+                  <polyline points="2 12 12 17 22 12" />
+                </svg>
+              </div>
+              <div className="ps-info-copy">
+                <div className="ps-info-title-row">
+                  <strong>StockStudio Pro</strong>
+                  <span className="ps-version-tag">{activeVersionLabel}</span>
+                </div>
+                <p>
+                  {updatePhase === "available" && latestVersion
+                    ? `Version ${latestVersion} is ready to download and install.`
+                    : updatePhase === "upToDate"
+                      ? "You are running the latest version of StockStudio Pro."
+                      : updatePhase === "downloading"
+                        ? downloadPercent !== null
+                          ? `Downloading update… ${downloadPercent}%`
+                          : `Downloading update… ${Math.round(downloaded / 1024)} KB`
+                        : updatePhase === "installing"
+                          ? "Installing update…"
+                          : updatePhase === "relaunching"
+                            ? "Relaunching StockStudio Pro…"
+                            : updatePhase === "error"
+                              ? "Could not reach update server. Check connection and retry."
+                              : "All-in-one microstock creative, motion, mastering & metadata suite."}
+                </p>
+              </div>
+              {updatePhase === "available" && availableUpdate ? (
+                <button
+                  type="button"
+                  className="ps-action-pill is-brand"
+                  disabled={updateBusy}
+                  onClick={() => void handleInstallUpdate()}
+                >
+                  Update Now
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="ps-action-pill"
+                  disabled={updateBusy}
+                  onClick={() => void handleCheckUpdates()}
+                >
+                  {updatePhase === "checking"
+                    ? "Checking…"
+                    : updatePhase === "downloading" ||
+                        updatePhase === "installing" ||
+                        updatePhase === "relaunching"
+                      ? "Updating…"
+                      : updatePhase === "error"
+                        ? "Retry Check"
+                        : "Check Updates"}
                 </button>
               )}
             </div>
           </div>
-        </div>
+        </article>
 
-        {/* Row 3: Unified Recessed Flat-Matte Privacy & About Info Panel */}
-        <div className="ps-info-panel">
-          <div className="ps-info-item">
-            <div className="ps-info-icon" aria-hidden="true">
+        <article
+          className="ps-card"
+          style={{ ["--bento-delay" as string]: "45ms" }}
+        >
+          <div className="ps-card-head">
+            <div className="ps-card-titles">
+              <h2>Privacy &amp; Security</h2>
+              <p>Your accounts &amp; assets stay under your control</p>
+            </div>
+            <span
+              className="ps-local-pill"
+              title="All profile, cookie, and asset processing stays on this device"
+            >
               <svg
-                width="15"
-                height="15"
+                width="12"
+                height="12"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="1.9"
+                strokeWidth="2.1"
                 strokeLinecap="round"
                 strokeLinejoin="round"
+                aria-hidden="true"
               >
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <polyline points="9 12 11 14 15 10" />
               </svg>
-            </div>
-            <div className="ps-info-copy">
-              <div className="ps-info-title-row">
-                <strong>Your data stays local</strong>
-              </div>
-              <p>
-                Account metadata and isolated sessions stay on this device. Passwords and credentials are never captured.
-              </p>
-            </div>
+              <span>LOCAL ONLY</span>
+            </span>
           </div>
 
-          <div className="ps-info-sep" aria-hidden="true" />
+          <div className="ps-divider" aria-hidden="true" />
 
-          <div className="ps-info-item">
-            <div className="ps-info-icon" aria-hidden="true">
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <polygon points="12 2 2 7 12 12 22 7 12 2" />
-                <polyline points="2 17 12 22 22 17" />
-                <polyline points="2 12 12 17 22 12" />
-              </svg>
-            </div>
-            <div className="ps-info-copy">
-              <div className="ps-info-title-row">
-                <strong>StockStudio Pro</strong>
-                <span className="ps-version-tag">v{appVersion || APP_VERSION}</span>
+          <div className="ps-info-panel ps-privacy-panel">
+            <div className="ps-info-item">
+              <div className="ps-info-icon" aria-hidden="true">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
               </div>
-              <p>
-                All-in-one microstock creative, motion, mastering &amp; metadata desktop suite.
-              </p>
+              <div className="ps-info-copy">
+                <strong>Direct Platform Sign-In</strong>
+                <p>
+                  Sign in directly inside Google Flow, Gemini, ChatGPT, or Claude. Passwords and credentials are never captured or stored.
+                </p>
+              </div>
+            </div>
+
+            <div className="ps-info-sep" aria-hidden="true" />
+
+            <div className="ps-info-item">
+              <div className="ps-info-icon" aria-hidden="true">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="2" y="3" width="20" height="14" rx="2" />
+                  <line x1="8" y1="21" x2="16" y2="21" />
+                  <line x1="12" y1="17" x2="12" y2="21" />
+                </svg>
+              </div>
+              <div className="ps-info-copy">
+                <strong>Isolated Multi-Account Sessions</strong>
+                <p>
+                  Each account runs in its own sandboxed local profile on this device with zero cookie crossover.
+                </p>
+              </div>
+            </div>
+
+            <div className="ps-info-sep" aria-hidden="true" />
+
+            <div className="ps-info-item">
+              <div className="ps-info-icon" aria-hidden="true">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+              </div>
+              <div className="ps-info-copy">
+                <strong>Local Desktop Processing</strong>
+                <p>
+                  Upscaling, background removal, vector tracing, motion rendering, and EXIF metadata run locally on your machine.
+                </p>
+              </div>
             </div>
           </div>
-        </div>
-      </article>
+        </article>
+      </div>
+
+      {/* Section Title Above Row 2 */}
+      <div className="ps-section-head">
+        <div className="eyebrow">WORKFLOW GUIDE</div>
+        <h2>Quick Workflow Guide</h2>
+        <p>
+          Six core modules designed to take your microstock assets from niche research to multi-agency export.
+        </p>
+      </div>
+
+      {/* Row 2: 6 Flat-Matte Workflow Guide Cards (3x2 Grid) */}
+      <div className="ps-guide-grid">
+        {workflowGuides.map((guide, idx) => (
+          <button
+            key={guide.step}
+            type="button"
+            className="ps-guide-card"
+            style={{ ["--bento-delay" as string]: `${90 + idx * 40}ms` }}
+            onClick={() => onNavigate(guide.targetView)}
+          >
+            <div className="ps-guide-top">
+              <div className="ps-guide-title-group">
+                <span className="ps-guide-icon">
+                  <SidebarIcon name={guide.icon} size={16} />
+                </span>
+                <h3>{guide.title}</h3>
+              </div>
+              <span className="ps-guide-step-pill">STEP {guide.step}</span>
+            </div>
+
+            <div className="ps-divider" aria-hidden="true" />
+
+            <p className="ps-guide-desc">{guide.description}</p>
+
+            <div className="ps-guide-footer">
+              <span className="ps-guide-tag">{guide.tag}</span>
+              <span className="ps-guide-open-pill">Open</span>
+            </div>
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
