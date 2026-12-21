@@ -624,7 +624,7 @@ export default function App() {
     }
     setView("flow")
   }
-  const updateProfileAvatar = (avatar: string) => {
+  const updateProfileAvatar = (avatar: string | null) => {
     const next = { ...profile, avatar }
     setProfile(next)
     localStorage.setItem("stockstudio-profile", JSON.stringify(next))
@@ -2146,7 +2146,11 @@ export default function App() {
           </div>
         )}
         {view === "settings" ? (
-          <Settings profile={profile} onAvatarChange={updateProfileAvatar} />
+          <Settings
+            profile={profile}
+            appVersion={appVersion}
+            onAvatarChange={updateProfileAvatar}
+          />
         ) : view === "downloads" ? (
           <DownloadsPanel
             downloads={downloads}
@@ -4711,73 +4715,198 @@ function DragPreview({
 }
 function Settings({
   profile,
+  appVersion,
   onAvatarChange,
 }: {
   profile: { name: string; avatar: string | null }
-  onAvatarChange: (avatar: string) => void
+  appVersion: string
+  onAvatarChange: (avatar: string | null) => void
 }) {
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const handlePickAvatar = (file?: File | null) => {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        onAvatarChange(reader.result)
+      }
+    }
+    reader.readAsDataURL(file)
+  }
+
   return (
-    <div className="settings">
-      <section>
-        <label className="setting-icon profile-avatar-input">
-          {profile.avatar ? (
-            <img src={profile.avatar} alt="StockStudio Pro profile" />
-          ) : (
-            <img className="brand-avatar-fallback" src={brandLogoWhite} alt="StockStudio Pro" />
-          )}
-          <input
-            id="profile-avatar-input"
-            type="file"
-            accept="image/*"
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              if (!file) return
-              const reader = new FileReader()
-              reader.onload = () =>
-                typeof reader.result === "string" &&
-                onAvatarChange(reader.result)
-              reader.readAsDataURL(file)
-            }}
-          />
-          <button
-            type="button"
-            className="profile-avatar-edit"
+    <div className="ps-shell">
+      <article className="ps-card">
+        {/* Row 1: Editorial Title + Proportional LOCAL ONLY Capsule */}
+        <div className="ps-card-head">
+          <div className="ps-card-titles">
+            <h2>StockStudio Pro Profile</h2>
+            <p>Local desktop workspace &amp; multi-account identity</p>
+          </div>
+          <span className="ps-local-pill" title="All profile and session data stays on this device">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <polyline points="9 12 11 14 15 10" />
+            </svg>
+            <span>LOCAL ONLY</span>
+          </span>
+        </div>
+
+        <div className="ps-divider" aria-hidden="true" />
+
+        {/* Row 2: Concentric Avatar Ring + Vertical Hairline + Photo Controls */}
+        <div className="ps-profile-row">
+          <div
+            className="ps-avatar-ring"
+            role="button"
+            tabIndex={0}
             aria-label="Change profile photo"
             title="Change profile photo"
-            onClick={(e) => {
-              e.preventDefault()
-              document.getElementById("profile-avatar-input")?.click()
+            onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault()
+                fileInputRef.current?.click()
+              }
             }}
           >
-            ✎
-          </button>
-        </label>
-        <div>
-          <div className="eyebrow">PROFILE</div>
-          <h2>Your StockStudio Pro profile</h2>
-          <p>Local desktop profile used for your account manager.</p>
+            <div className="ps-avatar-core">
+              {profile.avatar ? (
+                <img src={profile.avatar} alt="StockStudio Pro profile" />
+              ) : (
+                <img
+                  className="ps-avatar-fallback"
+                  src={brandLogoWhite}
+                  alt="StockStudio Pro"
+                />
+              )}
+            </div>
+            <span className="ps-avatar-edit-badge" aria-hidden="true">
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+              </svg>
+            </span>
+            <input
+              ref={fileInputRef}
+              id="profile-avatar-input"
+              type="file"
+              accept="image/*"
+              className="ps-avatar-file-input"
+              onChange={(e) => {
+                handlePickAvatar(e.target.files?.[0])
+                e.currentTarget.value = ""
+              }}
+            />
+          </div>
+
+          <div className="ps-vsep" aria-hidden="true" />
+
+          <div className="ps-profile-meta">
+            <span className="ps-meta-label">Your StockStudio Pro profile</span>
+            <p className="ps-meta-desc">
+              Displayed on your sidebar &amp; local account manager.
+            </p>
+            <div className="ps-profile-actions">
+              <button
+                type="button"
+                className="ps-action-pill"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Change Photo
+              </button>
+              {profile.avatar && (
+                <button
+                  type="button"
+                  className="ps-reset-btn"
+                  onClick={() => onAvatarChange(null)}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
         </div>
-      </section>
-      <section>
-        <div>
-          <div className="eyebrow">PRIVACY & SECURITY</div>
-          <h2>Your data stays local</h2>
-          <p>
-            StockStudio Pro stores account metadata on this device. Google passwords
-            and credentials are never captured.
-          </p>
+
+        {/* Row 3: Unified Recessed Flat-Matte Privacy & About Info Panel */}
+        <div className="ps-info-panel">
+          <div className="ps-info-item">
+            <div className="ps-info-icon" aria-hidden="true">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+              </svg>
+            </div>
+            <div className="ps-info-copy">
+              <div className="ps-info-title-row">
+                <strong>Your data stays local</strong>
+              </div>
+              <p>
+                Account metadata and isolated sessions stay on this device. Passwords and credentials are never captured.
+              </p>
+            </div>
+          </div>
+
+          <div className="ps-info-sep" aria-hidden="true" />
+
+          <div className="ps-info-item">
+            <div className="ps-info-icon" aria-hidden="true">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                <polyline points="2 17 12 22 22 17" />
+                <polyline points="2 12 12 17 22 12" />
+              </svg>
+            </div>
+            <div className="ps-info-copy">
+              <div className="ps-info-title-row">
+                <strong>StockStudio Pro</strong>
+                <span className="ps-version-tag">v{appVersion || APP_VERSION}</span>
+              </div>
+              <p>
+                All-in-one microstock creative, motion, mastering &amp; metadata desktop suite.
+              </p>
+            </div>
+          </div>
         </div>
-        <span className="badge">LOCAL ONLY</span>
-      </section>
-      <section>
-        <div>
-          <div className="eyebrow">ABOUT</div>
-          <h2>
-            StockStudio Pro <span className="muted">{APP_VERSION}</span>
-          </h2>
-          <p>Google Flow desktop workspace and multi-account manager.</p>
-        </div>
-      </section>
+      </article>
     </div>
   )
 }

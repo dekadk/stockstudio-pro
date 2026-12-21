@@ -2610,9 +2610,8 @@ body.is-download-toast-window {
   flex: none;
 }
 
-/* Full-Frame Utility Screens (License, Info, Updates, Settings) */
-.feature-page,
-.settings {
+/* Full-Frame Utility Screens (License, Info, Updates) */
+.feature-page {
   width: 100%;
   max-width: none;
 }
@@ -3005,6 +3004,326 @@ body.is-download-toast-window {
 
 .feature-page .license-info .dialog-actions button:active:not(:disabled) {
   transform: scale(0.98);
+}
+
+/* ============================================================================
+   PROFILE & SETTINGS — UNIFIED FLAT-MATTE EDITORIAL CARD
+   Single compact card (max-width: 540px) matching Accounts, Market Insight,
+   Mastering, & License card craft.
+   ============================================================================ */
+
+.ps-shell {
+  width: min(100%, 540px);
+}
+
+.ps-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px 24px;
+  border-radius: 20px;
+  background: #1a1c21;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.10);
+  transition:
+    transform 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  animation: showcase-card-enter 260ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+}
+
+.ps-card:hover {
+  background: #1e2026;
+  transform: translateY(-2px);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.18),
+    0 16px 32px -16px rgba(0, 0, 0, 0.68);
+}
+
+.ps-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.ps-card-titles {
+  min-width: 0;
+}
+
+.ps-card-titles h2 {
+  margin: 0;
+  font-family: var(--ss-font-display, "Space Grotesk", sans-serif);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: #f3f4f6;
+}
+
+.ps-card-titles p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #8e939d;
+}
+
+.ps-local-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(0, 211, 149, 0.10);
+  box-shadow: inset 0 0 0 1px rgba(0, 211, 149, 0.34);
+  color: var(--ss-success, #00d395);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex: none;
+  margin-top: 2px;
+}
+
+.ps-divider {
+  height: 1px;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.ps-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.ps-avatar-ring {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: #13161b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  display: grid;
+  place-items: center;
+  flex: none;
+  cursor: pointer;
+  transition: box-shadow 160ms ease-out, transform 160ms ease-out;
+}
+
+.ps-avatar-ring:hover {
+  box-shadow: inset 0 0 0 1px rgba(254, 147, 0, 0.55);
+}
+
+.ps-avatar-ring:active {
+  transform: scale(0.97);
+}
+
+.ps-avatar-core {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #1a1e25;
+  display: grid;
+  place-items: center;
+}
+
+.ps-avatar-core img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ps-avatar-core img.ps-avatar-fallback {
+  width: 58%;
+  height: 58%;
+  object-fit: contain;
+}
+
+.ps-avatar-edit-badge {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #232730;
+  color: #eceef2;
+  box-shadow:
+    0 0 0 2px #1a1c21,
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  display: grid;
+  place-items: center;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+.ps-avatar-ring:hover .ps-avatar-edit-badge {
+  background: var(--ss-orange);
+  color: #111316;
+}
+
+.ps-avatar-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ps-vsep {
+  width: 1px;
+  height: 46px;
+  background: rgba(255, 255, 255, 0.08);
+  flex: none;
+}
+
+.ps-profile-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ps-meta-label {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f3f4f6;
+  line-height: 1.3;
+}
+
+.ps-meta-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #8e939d;
+}
+
+.ps-profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.ps-action-pill {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: none;
+  background: #232730;
+  color: #eceef2;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  word-spacing: 0.05em;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out,
+    box-shadow 150ms ease-out,
+    transform 150ms ease-out;
+}
+
+.ps-action-pill:hover {
+  background: var(--ss-orange);
+  color: #111316;
+  box-shadow: inset 0 0 0 1px var(--ss-orange);
+}
+
+.ps-action-pill:active {
+  transform: scale(0.98);
+}
+
+.ps-reset-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #8e939d;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 150ms ease-out, background-color 150ms ease-out;
+}
+
+.ps-reset-btn:hover {
+  color: #f3f4f6;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ps-info-panel {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: #13161b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  padding: 14px 16px;
+  gap: 12px;
+}
+
+.ps-info-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ps-info-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  color: #b4b9c3;
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-top: 1px;
+}
+
+.ps-info-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ps-info-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ps-info-copy strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: #eceef2;
+  line-height: 1.35;
+}
+
+.ps-version-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #8e939d;
+}
+
+.ps-info-copy p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #8e939d;
+}
+
+.ps-info-sep {
+  height: 1px;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .info-steps {
