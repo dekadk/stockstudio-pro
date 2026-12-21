@@ -248,8 +248,8 @@ const plans: PricingPlanCard[] = [
   {
     id: "quarterly",
     name: "3 Bulan",
-    price: "Rp99.000",
-    monthlyEquivalent: "≈ Rp33.000 / bln",
+    price: "Rp 99.000",
+    monthlyEquivalent: "≈ Rp 33.000 / bln",
     deviceQuota: "1 Perangkat",
     features: [
       "Akses penuh seluruh fitur StockStudio Pro",
@@ -264,9 +264,9 @@ const plans: PricingPlanCard[] = [
   {
     id: "yearly",
     name: "1 Tahun",
-    originalPrice: "Rp396.000",
-    price: "Rp229.000",
-    monthlyEquivalent: "≈ Rp19.000 / bln",
+    originalPrice: "Rp 396.000",
+    price: "Rp 229.000",
+    monthlyEquivalent: "≈ Rp 19.000 / bln",
     badgePrimary: "Hemat 42%",
     deviceQuota: "1 Perangkat",
     features: [
@@ -282,13 +282,13 @@ const plans: PricingPlanCard[] = [
   {
     id: "lifetime",
     name: "Lifetime",
-    originalPrice: "Rp499.000",
-    price: "Rp257.000",
+    originalPrice: "Rp 499.000",
+    price: "Rp 257.000",
     monthlyEquivalent: "Bayar sekali seumur hidup",
     featured: true,
     badgePrimary: "★ Paling Hemat",
     badgeSecondary: "Bayar Sekali",
-    decoyCallout: "Cuma +Rp28rb dari paket 1 Tahun — milik selamanya tanpa tagihan ulang!",
+    decoyCallout: "Cuma +Rp 28rb dari paket 1 Tahun — milik selamanya tanpa tagihan ulang!",
     deviceQuota: "2 Perangkat",
     features: [
       "Akses penuh seluruh fitur StockStudio Pro",
