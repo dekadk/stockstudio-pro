@@ -10,6 +10,7 @@ mod download_manager;
 mod eps_converter;
 mod image_upscaler;
 mod license_store;
+mod market_browser;
 mod market_insight;
 mod metadata;
 mod motion_ai;
@@ -430,6 +431,69 @@ async fn remove_google_flow_account(
         webview_manager::remove(&operation_app, account_id)
     })
     .await
+}
+
+#[tauri::command]
+async fn open_market_browser(
+    app: tauri::AppHandle,
+    url: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<market_browser::MarketBrowserNavState, String> {
+    let operation_app = app.clone();
+    run_on_ui_thread(&app, move || {
+        market_browser::open(&operation_app, url, x, y, width, height)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn navigate_market_browser(
+    app: tauri::AppHandle,
+    url: String,
+) -> Result<market_browser::MarketBrowserNavState, String> {
+    let operation_app = app.clone();
+    run_on_ui_thread(&app, move || market_browser::navigate_to_url(&operation_app, url)).await
+}
+
+#[tauri::command]
+async fn control_market_browser(
+    app: tauri::AppHandle,
+    action: String,
+) -> Result<market_browser::MarketBrowserNavState, String> {
+    let operation_app = app.clone();
+    run_on_ui_thread(&app, move || market_browser::control(&operation_app, action)).await
+}
+
+#[tauri::command]
+async fn resize_market_browser(
+    app: tauri::AppHandle,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let operation_app = app.clone();
+    run_on_ui_thread(&app, move || {
+        market_browser::resize(&operation_app, x, y, width, height)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn sync_market_browser_state(
+    app: tauri::AppHandle,
+) -> Result<market_browser::MarketBrowserNavState, String> {
+    let operation_app = app.clone();
+    run_on_ui_thread(&app, move || market_browser::sync_state(&operation_app)).await
+}
+
+#[tauri::command]
+async fn close_market_browser(app: tauri::AppHandle) -> Result<(), String> {
+    let operation_app = app.clone();
+    run_on_ui_thread(&app, move || market_browser::close(&operation_app)).await
 }
 
 /// Exact-match HTTPS allowlist for external browser links opened via `tauri-plugin-opener`.
@@ -941,6 +1005,7 @@ pub fn run() {
         .manage(auto_tracer::AutoTraceState::default())
         .manage(image_upscaler::UpscalerState::default())
         .manage(bg_remover::BgRemoverState::default())
+        .manage(market_browser::MarketBrowserState::default())
         .manage(market_insight::MarketInsightState::default())
         .manage(metadata::MetadataState::default())
         .manage(motion_exporter::MotionExporterState::default())
@@ -1013,6 +1078,12 @@ pub fn run() {
             market_insight::query_market_keywords,
             market_insight::list_market_bookmarks,
             market_insight::toggle_market_bookmark,
+            open_market_browser,
+            navigate_market_browser,
+            control_market_browser,
+            resize_market_browser,
+            sync_market_browser_state,
+            close_market_browser,
             metadata::metadata_bootstrap,
             metadata::metadata_save_settings,
             metadata::metadata_save_provider_keys,

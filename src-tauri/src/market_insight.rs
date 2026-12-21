@@ -169,6 +169,8 @@ pub struct MarketKeywordItem {
     pub id: String,
     pub keyword: String,
     pub source_type: String,
+    #[serde(default)]
+    pub source_url: Option<String>,
     pub provider_classification: Option<String>,
     pub traffic_raw: Option<String>,
     pub traffic_value: Option<f64>,
@@ -243,6 +245,8 @@ pub struct MarketBookmarkItem {
     pub key: String,
     pub keyword_id: String,
     pub keyword: String,
+    #[serde(default)]
+    pub source_url: Option<String>,
     pub agency_id: String,
     pub agency_name: String,
     pub category_id: String,
@@ -918,6 +922,7 @@ pub async fn toggle_market_bookmark<R: Runtime>(
             key: composite_key,
             keyword_id: kw.id.clone(),
             keyword: kw.keyword.clone(),
+            source_url: kw.source_url.clone(),
             agency_id: snapshot.agency_id.clone(),
             agency_name: snapshot.agency_name.clone(),
             category_id: snapshot.category_id.clone(),

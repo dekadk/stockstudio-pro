@@ -602,6 +602,7 @@ export interface MarketKeywordPreviewItem {
   id: string;
   keyword: string;
   source_type: string;
+  source_url?: string | null;
   provider_classification: string | null;
   traffic_raw: string | null;
   traffic_value: number | null;

@@ -823,6 +823,390 @@ button.mi-kpi-card:hover {
   border-color: var(--ss-border-hover);
 }
 
+/* Clickable Website Pill in Table & Overview Rows */
+.mi-web-link-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: none;
+  background: #232730;
+  color: #dfe3ec;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out,
+    box-shadow 150ms ease-out,
+    transform 150ms ease-out;
+}
+
+.mi-web-link-btn:hover {
+  background: var(--ss-orange);
+  color: #111316;
+  box-shadow: inset 0 0 0 1px var(--ss-orange);
+}
+
+.mi-web-link-btn:active {
+  transform: scale(0.97);
+}
+
+/* Source URL Box Inside Keyword Detail Drawer */
+.mi-source-url-box {
+  background: #13161b;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mi-source-url-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ss-text-muted);
+}
+
+.mi-source-url-text {
+  background: transparent;
+  border: none;
+  padding: 0;
+  text-align: left;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #d7dce6;
+  word-break: break-all;
+  cursor: pointer;
+  transition: color 140ms ease-out;
+}
+
+.mi-source-url-text:hover {
+  color: var(--ss-orange);
+  text-decoration: underline;
+}
+
+.mi-source-url-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.mi-open-browser-btn {
+  flex: 1;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: none;
+  background: #232730;
+  color: #eceef2;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out,
+    box-shadow 150ms ease-out,
+    transform 150ms ease-out;
+}
+
+.mi-open-browser-btn:hover {
+  background: var(--ss-orange);
+  color: #111316;
+  box-shadow: inset 0 0 0 1px var(--ss-orange);
+}
+
+.mi-open-browser-btn:active {
+  transform: scale(0.98);
+}
+
+/* ============================================================================
+   IN-APP MARKET RESEARCH BROWSER (OPSI A — FULL WORKSPACE + EDITABLE URL BAR)
+   ============================================================================ */
+
+.mi-browser-shell {
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: #13161b;
+}
+
+.mi-browser-bar {
+  height: 58px;
+  padding: 0 14px;
+  gap: 10px;
+  display: flex;
+  align-items: center;
+  background: #16181d;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mi-browser-back-btn {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: none;
+  background: #232730;
+  color: #eceef2;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: none;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out,
+    transform 150ms ease-out;
+}
+
+.mi-browser-back-btn:hover {
+  background: #2c313d;
+  color: #ffffff;
+}
+
+.mi-browser-back-btn:active {
+  transform: scale(0.98);
+}
+
+.mi-browser-nav-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.mi-browser-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: none;
+  background: #1f222a;
+  color: #cfd4de;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out;
+}
+
+.mi-browser-icon-btn:hover:not(:disabled) {
+  background: #292d38;
+  color: #ffffff;
+}
+
+.mi-browser-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.mi-url-bar-form {
+  flex: 1 1 280px;
+  min-width: 180px;
+  height: 38px;
+  padding: 0 6px 0 11px;
+  border-radius: 11px;
+  background: #0f1216;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.11);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: box-shadow 150ms ease-out, background-color 150ms ease-out;
+}
+
+.mi-url-bar-form:focus-within {
+  background: #0c0e12;
+  box-shadow:
+    inset 0 0 0 1.5px var(--ss-orange),
+    0 0 0 3px rgba(254, 147, 0, 0.14);
+}
+
+.mi-url-lock {
+  color: var(--ss-success, #00d395);
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.mi-url-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #f3f4f6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  letter-spacing: -0.01em;
+}
+
+.mi-url-input::selection {
+  background: rgba(254, 147, 0, 0.32);
+  color: #ffffff;
+}
+
+.mi-url-go-btn,
+.mi-url-copy-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: none;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: none;
+  cursor: pointer;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.mi-url-go-btn {
+  background: var(--ss-orange);
+  color: #111316;
+}
+
+.mi-url-go-btn:hover {
+  background: var(--ss-orange-hover, #ffaa33);
+}
+
+.mi-url-copy-btn {
+  background: #1e222a;
+  color: #b7becb;
+}
+
+.mi-url-copy-btn:hover {
+  background: #282d38;
+  color: #ffffff;
+}
+
+.mi-url-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: #111318;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  gap: 2px;
+  flex: none;
+}
+
+.mi-url-mode-btn {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #989da6;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.mi-url-mode-btn:hover {
+  color: #eceef2;
+}
+
+.mi-url-mode-btn.is-active {
+  background: #262a34;
+  color: #f3f4f6;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.mi-browser-reset-btn {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: none;
+  background: #232730;
+  color: #d7dce6;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+  cursor: pointer;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.mi-browser-reset-btn:hover {
+  background: #2b303c;
+  color: #ffffff;
+}
+
+.mi-browser-create-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: none;
+  background: var(--ss-orange);
+  color: #111316;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: none;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease-out,
+    transform 150ms ease-out;
+}
+
+.mi-browser-create-btn:hover {
+  background: var(--ss-orange-hover, #ffaa33);
+}
+
+.mi-browser-create-btn:active {
+  transform: scale(0.98);
+}
+
+.mi-browser-error-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: rgba(239, 68, 68, 0.14);
+  border-bottom: 1px solid rgba(239, 68, 68, 0.30);
+  color: #fca5a5;
+  font-size: 12px;
+  flex: none;
+}
+
+.mi-browser-error-bar button {
+  background: transparent;
+  border: none;
+  color: #fca5a5;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.mi-browser-stage {
+  flex: 1 1 auto;
+  min-height: 240px;
+  width: 100%;
+  background: #0f1115;
+}
+
 .mi-signal-badge {
   padding: 2px 7px;
   border-radius: var(--ss-radius-pill);

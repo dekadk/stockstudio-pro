@@ -124,6 +124,8 @@ pub struct MarketKeywordItem {
     pub id: String,
     pub keyword: String,
     pub source_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
     pub provider_classification: Option<String>,
     pub traffic_raw: Option<String>,
     pub traffic_value: Option<f64>,
@@ -704,6 +706,25 @@ fn validate_clean_keyword(kw: String) -> Option<String> {
         return None;
     }
     Some(trimmed.to_string())
+}
+
+pub fn extract_clean_source_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('"').trim();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return None;
+    }
+    let sanitized = trimmed.replace('"', "");
+    let parsed = Url::parse(&sanitized).ok()?;
+    if !matches!(parsed.scheme(), "https" | "http") {
+        return None;
+    }
+    if parsed.host_str().is_none() || !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    if is_unsafe_adult_content("", parsed.as_str()) {
+        return None;
+    }
+    Some(parsed.as_str().to_string())
 }
 
 // =============================================================================
@@ -1524,6 +1545,7 @@ struct MergedRawCandidate {
     #[allow(dead_code)]
     keyword: String,
     source_type: String,
+    source_url: Option<String>,
     provider_classification: Option<String>,
     traffic_raw: Option<String>,
     traffic_value: Option<f64>,
@@ -2410,6 +2432,12 @@ pub async fn process_csv_batch_to_bundle(
                 continue;
             }
 
+            let row_source_url = header_map
+                .url_col
+                .and_then(|idx| fields.get(idx))
+                .and_then(|cell| extract_clean_source_url(cell))
+                .or_else(|| extract_clean_source_url(raw_url_or_kw));
+
             let mut share_hint: Option<String> = None;
             let traffic_cell: Option<&str> = if fields.len() > header_map.expected_cols
                 && header_map.traffic_col == Some(header_map.expected_cols.saturating_sub(1))
@@ -2461,6 +2489,11 @@ pub async fn process_csv_batch_to_bundle(
                 existing.source_files.insert(src.file_name.clone());
                 if existing.source_type != "search_query" && source_type == "search_query" {
                     existing.source_type = source_type;
+                    if row_source_url.is_some() {
+                        existing.source_url = row_source_url;
+                    }
+                } else if existing.source_url.is_none() && row_source_url.is_some() {
+                    existing.source_url = row_source_url;
                 }
                 if let Some(v) = t_val {
                     if existing.traffic_value.map_or(true, |old| v > old) {
@@ -2494,6 +2527,7 @@ pub async fn process_csv_batch_to_bundle(
                     MergedRawCandidate {
                         keyword,
                         source_type,
+                        source_url: row_source_url,
                         provider_classification: explicit_class,
                         traffic_raw: t_raw,
                         traffic_value: t_val,
@@ -2759,10 +2793,15 @@ pub async fn process_csv_batch_to_bundle(
                     }
                 });
 
+                let source_url = cand
+                    .source_url
+                    .or_else(|| maybe_prev.and_then(|p| p.source_url.clone()));
+
                 keyword_items.push(MarketKeywordItem {
                     id: make_keyword_id(&kw),
                     keyword: kw.clone(),
                     source_type: cand.source_type,
+                    source_url,
                     provider_classification,
                     traffic_raw,
                     traffic_value,
@@ -3414,6 +3453,10 @@ mod tests {
         assert_eq!(fox2.trend_direction, "breakout");
         assert_eq!(fox2.traffic_value, Some(3200.0));
         assert_eq!(fox2.provider_classification.as_deref(), Some("Hidden Gem"));
+        assert_eq!(
+            fox2.source_url.as_deref(),
+            Some("https://stock.adobe.com/search?k=cute+fox")
+        );
 
         let old_cal = wave2
             .snapshot
@@ -3422,5 +3465,9 @@ mod tests {
             .find(|k| k.keyword == "ramadan calendar 2022")
             .unwrap();
         assert_eq!(old_cal.action_verdict, "off_season_hold");
+        assert_eq!(
+            old_cal.source_url.as_deref(),
+            Some("https://www.vecteezy.com/vector-art/5419665-ramadan-calendar-2022")
+        );
     }
 }

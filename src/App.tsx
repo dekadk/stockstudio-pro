@@ -420,6 +420,8 @@ export default function App() {
     useState<MarketCatalogCache | null>(null)
   const [marketSyncing, setMarketSyncing] = useState(false)
   const [marketRefreshSeq, setMarketRefreshSeq] = useState(0)
+  const [marketBrowserOpen, setMarketBrowserOpen] = useState(false)
+  const [marketBrowserCloseSeq, setMarketBrowserCloseSeq] = useState(0)
   const [metadataTab, setMetadataTab] = useState<MetadataSubView>("workspace")
   const [addAccountProvider, setAddAccountProvider] =
     useState<AccountProviderId>("google-flow")
@@ -1200,6 +1202,11 @@ export default function App() {
     if (closeActiveWebview) {
       void invoke("close_google_flow")
     }
+    if (marketBrowserOpen) {
+      void invoke("close_market_browser").catch(() => undefined)
+      setMarketBrowserOpen(false)
+      setMarketBrowserCloseSeq((n) => n + 1)
+    }
     setFullView(false)
     setNavigatorOpen(false)
     if (nextView === "accounts") {
@@ -1723,16 +1730,19 @@ export default function App() {
       />
       <main
         className={`content ${
-          view === "metadata" ||
-          view === "motion-studio" ||
-          view === "upscaler" ||
-          view === "remove-bg" ||
-          view === "auto-trace" ||
-          view === "converter"
-            ? "is-fill"
-            : ""
+          view === "market-insight" && marketBrowserOpen
+            ? "flow-content"
+            : view === "metadata" ||
+                view === "motion-studio" ||
+                view === "upscaler" ||
+                view === "remove-bg" ||
+                view === "auto-trace" ||
+                view === "converter"
+              ? "is-fill"
+              : ""
         }`}
       >
+        {!(view === "market-insight" && marketBrowserOpen) && (
         <header>
           <div>
             <div className="eyebrow">
@@ -2118,6 +2128,7 @@ export default function App() {
               </div>
             )}
         </header>
+        )}
         {toolNotice && (
           <div className={`notice-banner ${toolNotice.isError ? "is-error" : ""}`} role="status">
             <span>{toolNotice.text}</span>
@@ -2142,13 +2153,23 @@ export default function App() {
         ) : view === "market-insight" ? (
           <MarketInsightPanel
             selectedAgencyId={selectedMarketAgencyId}
-            onSelectAgency={setSelectedMarketAgencyId}
+            onSelectAgency={(agId) => {
+              if (marketBrowserOpen) {
+                void invoke("close_market_browser").catch(() => undefined)
+                setMarketBrowserOpen(false)
+              }
+              setSelectedMarketAgencyId(agId)
+            }}
             onCatalogLoaded={(cat, loading) => {
               if (cat) setMarketCatalog(cat)
               setMarketSyncing(loading)
             }}
             studioTools={assetCreatorTools}
             onLaunchAssetCreatorTool={(tool, kwHint) => {
+              if (marketBrowserOpen) {
+                void invoke("close_market_browser").catch(() => undefined)
+                setMarketBrowserOpen(false)
+              }
               if (kwHint) {
                 setToolNotice({
                   text: `Copied "${kwHint}" to clipboard — opening ${tool.name}…`,
@@ -2156,8 +2177,16 @@ export default function App() {
               }
               void handleLaunchTool(tool)
             }}
-            onOpenMasteringTool={(target) => setView(target)}
+            onOpenMasteringTool={(target) => {
+              if (marketBrowserOpen) {
+                void invoke("close_market_browser").catch(() => undefined)
+                setMarketBrowserOpen(false)
+              }
+              setView(target)
+            }}
             refreshSignal={marketRefreshSeq}
+            onBrowserOpenChange={setMarketBrowserOpen}
+            closeBrowserSignal={marketBrowserCloseSeq}
           />
         ) : view === "asset-creator" ? (
           <AssetCreatorGrid

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
+import { listen } from "@tauri-apps/api/event"
 import type { StudioToolDefinition } from "../config/tools"
 
 export interface MarketAgencyRemote {
@@ -71,6 +72,7 @@ interface MarketKeywordItem {
   id: string
   keyword: string
   source_type: string
+  source_url?: string | null
   provider_classification: string | null
   traffic_raw: string | null
   traffic_value: number | null
@@ -132,6 +134,7 @@ interface MarketBookmarkItem {
   key: string
   keyword_id: string
   keyword: string
+  source_url?: string | null
   agency_id: string
   agency_name: string
   category_id: string
@@ -162,6 +165,561 @@ export interface MarketInsightPanelProps {
   onLaunchAssetCreatorTool: (tool: StudioToolDefinition, keywordHint?: string) => void
   onOpenMasteringTool: (target: "upscaler" | "remove-bg" | "auto-trace" | "converter") => void
   refreshSignal?: number
+  onBrowserOpenChange?: (isOpen: boolean) => void
+  closeBrowserSignal?: number
+}
+
+interface ResolvedKeywordUrls {
+  primaryUrl: string
+  csvUrl: string | null
+  searchUrl: string
+  hasDistinctCsvUrl: boolean
+}
+
+interface ActiveMarketBrowserSession {
+  keyword: string
+  agencyName: string
+  categoryName: string
+  initialUrl: string
+  csvUrl: string | null
+  searchUrl: string
+  hasDistinctCsvUrl: boolean
+  recommendedToolId?: string | null
+}
+
+interface MarketBrowserNavState {
+  currentUrl: string
+  canGoBack: boolean
+  canGoForward: boolean
+  isLoading: boolean
+  isVisible: boolean
+}
+
+function buildSmartAgencySearchUrl(
+  keyword: string,
+  agencyName: string,
+  categoryName: string,
+  csvUrl: string | null
+): string {
+  const cleanKw = keyword.trim()
+  const encoded = encodeURIComponent(cleanKw)
+  const slug = cleanKw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+  const agLower = `${agencyName} ${csvUrl ?? ""}`.toLowerCase()
+  const catLower = categoryName.toLowerCase()
+  const isVector = catLower.includes("vector") || catLower.includes("svg") || catLower.includes("illustr")
+  const isVideo = catLower.includes("video") || catLower.includes("footage") || catLower.includes("motion")
+  const isPhoto = catLower.includes("photo")
+
+  if (agLower.includes("adobe")) {
+    if (isVector) {
+      return `https://stock.adobe.com/search?filters%5Bcontent_type%3Azip_vector%5D=1&k=${encoded}`
+    }
+    if (isVideo) {
+      return `https://stock.adobe.com/search/video?k=${encoded}`
+    }
+    if (isPhoto) {
+      return `https://stock.adobe.com/search/images?filters%5Bcontent_type%3Aphoto%5D=1&k=${encoded}`
+    }
+    return `https://stock.adobe.com/search?k=${encoded}`
+  }
+
+  if (agLower.includes("shutterstock")) {
+    if (isVideo) {
+      return `https://www.shutterstock.com/video/search/${slug || encoded}`
+    }
+    if (isVector) {
+      return `https://www.shutterstock.com/search/${slug || encoded}?image_type=vector`
+    }
+    if (isPhoto) {
+      return `https://www.shutterstock.com/search/${slug || encoded}?image_type=photo`
+    }
+    return `https://www.shutterstock.com/search/${slug || encoded}`
+  }
+
+  if (agLower.includes("freepik")) {
+    if (isVector) {
+      return `https://www.freepik.com/search?format=search&type=vector&query=${encoded}`
+    }
+    if (isPhoto) {
+      return `https://www.freepik.com/search?format=search&type=photo&query=${encoded}`
+    }
+    return `https://www.freepik.com/search?format=search&query=${encoded}`
+  }
+
+  if (agLower.includes("vecteezy")) {
+    if (isVideo) {
+      return `https://www.vecteezy.com/free-videos/${slug || encoded}`
+    }
+    if (isPhoto) {
+      return `https://www.vecteezy.com/free-photos/${slug || encoded}`
+    }
+    return `https://www.vecteezy.com/free-vector/${slug || encoded}`
+  }
+
+  if (agLower.includes("istock") || agLower.includes("getty")) {
+    return `https://www.istockphoto.com/search/2/image?phrase=${encoded}`
+  }
+
+  if (agLower.includes("dreamstime")) {
+    return `https://www.dreamstime.com/photos-images/${slug || encoded}.html`
+  }
+
+  if (agLower.includes("depositphotos")) {
+    return `https://depositphotos.com/stock-photos/${slug || encoded}.html`
+  }
+
+  if (agLower.includes("pond5")) {
+    return `https://www.pond5.com/stock-footage/${slug || encoded}`
+  }
+
+  if (csvUrl) {
+    try {
+      const u = new URL(csvUrl)
+      return `${u.origin}/search?q=${encoded}`
+    } catch {
+      // fall through
+    }
+  }
+
+  return `https://www.google.com/search?q=${encodeURIComponent(`${agencyName} ${cleanKw}`.trim())}`
+}
+
+function resolveKeywordUrls(
+  kw: Pick<MarketKeywordItem, "keyword" | "source_url">,
+  agencyName: string,
+  categoryName: string
+): ResolvedKeywordUrls {
+  const rawCsv = kw.source_url?.trim() || null
+  const validCsv =
+    rawCsv && (rawCsv.startsWith("https://") || rawCsv.startsWith("http://"))
+      ? rawCsv
+      : null
+  const searchUrl = buildSmartAgencySearchUrl(
+    kw.keyword,
+    agencyName,
+    categoryName,
+    validCsv
+  )
+  const primaryUrl = validCsv || searchUrl
+  const hasDistinctCsvUrl = Boolean(validCsv && validCsv !== searchUrl)
+  return {
+    primaryUrl,
+    csvUrl: validCsv,
+    searchUrl,
+    hasDistinctCsvUrl,
+  }
+}
+
+let marketBrowserLaunchSeq = 0
+
+function MarketBrowserWorkspace({
+  session,
+  recommendedTool,
+  onLaunchTool,
+  onCopyText,
+  onBack,
+}: {
+  session: ActiveMarketBrowserSession
+  recommendedTool: StudioToolDefinition | null
+  onLaunchTool: () => void
+  onCopyText: (text: string, label: string) => void
+  onBack: () => void
+}) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const urlInputRef = useRef<HTMLInputElement>(null)
+  const isEditingRef = useRef(false)
+
+  const [liveUrl, setLiveUrl] = useState(session.initialUrl)
+  const [urlDraft, setUrlDraft] = useState(session.initialUrl)
+  const [canGoBack, setCanGoBack] = useState(false)
+  const [canGoForward, setCanGoForward] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [navError, setNavError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setLiveUrl(session.initialUrl)
+    setUrlDraft(session.initialUrl)
+    setNavError(null)
+  }, [session.initialUrl])
+
+  useEffect(() => {
+    let mounted = true
+    let unlisten: (() => void) | null = null
+    void listen<MarketBrowserNavState>("stockstudio-market-browser-nav", (event) => {
+      if (!mounted || !event.payload) return
+      const p = event.payload
+      setCanGoBack(Boolean(p.canGoBack))
+      setCanGoForward(Boolean(p.canGoForward))
+      setIsLoading(Boolean(p.isLoading))
+      if (p.currentUrl) {
+        setLiveUrl(p.currentUrl)
+        if (!isEditingRef.current) {
+          setUrlDraft(p.currentUrl)
+        }
+      }
+    }).then((fn) => {
+      if (mounted) unlisten = fn
+      else fn()
+    })
+    return () => {
+      mounted = false
+      if (unlisten) unlisten()
+    }
+  }, [])
+
+  // Gentle live URL sync so client-side SPA pushState changes (filter clicks / pagination
+  // on Adobe Stock, Freepik, Shutterstock, Vecteezy) always reflect in the editable URL bar!
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void invoke<MarketBrowserNavState>("sync_market_browser_state")
+        .then((state) => {
+          if (!state?.currentUrl) return
+          setCanGoBack(Boolean(state.canGoBack))
+          setCanGoForward(Boolean(state.canGoForward))
+          setLiveUrl((prev) => {
+            if (prev !== state.currentUrl && !isEditingRef.current) {
+              setUrlDraft(state.currentUrl)
+            }
+            return state.currentUrl
+          })
+        })
+        .catch(() => undefined)
+    }, 900)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    let rafId: number | null = null
+    const token = ++marketBrowserLaunchSeq
+    setIsLoading(true)
+    setNavError(null)
+
+    const launch = () => {
+      if (cancelled) return
+      const rect = containerRef.current?.getBoundingClientRect()
+      if (!rect || rect.width <= 0 || rect.height <= 0) {
+        rafId = window.requestAnimationFrame(launch)
+        return
+      }
+      invoke<MarketBrowserNavState>("open_market_browser", {
+        url: session.initialUrl,
+        x: rect.left,
+        y: rect.top,
+        width: rect.width,
+        height: rect.height,
+      })
+        .then((state) => {
+          if (cancelled) return
+          setCanGoBack(Boolean(state.canGoBack))
+          setCanGoForward(Boolean(state.canGoForward))
+          setIsLoading(Boolean(state.isLoading))
+          if (state.currentUrl) {
+            setLiveUrl(state.currentUrl)
+            if (!isEditingRef.current) {
+              setUrlDraft(state.currentUrl)
+            }
+          }
+          containerRef.current?.dispatchEvent(new Event("stockstudio-mb-ready"))
+        })
+        .catch((err) => {
+          if (cancelled) return
+          setIsLoading(false)
+          setNavError(typeof err === "string" ? err : "Gagal memuat halaman website.")
+        })
+    }
+
+    launch()
+
+    return () => {
+      cancelled = true
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+      queueMicrotask(() => {
+        if (marketBrowserLaunchSeq === token) {
+          void invoke("close_market_browser").catch(() => undefined)
+        }
+      })
+    }
+  }, [session.initialUrl])
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const syncBounds = () => {
+      const rect = container.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      void invoke("resize_market_browser", {
+        x: rect.left,
+        y: rect.top,
+        width: rect.width,
+        height: rect.height,
+      }).catch(() => undefined)
+    }
+    container.addEventListener("stockstudio-mb-ready", syncBounds)
+    const observer = new ResizeObserver(syncBounds)
+    observer.observe(container)
+    window.addEventListener("resize", syncBounds)
+    return () => {
+      observer.disconnect()
+      container.removeEventListener("stockstudio-mb-ready", syncBounds)
+      window.removeEventListener("resize", syncBounds)
+    }
+  }, [navError])
+
+  const handleNavigateUrl = async (targetRaw: string) => {
+    const trimmed = targetRaw.trim()
+    if (!trimmed) return
+    setNavError(null)
+    setIsLoading(true)
+    try {
+      const next = await invoke<MarketBrowserNavState>("navigate_market_browser", {
+        url: trimmed,
+      })
+      setCanGoBack(Boolean(next.canGoBack))
+      setCanGoForward(Boolean(next.canGoForward))
+      setIsLoading(Boolean(next.isLoading))
+      if (next.currentUrl) {
+        setLiveUrl(next.currentUrl)
+        setUrlDraft(next.currentUrl)
+      }
+      isEditingRef.current = false
+      urlInputRef.current?.blur()
+    } catch (err) {
+      setIsLoading(false)
+      setNavError(typeof err === "string" ? err : "Format URL tidak valid.")
+    }
+  }
+
+  const handleControl = async (action: "back" | "forward" | "reload") => {
+    setNavError(null)
+    setIsLoading(true)
+    try {
+      const next = await invoke<MarketBrowserNavState>("control_market_browser", {
+        action,
+      })
+      setCanGoBack(Boolean(next.canGoBack))
+      setCanGoForward(Boolean(next.canGoForward))
+      setIsLoading(Boolean(next.isLoading))
+      if (next.currentUrl && !isEditingRef.current) {
+        setLiveUrl(next.currentUrl)
+        setUrlDraft(next.currentUrl)
+      }
+    } catch (err) {
+      setIsLoading(false)
+      if (typeof err === "string" && err.trim()) {
+        setNavError(err)
+      }
+    }
+  }
+
+  const isOnCsvUrl = Boolean(session.csvUrl && liveUrl === session.csvUrl)
+  const isOnSearchUrl = liveUrl === session.searchUrl
+  const isDraftDirty = urlDraft.trim() !== liveUrl.trim()
+
+  return (
+    <div className="flow-shell mi-browser-shell">
+      <div className="flow-bar mi-browser-bar">
+        {/* Back to Market Insight Table (preserves all filters & scroll) */}
+        <button
+          type="button"
+          className="mi-browser-back-btn"
+          onClick={onBack}
+          title="Return to Market Insight keyword list"
+        >
+          ‹ Back
+        </button>
+
+        {/* Browser History Controls */}
+        <div className="mi-browser-nav-group" role="group" aria-label="Browser navigation">
+          <button
+            type="button"
+            className="mi-browser-icon-btn"
+            disabled={!canGoBack}
+            onClick={() => void handleControl("back")}
+            title="Back"
+            aria-label="Back"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="mi-browser-icon-btn"
+            disabled={!canGoForward}
+            onClick={() => void handleControl("forward")}
+            title="Forward"
+            aria-label="Forward"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            className="mi-browser-icon-btn"
+            onClick={() => void handleControl("reload")}
+            title="Reload page"
+            aria-label="Reload page"
+          >
+            <svg
+              className={isLoading ? "is-spinning" : ""}
+              width="13.5"
+              height="13.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+              <path d="M21 3v5h-5" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Full-Width Visible & Editable URL Address Bar */}
+        <form
+          className="mi-url-bar-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void handleNavigateUrl(urlDraft)
+          }}
+        >
+          <span className="mi-url-lock" title="Isolated StockStudio Research Browser" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 0 0 18M12 3a15 15 0 0 1 0 18" />
+            </svg>
+          </span>
+
+          <input
+            ref={urlInputRef}
+            type="text"
+            className="mi-url-input"
+            value={urlDraft}
+            spellCheck={false}
+            autoComplete="off"
+            aria-label="Website URL (click to edit and press Enter)"
+            placeholder="https://stock.adobe.com/search?k=..."
+            onFocus={(e) => {
+              isEditingRef.current = true
+              if (e.currentTarget.value === liveUrl) {
+                // Keep cursor where clicked, or allow quick full edit
+              }
+            }}
+            onBlur={() => {
+              isEditingRef.current = false
+            }}
+            onChange={(e) => {
+              isEditingRef.current = true
+              setUrlDraft(e.target.value)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault()
+                isEditingRef.current = false
+                setUrlDraft(liveUrl)
+                e.currentTarget.blur()
+              }
+            }}
+          />
+
+          {isDraftDirty ? (
+            <button
+              type="submit"
+              className="mi-url-go-btn"
+              title="Open edited URL (Enter)"
+            >
+              Go
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="mi-url-copy-btn"
+              title="Copy current URL"
+              onClick={() => onCopyText(liveUrl, "Copied website URL")}
+            >
+              Copy URL
+            </button>
+          )}
+        </form>
+
+        {/* 1-Click Quick URL Switcher: CSV Link <-> Agency Search All */}
+        {session.hasDistinctCsvUrl && session.csvUrl ? (
+          <div className="mi-url-mode-switch" role="group" aria-label="Quick URL mode">
+            <button
+              type="button"
+              className={`mi-url-mode-btn ${isOnCsvUrl ? "is-active" : ""}`}
+              onClick={() => void handleNavigateUrl(session.csvUrl!)}
+              title={`Load original CSV URL: ${session.csvUrl}`}
+            >
+              CSV Link
+            </button>
+            <button
+              type="button"
+              className={`mi-url-mode-btn ${isOnSearchUrl ? "is-active" : ""}`}
+              onClick={() => void handleNavigateUrl(session.searchUrl)}
+              title={`Switch to full ${session.agencyName} search for "${session.keyword}"`}
+            >
+              Search All
+            </button>
+          </div>
+        ) : !isOnSearchUrl ? (
+          <button
+            type="button"
+            className="mi-browser-reset-btn"
+            onClick={() => void handleNavigateUrl(session.searchUrl)}
+            title={`Return to ${session.agencyName} search for "${session.keyword}"`}
+          >
+            Search &ldquo;{session.keyword}&rdquo;
+          </button>
+        ) : null}
+
+        {/* Direct Execution Shortcut */}
+        {recommendedTool ? (
+          <button
+            type="button"
+            className="mi-browser-create-btn"
+            onClick={onLaunchTool}
+            title={`Copy "${session.keyword}" and open ${recommendedTool.name} in Asset Creator`}
+          >
+            Open in {recommendedTool.name}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="mi-browser-reset-btn"
+            onClick={() =>
+              onCopyText(session.keyword, `Copied "${session.keyword}"`)
+            }
+            title="Copy keyword to clipboard"
+          >
+            Copy Keyword
+          </button>
+        )}
+      </div>
+
+      {navError && (
+        <div className="mi-browser-error-bar" role="alert">
+          <span>{navError}</span>
+          <button
+            type="button"
+            onClick={() => setNavError(null)}
+            aria-label="Dismiss error"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      <div ref={containerRef} className="mi-browser-stage" />
+    </div>
+  )
 }
 
 type MiIconName =
@@ -322,6 +880,8 @@ export default function MarketInsightPanel({
   onLaunchAssetCreatorTool,
   onOpenMasteringTool,
   refreshSignal = 0,
+  onBrowserOpenChange,
+  closeBrowserSignal = 0,
 }: MarketInsightPanelProps) {
   const [catalog, setCatalog] = useState<MarketCatalogCache | null>(null)
   const [catalogLoading, setCatalogLoading] = useState(true)
@@ -347,6 +907,27 @@ export default function MarketInsightPanel({
   const [selectedKeyword, setSelectedKeyword] = useState<MarketKeywordItem | null>(null)
   const [bookmarks, setBookmarks] = useState<MarketBookmarkItem[]>([])
   const [copyToast, setCopyToast] = useState<string | null>(null)
+  const [browserSession, setBrowserSession] =
+    useState<ActiveMarketBrowserSession | null>(null)
+
+  const closeInAppBrowser = useCallback(() => {
+    void invoke("close_market_browser").catch(() => undefined)
+    setBrowserSession(null)
+    onBrowserOpenChange?.(false)
+  }, [onBrowserOpenChange])
+
+  useEffect(() => {
+    if (closeBrowserSignal > 0 && browserSession) {
+      setBrowserSession(null)
+      onBrowserOpenChange?.(false)
+    }
+  }, [closeBrowserSignal])
+
+  useEffect(() => {
+    return () => {
+      void invoke("close_market_browser").catch(() => undefined)
+    }
+  }, [])
 
   const triggerToast = useCallback((msg: string) => {
     setCopyToast(msg)
@@ -446,6 +1027,9 @@ export default function MarketInsightPanel({
       setSelectedCategoryId("")
       setDashboard(null)
       setSelectedKeyword(null)
+      if (browserSession) {
+        closeInAppBrowser()
+      }
       return
     }
     setSelectedCategoryId((prev) => {
@@ -827,8 +1411,65 @@ export default function MarketInsightPanel({
   const cumulativeWaves = dashboard?.overview.cumulative_batches ?? 1
   const multiWaveCount = dashboard?.overview.multi_batch_verified_count ?? 0
 
+  const openKeywordWebsite = useCallback(
+    (
+      kw: Pick<
+        MarketKeywordItem,
+        "keyword" | "source_url" | "recommended_tool_id"
+      >,
+      overrideMode?: "csv" | "search",
+      e?: React.MouseEvent
+    ) => {
+      e?.stopPropagation()
+      const agName =
+        dashboard?.agency_name ||
+        catalog?.agencies.find((a) => a.id === selectedAgencyId)?.name ||
+        "Agency"
+      const catName = dashboard?.category_name || ""
+      const resolved = resolveKeywordUrls(kw, agName, catName)
+      const initialUrl =
+        overrideMode === "search"
+          ? resolved.searchUrl
+          : overrideMode === "csv" && resolved.csvUrl
+            ? resolved.csvUrl
+            : resolved.primaryUrl
+
+      setBrowserSession({
+        keyword: kw.keyword,
+        agencyName: agName,
+        categoryName: catName,
+        initialUrl,
+        csvUrl: resolved.csvUrl,
+        searchUrl: resolved.searchUrl,
+        hasDistinctCsvUrl: resolved.hasDistinctCsvUrl,
+        recommendedToolId: kw.recommended_tool_id ?? null,
+      })
+      onBrowserOpenChange?.(true)
+    },
+    [catalog?.agencies, dashboard?.agency_name, dashboard?.category_name, onBrowserOpenChange, selectedAgencyId]
+  )
+
   return (
-    <div className="mi-wrap">
+    <>
+      {browserSession && (
+        <MarketBrowserWorkspace
+          session={browserSession}
+          recommendedTool={resolveStudioTool(browserSession.recommendedToolId)}
+          onLaunchTool={() => {
+            const tool = resolveStudioTool(browserSession.recommendedToolId)
+            if (tool) {
+              closeInAppBrowser()
+              void handleOneClickBuildInTool(tool.id, browserSession.keyword)
+            }
+          }}
+          onCopyText={(text, label) => void copyText(text, label)}
+          onBack={closeInAppBrowser}
+        />
+      )}
+    <div
+      className="mi-wrap"
+      style={browserSession ? { display: "none" } : undefined}
+    >
       {copyToast && (
         <div className="mi-copy-toast" role="status">
           ✓ {copyToast}
@@ -1119,6 +1760,18 @@ export default function MarketInsightPanel({
                         <span className={verdict.className}>
                           {verdict.icon} {verdict.text}
                         </span>
+                        <button
+                          type="button"
+                          className="mi-web-link-btn"
+                          title={`Open "${kw.keyword}" website inside StockStudio Pro`}
+                          onClick={(e) => openKeywordWebsite(kw, undefined, e)}
+                        >
+                          <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 0 0 18M12 3a15 15 0 0 1 0 18" />
+                          </svg>
+                          <span>Web</span>
+                        </button>
                         {tool ? (
                           <button
                             type="button"
@@ -1204,6 +1857,18 @@ export default function MarketInsightPanel({
                         </div>
 
                         <div className="mi-compact-right">
+                          <button
+                            type="button"
+                            className="mi-web-link-btn"
+                            title={`Open "${kw.keyword}" website inside StockStudio Pro`}
+                            onClick={(e) => openKeywordWebsite(kw, undefined, e)}
+                          >
+                            <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <circle cx="12" cy="12" r="9" />
+                              <path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 0 0 18M12 3a15 15 0 0 1 0 18" />
+                            </svg>
+                            <span>Web</span>
+                          </button>
                           {tool ? (
                             <button
                               type="button"
@@ -1376,6 +2041,7 @@ export default function MarketInsightPanel({
                     <tr>
                       <th style={{ width: 38 }}>★</th>
                       <th>Keyword Idea</th>
+                      <th>Website</th>
                       <th>Recommendation</th>
                       <th>Recommended Tool</th>
                       <th>Theme</th>
@@ -1386,13 +2052,13 @@ export default function MarketInsightPanel({
                   <tbody>
                     {kwLoading && !kwResponse ? (
                       <tr>
-                        <td colSpan={7} style={{ textAlign: "center", padding: 28 }}>
+                        <td colSpan={8} style={{ textAlign: "center", padding: 28 }}>
                           Loading ideas...
                         </td>
                       </tr>
                     ) : !kwResponse || kwResponse.items.length === 0 ? (
                       <tr>
-                        <td colSpan={7} style={{ textAlign: "center", padding: 28 }}>
+                        <td colSpan={8} style={{ textAlign: "center", padding: 28 }}>
                           No keywords match this filter. Try switching back to &ldquo;All
                           Ideas&rdquo;.
                         </td>
@@ -1450,6 +2116,42 @@ export default function MarketInsightPanel({
                                   </span>
                                 )}
                               </div>
+                            </td>
+
+                            <td>
+                              {(() => {
+                                const urls = resolveKeywordUrls(
+                                  kw,
+                                  dashboard.agency_name,
+                                  dashboard.category_name
+                                )
+                                return (
+                                  <button
+                                    type="button"
+                                    className="mi-web-link-btn"
+                                    title={`Open inside StockStudio Pro: ${urls.primaryUrl}`}
+                                    onClick={(e) =>
+                                      openKeywordWebsite(kw, undefined, e)
+                                    }
+                                  >
+                                    <svg
+                                      width="12.5"
+                                      height="12.5"
+                                      viewBox="0 0 24 24"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="2"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      aria-hidden="true"
+                                    >
+                                      <circle cx="12" cy="12" r="9" />
+                                      <path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 0 0 18M12 3a15 15 0 0 1 0 18" />
+                                    </svg>
+                                    <span>{urls.csvUrl ? "Open Link" : "Open Web"}</span>
+                                  </button>
+                                )
+                              })()}
                             </td>
 
                             <td>
@@ -1625,6 +2327,67 @@ export default function MarketInsightPanel({
                           ✕
                         </button>
                       </div>
+
+                      {/* Visible CSV / Agency Website URL Box + In-App Browser Launch */}
+                      {(() => {
+                        const urls = resolveKeywordUrls(
+                          selectedKeyword,
+                          dashboard.agency_name,
+                          dashboard.category_name
+                        )
+                        return (
+                          <div className="mi-source-url-box">
+                            <div className="mi-source-url-head">
+                              <span>
+                                {urls.csvUrl
+                                  ? "CSV Source Link"
+                                  : `${dashboard.agency_name} Search Link`}
+                              </span>
+                              <button
+                                type="button"
+                                className="mi-text-link"
+                                onClick={() =>
+                                  void copyText(
+                                    urls.primaryUrl,
+                                    "Copied source URL"
+                                  )
+                                }
+                              >
+                                Copy URL
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              className="mi-source-url-text"
+                              onClick={() => openKeywordWebsite(selectedKeyword)}
+                              title="Click to open inside StockStudio Pro Browser (URL can be edited on top)"
+                            >
+                              {urls.primaryUrl}
+                            </button>
+                            <div className="mi-source-url-actions">
+                              <button
+                                type="button"
+                                className="mi-open-browser-btn"
+                                onClick={() => openKeywordWebsite(selectedKeyword)}
+                              >
+                                {urls.csvUrl ? "Open CSV Link" : "Open Website"}
+                              </button>
+                              {urls.hasDistinctCsvUrl && (
+                                <button
+                                  type="button"
+                                  className="mi-mini-btn"
+                                  onClick={() =>
+                                    openKeywordWebsite(selectedKeyword, "search")
+                                  }
+                                  title={`Open full ${dashboard.agency_name} search results`}
+                                >
+                                  Search All
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })()}
 
                       {/* Recommended Asset Creator Tool Box */}
                       {!selectedKeyword.trademark_risk && (
@@ -1982,5 +2745,6 @@ export default function MarketInsightPanel({
         </>
       )}
     </div>
+    </>
   )
 }
