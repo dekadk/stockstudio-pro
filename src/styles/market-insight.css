@@ -938,7 +938,18 @@ button.mi-kpi-card:hover {
    IN-APP MARKET RESEARCH BROWSER (OPSI A — FULL WORKSPACE + EDITABLE URL BAR)
    ============================================================================ */
 
+.app > .content.flow-content:has(> .mi-browser-shell) {
+  padding: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  display: flex;
+  flex-direction: column;
+}
+
 .mi-browser-shell {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
   border-radius: 18px;
   overflow: hidden;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);

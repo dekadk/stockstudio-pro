@@ -1138,6 +1138,50 @@ export default function MarketInsightPanel({
     [bookmarks, selectedCategoryId]
   )
 
+  const openKeywordWebsite = useCallback(
+    (
+      kw: Pick<
+        MarketKeywordItem,
+        "keyword" | "source_url" | "recommended_tool_id"
+      >,
+      overrideMode?: "csv" | "search",
+      e?: React.MouseEvent
+    ) => {
+      e?.stopPropagation()
+      const agName =
+        dashboard?.agency_name ||
+        catalog?.agencies.find((a) => a.id === selectedAgencyId)?.name ||
+        "Agency"
+      const catName = dashboard?.category_name || ""
+      const resolved = resolveKeywordUrls(kw, agName, catName)
+      const initialUrl =
+        overrideMode === "search"
+          ? resolved.searchUrl
+          : overrideMode === "csv" && resolved.csvUrl
+            ? resolved.csvUrl
+            : resolved.primaryUrl
+
+      setBrowserSession({
+        keyword: kw.keyword,
+        agencyName: agName,
+        categoryName: catName,
+        initialUrl,
+        csvUrl: resolved.csvUrl,
+        searchUrl: resolved.searchUrl,
+        hasDistinctCsvUrl: resolved.hasDistinctCsvUrl,
+        recommendedToolId: kw.recommended_tool_id ?? null,
+      })
+      onBrowserOpenChange?.(true)
+    },
+    [
+      catalog?.agencies,
+      dashboard?.agency_name,
+      dashboard?.category_name,
+      onBrowserOpenChange,
+      selectedAgencyId,
+    ]
+  )
+
   const handleToggleBookmark = async (
     kw: MarketKeywordItem,
     e?: React.MouseEvent
@@ -1410,44 +1454,6 @@ export default function MarketInsightPanel({
     0
   const cumulativeWaves = dashboard?.overview.cumulative_batches ?? 1
   const multiWaveCount = dashboard?.overview.multi_batch_verified_count ?? 0
-
-  const openKeywordWebsite = useCallback(
-    (
-      kw: Pick<
-        MarketKeywordItem,
-        "keyword" | "source_url" | "recommended_tool_id"
-      >,
-      overrideMode?: "csv" | "search",
-      e?: React.MouseEvent
-    ) => {
-      e?.stopPropagation()
-      const agName =
-        dashboard?.agency_name ||
-        catalog?.agencies.find((a) => a.id === selectedAgencyId)?.name ||
-        "Agency"
-      const catName = dashboard?.category_name || ""
-      const resolved = resolveKeywordUrls(kw, agName, catName)
-      const initialUrl =
-        overrideMode === "search"
-          ? resolved.searchUrl
-          : overrideMode === "csv" && resolved.csvUrl
-            ? resolved.csvUrl
-            : resolved.primaryUrl
-
-      setBrowserSession({
-        keyword: kw.keyword,
-        agencyName: agName,
-        categoryName: catName,
-        initialUrl,
-        csvUrl: resolved.csvUrl,
-        searchUrl: resolved.searchUrl,
-        hasDistinctCsvUrl: resolved.hasDistinctCsvUrl,
-        recommendedToolId: kw.recommended_tool_id ?? null,
-      })
-      onBrowserOpenChange?.(true)
-    },
-    [catalog?.agencies, dashboard?.agency_name, dashboard?.category_name, onBrowserOpenChange, selectedAgencyId]
-  )
 
   return (
     <>
