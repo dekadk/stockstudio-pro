@@ -28,6 +28,71 @@ use tauri::{path::BaseDirectory, AppHandle, Manager, Runtime};
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+const MARKET_BLOCKED_EXACT_TOKENS: &[&str] = &[
+    "teen",
+    "teens",
+    "female",
+    "females",
+    "lesbian",
+    "lesbians",
+    "hot",
+    "mom",
+    "moms",
+];
+
+fn is_blocked_market_keyword(keyword: &str, source_url: Option<&str>) -> bool {
+    let combined = match source_url {
+        Some(url) if !url.trim().is_empty() => {
+            format!("{} {}", keyword.to_ascii_lowercase(), url.to_ascii_lowercase())
+        }
+        _ => keyword.to_ascii_lowercase(),
+    };
+    let cleaned: String = combined
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' })
+        .collect();
+    cleaned
+        .split_whitespace()
+        .any(|tok| MARKET_BLOCKED_EXACT_TOKENS.contains(&tok))
+}
+
+fn sanitize_blocked_keywords(snapshot: &mut MarketDatasetSnapshot) {
+    let before = snapshot.keywords.len();
+    snapshot
+        .keywords
+        .retain(|kw| !is_blocked_market_keyword(&kw.keyword, kw.source_url.as_deref()));
+
+    for kw in &mut snapshot.keywords {
+        kw.related_keywords
+            .retain(|rel| !is_blocked_market_keyword(rel, None));
+    }
+
+    for topic in &mut snapshot.topics {
+        topic
+            .top_keywords
+            .retain(|kw| !is_blocked_market_keyword(kw, None));
+    }
+
+    if snapshot.keywords.len() != before {
+        snapshot.overview.total_keywords = snapshot.keywords.len();
+        snapshot.overview.hidden_gem_count = snapshot
+            .keywords
+            .iter()
+            .filter(|k| k.provider_classification.as_deref() == Some("Hidden Gem"))
+            .count();
+        snapshot.overview.high_traffic_count = snapshot
+            .keywords
+            .iter()
+            .filter(|k| k.provider_classification.as_deref() == Some("High Traffic"))
+            .count();
+        snapshot.overview.build_now_count = snapshot
+            .keywords
+            .iter()
+            .filter(|k| matches!(k.action_verdict.as_str(), "build_now" | "upcoming_peak"))
+            .count();
+    }
+}
+
 #[derive(Default)]
 pub struct MarketInsightState {
     datasets: Mutex<HashMap<String, Arc<MarketDatasetSnapshot>>>,
@@ -441,6 +506,8 @@ pub fn decode_and_verify_gzip_snapshot(
             snapshot.schema_version
         ));
     }
+
+    sanitize_blocked_keywords(&mut snapshot);
 
     // Dynamically refresh seasonal timing against the user's live current month!
     let cur_month = Utc::now().month().clamp(1, 12) as i32;
@@ -890,7 +957,10 @@ pub fn list_market_bookmarks<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Vec<MarketBookmarkItem>, String> {
     let path = bookmarks_file_path(&app)?;
-    Ok(read_bookmarks_from_disk(&path))
+    Ok(read_bookmarks_from_disk(&path)
+        .into_iter()
+        .filter(|b| !is_blocked_market_keyword(&b.keyword, b.source_url.as_deref()))
+        .collect())
 }
 
 #[tauri::command]
@@ -1007,5 +1077,25 @@ mod tests {
             Some("0000000000000000000000000000000000000000000000000000000000000000"),
         );
         assert!(tampered.is_err());
+    }
+
+    #[test]
+    fn filters_blocked_market_keywords_without_false_positives() {
+        for blocked in [
+            "teen fashion",
+            "female silhouette",
+            "lesbian pride",
+            "lesbians flag",
+            "hot drink icon",
+            "best mom card",
+        ] {
+            assert!(is_blocked_market_keyword(blocked, None), "{blocked}");
+        }
+        assert!(is_blocked_market_keyword(
+            "summer icon",
+            Some("https://stock.adobe.com/search?k=hot+summer")
+        ));
+        assert!(!is_blocked_market_keyword("photo studio", None));
+        assert!(!is_blocked_market_keyword("happy moment card", None));
     }
 }

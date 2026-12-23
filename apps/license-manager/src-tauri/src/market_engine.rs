@@ -376,6 +376,15 @@ const ADULT_EXACT_TOKENS: &[&str] = &[
     "ngentot",
     "memek",
     "kontol",
+    "teen",
+    "teens",
+    "female",
+    "females",
+    "lesbian",
+    "lesbians",
+    "hot",
+    "mom",
+    "moms",
 ];
 
 const ADULT_PHRASES: &[&str] = &[
@@ -3328,8 +3337,20 @@ mod tests {
             "",
             "https://www.vecteezy.com/vector-art/37446396-types-of-bras-big-vector-collection-of-lingerie-set-of-underwear"
         ));
+        for blocked in [
+            "teen fashion",
+            "female portrait vector",
+            "lesbian pride flag",
+            "lesbians couple",
+            "hot summer sale",
+            "super mom card",
+        ] {
+            assert!(is_unsafe_adult_content(blocked, ""), "expected blocked: {blocked}");
+        }
         assert!(!is_unsafe_adult_content("human body anatomy", ""));
         assert!(!is_unsafe_adult_content("peacock feather vector", ""));
+        assert!(!is_unsafe_adult_content("photo frame mockup", ""));
+        assert!(!is_unsafe_adult_content("happy moment banner", ""));
     }
 
     #[tokio::test]
