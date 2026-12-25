@@ -3320,8 +3320,6 @@ function AssetCreatorCard({
       className={`showcase-card ${isAssignedLive ? "is-running" : ""} ${isMenuOpen ? "is-menu-open" : ""
         }`}
       style={{ ["--bento-delay" as string]: `${idx * 40}ms` }}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
       onClick={() => onLaunch(tool, isExternal ? undefined : assignedId)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -3422,7 +3420,11 @@ function AssetCreatorCard({
       </div>
 
       {/* Tier 2: Full-Bleed 3:2 Stage — Hover Auto-Slide Thumbnails (max 3, NO arrows) or Fallback SVG */}
-      <div className="showcase-card-stage">
+      <div
+        className="showcase-card-stage"
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+      >
         {slides.length > 0 ? (
           <div className="ac-slide-viewport">
             {slides.map((src, slideIdx) => (

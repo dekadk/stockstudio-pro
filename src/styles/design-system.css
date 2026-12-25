@@ -3935,8 +3935,8 @@ body.is-download-toast-window {
     border-color 150ms ease-out;
 }
 
-.showcase-card:hover .showcase-info-pill,
-.showcase-card:focus-within .showcase-info-pill {
+.showcase-cta-group:hover .showcase-info-pill,
+.showcase-cta-group:focus-within .showcase-info-pill {
   opacity: 1;
   transform: translateX(0);
   pointer-events: auto;
@@ -3995,7 +3995,7 @@ body.is-download-toast-window {
   transform: scale(1);
 }
 
-.showcase-card:hover .ac-slide-img.is-active {
+.showcase-card-stage:hover .ac-slide-img.is-active {
   transform: scale(1.025);
 }
 
