@@ -1341,7 +1341,25 @@ impl AdminApiClient {
     ) -> Result<AdminStudioToolsResponse, String> {
         let url = Url::parse(&format!("{}/v1/admin/tools", base_url.trim_end_matches('/')))
             .map_err(|e| format!("INVALID_URL: {e}"))?;
-        self.get_json(url, api_key).await
+        let resp = self
+            .http
+            .get(url)
+            .timeout(Duration::from_secs(35))
+            .header(ACCEPT, "application/json")
+            .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
+            .send()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+        if !status.is_success() {
+            return Err(format_api_error_from_body(status.as_u16(), &body));
+        }
+        serde_json::from_str::<AdminStudioToolsResponse>(&body)
+            .map_err(|e| format!("PARSE_ERROR: {e}"))
     }
 
     pub async fn create_studio_tool(
@@ -1355,6 +1373,7 @@ impl AdminApiClient {
         let resp = self
             .http
             .post(url)
+            .timeout(Duration::from_secs(35))
             .header(ACCEPT, "application/json")
             .header(CONTENT_TYPE, "application/json")
             .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
@@ -1391,6 +1410,7 @@ impl AdminApiClient {
         let resp = self
             .http
             .patch(url)
+            .timeout(Duration::from_secs(35))
             .header(ACCEPT, "application/json")
             .header(CONTENT_TYPE, "application/json")
             .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))

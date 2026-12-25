@@ -1160,7 +1160,7 @@ pub async fn fetch_studio_tools<R: Runtime>(
 
     let endpoint = format!("{}/v1/tools", config.api_base_url.trim_end_matches('/'));
     let client = reqwest::Client::builder()
-        .timeout(config.http_timeout)
+        .timeout(config.http_timeout.max(Duration::from_secs(30)))
         .build()
         .map_err(|e| e.to_string())?;
 

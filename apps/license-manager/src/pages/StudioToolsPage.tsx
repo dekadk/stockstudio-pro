@@ -506,11 +506,26 @@ export const StudioToolsPage: React.FC<StudioToolsPageProps> = ({
 
     setSubmitting(true);
     try {
+      const assertMediaPersisted = (saved?: StudioToolItem | null) => {
+        if (
+          saved &&
+          ((form.thumbnails.length > 0 &&
+            (saved.thumbnails?.length ?? 0) !== form.thumbnails.length) ||
+            (Boolean(trimmedYoutube) && !saved.youtube_url) ||
+            (Boolean(form.help_description.trim()) &&
+              (saved.help_description ?? "") !== form.help_description.trim()))
+        ) {
+          throw new Error(
+            `Server ${environment.toUpperCase()} tidak menyimpan kolom media baru (thumbnails/YouTube/deskripsi pop-up). Pastikan Worker ${environment.toUpperCase()} sudah ter-deploy versi terbaru.`
+          );
+        }
+      };
+
       if (modalMode === "create") {
         if (!client.createStudioTool) {
           throw new Error("Create tool command unavailable.");
         }
-        await client.createStudioTool({
+        const resp = await client.createStudioTool({
           expected_environment: environment,
           payload: {
             id: form.id.trim() || undefined,
@@ -527,12 +542,13 @@ export const StudioToolsPage: React.FC<StudioToolsPageProps> = ({
             help_description: form.help_description.trim(),
           },
         });
+        assertMediaPersisted(resp.tool);
         setNotice(`Added "${trimmedName}" to ${environment.toUpperCase()}.`);
       } else if (modalMode === "edit" && editingToolId) {
         if (!client.updateStudioTool) {
           throw new Error("Update tool command unavailable.");
         }
-        await client.updateStudioTool({
+        const resp = await client.updateStudioTool({
           expected_environment: environment,
           tool_id: editingToolId,
           payload: {
@@ -549,6 +565,7 @@ export const StudioToolsPage: React.FC<StudioToolsPageProps> = ({
             help_description: form.help_description.trim(),
           },
         });
+        assertMediaPersisted(resp.tool);
         setNotice(`Updated "${trimmedName}" in ${environment.toUpperCase()}.`);
       }
       setModalMode(null);
