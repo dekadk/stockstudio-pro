@@ -313,7 +313,7 @@ export async function composeWebAiBridgeImage(opts: {
     ctx.fillStyle = "#FE9300"
     ctx.font = "700 15px Inter, Segoe UI, sans-serif"
     ctx.fillText(
-      `MOTLAB ANNOTATED REVISION FRAME (${notes.length} marked note${notes.length > 1 ? "s" : ""})`,
+      `STOCKSTUDIO PRO — ANNOTATED REVISION FRAME (${notes.length} marked note${notes.length > 1 ? "s" : ""})`,
       pad,
       cursorY + 18
     )

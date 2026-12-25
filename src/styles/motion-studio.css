@@ -125,7 +125,7 @@
   backdrop-filter: blur(6px);
 }
 
-/* Floating `motlab` Frame Annotator Toolbar (Top-Left of Viewport) */
+/* Floating Frame Annotator Toolbar (Top-Left of Viewport) */
 .ms2-annotator-bar {
   position: absolute;
   top: 12px;
@@ -230,7 +230,7 @@
   backdrop-filter: blur(8px);
 }
 
-/* `motlab check` Collapsible Diagnostic Drawer */
+/* Motion Check Collapsible Diagnostic Drawer */
 .ms2-check-drawer {
   border-top: 1px solid var(--md-border-control);
   background: var(--md-bg-surface);

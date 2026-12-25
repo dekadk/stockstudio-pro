@@ -1,28 +1,27 @@
 // =============================================================================
-// StockStudio Pro — 15 Curated Master Styles from `staryone/motlab`
+// StockStudio Pro — 15 Curated Master Motion Styles
 //
-// Distilled directly from `motlab-styles`'s 14 canonical templates and 16 craft
-// guides (100% permissive MIT/Apache-2.0, zero external Blender/Audio runtime
-// dependencies, and 15 distinct live WYSIWYG preview scenes).
+// Curated canonical templates and craft guides (zero external Blender/Audio
+// runtime dependencies, with 15 distinct live WYSIWYG preview scenes).
 // =============================================================================
 
 import type { MotionStyleDefinition } from "./types"
 
 export const MOTION_STYLES: MotionStyleDefinition[] = [
-  // 1. AUTO (SMART MOTLAB COMPOSER)
+  // 1. AUTO (SMART MOTION COMPOSER)
   {
     id: "auto",
     name: "Auto (Recommended)",
     category: "Auto",
     enginePreference: "auto",
     summary:
-      "Automatically composes the ideal motlab surface, easing grammar, and lighting rig (2D, 2.5D, or 3D/GLSL) for your theme.",
+      "Automatically composes the ideal surface, easing grammar, and lighting rig (2D, 2.5D, or 3D/GLSL) for your theme.",
     tags: ["Smart Stack", "2D & 3D", "Anti-Slop Timing"],
-    styleDirective: `MOTLAB AUTO DIRECTOR STACK:
+    styleDirective: `STOCKSTUDIO AUTO DIRECTOR STACK:
 - Select the strongest medium for the user's brief (crisp 2D vector morph, 2.5D multiplane parallax, kinetic editorial typography, procedural 3D Three.js stage, or WebGL2 GLSL shader).
-- Enforce the motlab direction bar: every single frame must work as a standalone poster; zero dead holds, zero un-eased linear slides, zero popping; layer primary focal action + subtle secondary follow-through; maintain crisp contrast and balanced negative space.`,
+- Enforce the studio direction bar: every single frame must work as a standalone poster; zero dead holds, zero un-eased linear slides, zero popping; layer primary focal action + subtle secondary follow-through; maintain crisp contrast and balanced negative space.`,
     previewSpec: {
-      id: "motlab-preview-auto",
+      id: "motion-preview-auto",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
       starterCode: `export function renderAt(t, api) {
@@ -72,13 +71,13 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
     enginePreference: "2d",
     summary:
       "Bold flat brand color fields where geometric shapes expand into seamless full-frame portals with hard offset shadows.",
-    tags: ["motlab Full", "Shape Morph", "Flat Brand"],
-    styleDirective: `MOTLAB STYLE — AD MORPH (ad-morph-2d):
+    tags: ["Brand Motion", "Shape Morph", "Flat Brand"],
+    styleDirective: `MOTION STYLE — AD MORPH (ad-morph-2d):
 - Medium: Bold flat illustrated color fields with crisp geometric vector silhouettes and hard flat offset shadows (4–8px at 1080p, zero muddy blur).
 - Choreography: Transition focal shapes smoothly via expanding circular/rounded-rect clip portals; stagger hero elements by 60–110ms using quintic/back overshoot (\`easeOutBack\` / \`easeInOutQuint\`).
 - Framing: Keep 1 dominant hero silhouette centered in generous breathing room (safe margin >= 10% of frame).`,
     previewSpec: {
-      id: "motlab-preview-admorph",
+      id: "motion-preview-admorph",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
       starterCode: `export function renderAt(t, api) {
@@ -137,11 +136,11 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
     summary:
       "High-energy masked word-by-word reveals, editorial lower-thirds, and rhythmic accent rules with crisp readability.",
     tags: ["Typography", "Lower-Third", "Editorial"],
-    styleDirective: `MOTLAB STYLE — KINETIC REEL (kinetic-reel-2d):
+    styleDirective: `MOTION STYLE — KINETIC REEL (kinetic-reel-2d):
 - Typography: Bold geometric display headlines paired with tracked uppercase micro-labels; reveal words from behind invisible baseline clip masks (\`easeOutQuint\`, 70ms per-word stagger).
 - Timing Bar: Minimum hold time 1.4s per phrase so text can be read twice comfortably; pair text reveals with crisp expanding accent rules or kinetic framing brackets.`,
     previewSpec: {
-      id: "motlab-preview-kinetic",
+      id: "motion-preview-kinetic",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
       starterCode: `export function renderAt(t, api) {
@@ -188,11 +187,11 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
     summary:
       "Procedural WebGL2 GLSL shaders featuring refractive liquid glass, chrome mercury caustics, and silky optical gradients.",
     tags: ["GLSL Shader", "Liquid Glass", "WebGL2"],
-    styleDirective: `MOTLAB STYLE — LIQUID GLASS & GLSL SHADERS (shader-fx-webgl):
+    styleDirective: `MOTION STYLE — LIQUID GLASS & GLSL SHADERS (shader-fx-webgl):
 - Engine: Build a custom GLSL \`THREE.ShaderMaterial\` (fullscreen quad or high-subdivision refractive surface) computing smooth SDF/domain-warped FBM liquid normals, Fresnel rim dispersion, and specular highlights.
 - Quality Bar: Avoid harsh banding by adding subtle dither/smoothstep anti-aliasing; ensure all wave phases use integer multiples of \`api.progress * api.tau\` for a 100% seamless loop.`,
     previewSpec: {
-      id: "motlab-preview-glsl",
+      id: "motion-preview-glsl",
       dimension: "3d",
       defaultConfig: { durationSec: 6, fps: 30, transparentBg: false },
       starterCode: `export function setup(api) {
@@ -250,11 +249,11 @@ export function renderAt(t, api) {
     summary:
       "Luminous curl-flow vector ribbons, bokeh particles, and atmospheric trails designed for 4K seamless stock backdrops.",
     tags: ["Particles", "Vector Flow", "4K Backdrop"],
-    styleDirective: `MOTLAB STYLE — PARTICLES & FLUID FLOW (particles-fluid-2d):
+    styleDirective: `MOTION STYLE — PARTICLES & FLUID FLOW (particles-fluid-2d):
 - Field Architecture: Drive 150–600 deterministic particles or multi-strand silk ribbons using curl/simplex flow fields (\`api.math.noise3D\`) layered with depth-scaled bokeh blur/opacity and additive glow accents.
 - Loop Math: Blend dual-phase or circular noise coordinates \`(cos(phase), sin(phase))\` so every particle trajectory loops seamlessly without sudden resets.`,
     previewSpec: {
-      id: "motlab-preview-particles",
+      id: "motion-preview-particles",
       dimension: "2d",
       defaultConfig: { durationSec: 6, fps: 30, transparentBg: false },
       starterCode: `export function renderAt(t, api) {
@@ -304,12 +303,12 @@ export function renderAt(t, api) {
     summary:
       "Studio-lit Three.js 3D hero stage with motivated three-point lighting, physical clearcoat/anisotropic materials, and dolly camera.",
     tags: ["Three.js 3D", "PBR Lighting", "Product Stage"],
-    styleDirective: `MOTLAB STYLE — CINEMA 3D STAGE & PBR LOOKDEV (cinema-3d-three):
+    styleDirective: `MOTION STYLE — CINEMA 3D STAGE & PBR LOOKDEV (cinema-3d-three):
 - Lighting Rig: Motivated 3-point cinematography — warm directional key light with soft PCF shadows, cool atmospheric fill, and a crisp specular rim light separating the silhouette from the backdrop.
 - Materials: Rich \`THREE.MeshPhysicalMaterial\` (calibrated roughness 0.15–0.55, metalness, clearcoat, sheen) — never flat unlit plastic.
 - Camera: Smooth orbital arc or subtle push-in dolly with gentle focal breathing (35mm–50mm equivalent FOV).`,
     previewSpec: {
-      id: "motlab-preview-cinema3d",
+      id: "motion-preview-cinema3d",
       dimension: "3d",
       defaultConfig: { durationSec: 6, fps: 30, transparentBg: false },
       starterCode: `export function setup(api) {
@@ -360,11 +359,11 @@ export function renderAt(t, api) {
     summary:
       "Optical multiplane depth layers with foreground/midground/background parallax drift and volumetric window light shafts.",
     tags: ["2.5D Parallax", "Depth Layers", "Cinematic"],
-    styleDirective: `MOTLAB STYLE — 2.5D MULTIPLANE CAMERA STAGE (cinema-25d-stage):
+    styleDirective: `MOTION STYLE — 2.5D MULTIPLANE CAMERA STAGE (cinema-25d-stage):
 - Staging: Construct 4 to 6 distinct Z-depth planes (far sky/backdrop, distant silhouettes, hero midground stage, crisp foreground framing elements, atmospheric light shafts).
 - Parallax Physics: Drive a virtual camera \`(camX, camY, camZoom)\` and displace each layer proportionally to \`1 / depth\` with atmospheric haze/desaturation on distant layers.`,
     previewSpec: {
-      id: "motlab-preview-25d",
+      id: "motion-preview-25d",
       dimension: "2d",
       defaultConfig: { durationSec: 6, fps: 30, transparentBg: false },
       starterCode: `export function renderAt(t, api) {
@@ -413,11 +412,11 @@ export function renderAt(t, api) {
     summary:
       "Clean true-isometric architectural blocks, Zdog-style rounded dioramas, and harmonic wave grids with crisp 3-tone shading.",
     tags: ["Isometric", "Voxel Grid", "Tech & SaaS"],
-    styleDirective: `MOTLAB STYLE — STYLIZED ISOMETRIC & VOXEL DIORAMA (isometric-3d-2d):
+    styleDirective: `MOTION STYLE — STYLIZED ISOMETRIC & VOXEL DIORAMA (isometric-3d-2d):
 - Projection: Use true 2:1 / 30° isometric projection (either crisp 2D isometric polygon faces with distinct Top/Left/Right lightness values, or Three.js \`OrthographicCamera\` isometric rig).
 - Choreography: Animate elevation, cutaways, and modular assembly in staggered radial or diagonal waves with smooth spring/sine timing.`,
     previewSpec: {
-      id: "motlab-preview-iso",
+      id: "motion-preview-iso",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
       starterCode: `export function renderAt(t, api) {
@@ -463,11 +462,11 @@ export function renderAt(t, api) {
     summary:
       "3Blue1Brown-inspired mathematical vector diagrams, animated chart morphs, and spring-driven business KPI counters.",
     tags: ["DataViz", "Infographic", "Manim Math"],
-    styleDirective: `MOTLAB STYLE — DATAVIZ & MANIM EXPLAINER (dataviz-explainer-2d):
+    styleDirective: `MOTION STYLE — DATAVIZ & MANIM EXPLAINER (dataviz-explainer-2d):
 - Visual Clarity: Deep slate/obsidian analytical canvas with crisp subtle coordinate gridlines, luminous cyan/gold/emerald vector strokes, glowing tangent indicators, and tabular numeric KPI readouts.
 - Animation: Progressive path drawing, smooth chart value interpolation, and clear visual cause-and-effect connections.`,
     previewSpec: {
-      id: "motlab-preview-dataviz",
+      id: "motion-preview-dataviz",
       dimension: "2d",
       defaultConfig: { durationSec: 6, fps: 30, transparentBg: false },
       starterCode: `export function renderAt(t, api) {
@@ -522,11 +521,11 @@ export function renderAt(t, api) {
     summary:
       "Sleek SaaS Bento cards with orbiting glowing border beams, animated UI micro-interactions, and live dashboard widgets.",
     tags: ["Bento UI", "SaaS Product", "Border Beam"],
-    styleDirective: `MOTLAB STYLE — MODERN BENTO UI & SAAS MOTION (ui-bento-motion-2d):
+    styleDirective: `MOTION STYLE — MODERN BENTO UI & SAAS MOTION (ui-bento-motion-2d):
 - Surface: Dark frosted bento cards (\`#171A21\`, 1px hairline border, subtle inner highlight) accented by an animated perimeter laser/border beam and crisp interactive pills/charts.
 - Motion: Snappy spring micro-interactions, smooth metric sparklines, and clean modular grid alignment.`,
     previewSpec: {
-      id: "motlab-preview-bento",
+      id: "motion-preview-bento",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
       starterCode: `export function renderAt(t, api) {
@@ -575,11 +574,11 @@ export function renderAt(t, api) {
     summary:
       "Warm textured paper stock with Risograph spot-ink overprint registration, halftone grain, and stop-motion collage charm.",
     tags: ["Risograph", "Paper-Cut", "Editorial Craft"],
-    styleDirective: `MOTLAB STYLE — HAND-DRAWN, PAPER-CUT & RISOGRAPH (handdrawn-paper-2d):
+    styleDirective: `MOTION STYLE — HAND-DRAWN, PAPER-CUT & RISOGRAPH (handdrawn-paper-2d):
 - Surface: Warm uncoated paper ground (\`#F5EFE2\`) with bold limited-ink Risograph spot colors (fluorescent coral, cobalt blue, mustard, forest ink) using multiply/screen overprint registration offsets (2–4px) and subtle halftone/paper grain.
 - Timing: Optional held-pose stop-motion charm (12 poses/sec on character/collage cuts while keeping camera pans smooth) and layered paper drop shadows.`,
     previewSpec: {
-      id: "motlab-preview-riso",
+      id: "motion-preview-riso",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
       starterCode: `export function renderAt(t, api) {
@@ -630,10 +629,10 @@ export function renderAt(t, api) {
     summary:
       "Developer presentation window with syntax-highlighted magic-move lines, active spotlight focus bar, and crisp terminal typing.",
     tags: ["Code Deck", "Tech Tutorial", "Syntax Highlight"],
-    styleDirective: `MOTLAB STYLE — CODE DECK & TERMINAL WALKTHROUGH (kinetic-type-code-2d):
+    styleDirective: `MOTION STYLE — CODE DECK & TERMINAL WALKTHROUGH (kinetic-type-code-2d):
 - Framing: Polished macOS/studio code editor card with window controls, monospace syntax highlighting, animated line-focus spotlight dimming non-active lines, and smooth token reveals.`,
     previewSpec: {
-      id: "motlab-preview-codedeck",
+      id: "motion-preview-codedeck",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
       starterCode: `export function renderAt(t, api) {
@@ -688,11 +687,11 @@ export function renderAt(t, api) {
     summary:
       "Authentic low-res pixel grid upscaled with nearest-neighbor sharpness, whole-pixel steps, and 2.5D stacked voxel rotation.",
     tags: ["Pixel Art", "Sprite Stack", "8-Bit / 16-Bit"],
-    styleDirective: `MOTLAB STYLE — PIXEL ART & SPRITE STACK (pixel-art-2d):
+    styleDirective: `MOTION STYLE — PIXEL ART & SPRITE STACK (pixel-art-2d):
 - Strict Pixel Bar: Render onto a coarse logical grid (e.g. 160×90 or 240×135 virtual pixels) or snap EVERY coordinate to integer pixel steps with \`ctx.imageSmoothingEnabled = false\`; NEVER apply subpixel blur or soft gradients.
 - Palette: Tight curated 8–16 color ramp with hue-shifted shadows and crisp 1-pixel specular glints.`,
     previewSpec: {
-      id: "motlab-preview-pixel",
+      id: "motion-preview-pixel",
       dimension: "2d",
       defaultConfig: { durationSec: 4, fps: 30, transparentBg: false },
       starterCode: `export function renderAt(t, api) {
@@ -732,10 +731,10 @@ export function renderAt(t, api) {
     summary:
       "Phosphor CRT electron scanlines, subtle RGB chromatic separation, ordered dithering, and retro vector oscilloscope visuals.",
     tags: ["CRT Scanlines", "Retro Sci-Fi", "Oscilloscope"],
-    styleDirective: `MOTLAB STYLE — RETRO CRT, PHOSPHOR & DITHER (retro-crt-ascii-2d):
+    styleDirective: `MOTION STYLE — RETRO CRT, PHOSPHOR & DITHER (retro-crt-ascii-2d):
 - Optics: Deep cathode dark backing (\`#070B09\`), luminous phosphor green/amber/cyan vector beams with subtle bloom, horizontal scanline modulation, and slight RGB channel offset on high-energy peaks.`,
     previewSpec: {
-      id: "motlab-preview-crt",
+      id: "motion-preview-crt",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
       starterCode: `export function renderAt(t, api) {
@@ -780,11 +779,11 @@ export function renderAt(t, api) {
     summary:
       "Transparent-background looping emblems, orbital badges, and symmetrical geometric motifs ready for .MOV Alpha & .GIF packs.",
     tags: ["Alpha Transparent", "Sticker Pack", "Seamless Motif"],
-    styleDirective: `MOTLAB STYLE — GEOMETRIC LOOP & ALPHA MOTIFS (10-loaders-loop-motifs):
+    styleDirective: `MOTION STYLE — GEOMETRIC LOOP & ALPHA MOTIFS (10-loaders-loop-motifs):
 - Transparency: Respect \`api.transparentBg\` (keep background transparent when enabled) and design crisp self-contained vector emblems/icons with clean silhouettes that read against both dark and light editors.
 - Symmetry & Timing: Strictly periodic phase choreography (\`api.progress * api.tau\`) with phase-offset harmonic rings, morphing strokes, and elastic pulse accents.`,
     previewSpec: {
-      id: "motlab-preview-alphaloop",
+      id: "motion-preview-alphaloop",
       dimension: "2d",
       defaultConfig: { durationSec: 4, fps: 30, transparentBg: true },
       starterCode: `export function renderAt(t, api) {
@@ -821,11 +820,11 @@ export function getMotionStyleById(id: string): MotionStyleDefinition {
 }
 
 /**
- * Smart bilingual (Indonesian + English) style matcher inspired by `motlab styles pick`.
- * Enriches `Auto` mode with specific motlab craft guidance when the user's brief
+ * Smart bilingual (Indonesian + English) style matcher.
+ * Enriches `Auto` mode with domain-specific craft guidance when the user's brief
  * clearly points to a specialized visual domain.
  */
-export function resolveAutoMotlabCraftHint(brief: string): string {
+export function resolveAutoMotionCraftHint(brief: string): string {
   const q = (brief || "").toLowerCase()
   if (!q.trim()) return ""
 

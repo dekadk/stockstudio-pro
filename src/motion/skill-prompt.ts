@@ -1,12 +1,12 @@
 // =============================================================================
-// StockStudio Pro — motlab Code-to-Video Skill Prompt Compiler
+// StockStudio Pro — Motion Studio Code-to-Video Skill Prompt Compiler
 //
 // Shared by:
 // 1. Free Web AI Co-Pilot Bridge (ChatGPT / Claude / Gemini Web — Zero API Key)
 // 2. Direct API Key Generator (`motion_ai_generate_scene` in Rust)
 // =============================================================================
 
-import { resolveAutoMotlabCraftHint } from "./styles-catalog"
+import { resolveAutoMotionCraftHint } from "./styles-catalog"
 import type {
   MotionAnnotationNote,
   MotionCheckReport,
@@ -113,7 +113,7 @@ export function buildMotionSkillPrompt(input: BuildMotionSkillPromptInput): stri
       : `ENGINE SELECTION (AUTO — for landscapes, skies, nature, pixel-art worlds, fluids, lighting, or 3D objects PREFER \`dimension = "3d"\` with GLSL shaders + 3D depth; use \`dimension = "2d"\` only for typography, charts, UI cards, or flat vector icons):\n${spec3d}\n\n${spec2d}`
 
   const autoDomainHint =
-    input.style.id === "auto" ? resolveAutoMotlabCraftHint(input.userPrompt) : ""
+    input.style.id === "auto" ? resolveAutoMotionCraftHint(input.userPrompt) : ""
   const effectiveStyleDirective = autoDomainHint
     ? `${input.style.styleDirective}\n\nAUTO-MATCHED DOMAIN CRAFT GUIDE:\n${autoDomainHint}`
     : input.style.styleDirective
@@ -151,7 +151,7 @@ ${assetLines}
       : ""
 
   const notesBlock = hasNotes
-    ? `\nMOTLAB FRAME REVISION NOTES (selection.json — if an Annotated Revision Frame image is attached in chat, the orange numbered markers #1..#${
+    ? `\nFRAME REVISION NOTES (if an Annotated Revision Frame image is attached in chat, the orange numbered markers #1..#${
         input.revisionNotes!.length
       } correspond directly to these instructions; apply EVERY note accurately while keeping approved work intact):\n` +
       input.revisionNotes!.map((n, i) => formatAnnotationNote(n, i)).join("\n")
@@ -165,7 +165,7 @@ ${assetLines}
     isRevision &&
     input.checkReport &&
     input.checkReport.findings.some((f) => f.level !== "pass")
-      ? `\nMOTLAB CHECK QA WARNINGS TO RESOLVE:\n` +
+      ? `\nMOTION CHECK QA WARNINGS TO RESOLVE:\n` +
         input.checkReport.findings
           .filter((f) => f.level !== "pass")
           .map((f) => `- [${f.level.toUpperCase()}] ${f.message}`)
@@ -177,7 +177,7 @@ ${assetLines}
       ? `\nCURRENT SCENE CODE TO REVISE (produce the updated complete module):\n\`\`\`javascript\n${input.existingCode.trim()}\n\`\`\``
       : ""
 
-  return `You are a Principal Motion Graphics Director using the motlab deterministic \`renderAt(t, api)\` engine inside StockStudio Pro Motion Studio.
+  return `You are a Principal Motion Graphics Director creating deterministic \`renderAt(t, api)\` scenes for StockStudio Pro Motion Studio.
 
 THEME / CREATIVE BRIEF:
 "${input.userPrompt.trim() || "Create a captivating commercial microstock motion graphic loop."}"
@@ -195,7 +195,7 @@ SHARED \`api\` CONTRACT IN \`renderAt(t, api)\`:
 - Procedural Math & Easing: \`api.math\` provides \`clamp, lerp, smoothstep, remap, easeOutCubic, easeInOutCubic, easeOutQuint, easeInOutQuint, easeOutBack, spring, noise2D, noise3D, fbm3D\`.
 ${refSection}
 
-MOTLAB COMMERCIAL ART DIRECTION & QUALITY RULES (verified by \`motlab check\`):
+COMMERCIAL ART DIRECTION & QUALITY RULES (verified by Motion Check):
 1. ZERO "PROGRAMMER ART" (STRICT): NEVER draw childish flat geometric caricatures (e.g. NEVER draw trees as plain green circles on brown rectangles, clouds as 3 flat white circles, or mountains as flat grey blocks).
    - For skies, clouds, water, nature, pixel-art worlds, cosmic/fluid backdrops, or realistic atmospheres, use \`api.fx.createFullscreenShader\` with multi-octave \`ssFbm\` / \`ssDomainWarp\` volumetric shading (and \`ssBayer4\` pixel quantization for 16-bit pixel art!) combined with detailed 3D meshes/particles.
    - Every visual form MUST feature at least 4 tonal shading values (ambient shadow, core body, lit midtone, specular rim highlight) and micro-texture detail across 4 depth layers (far sky + light rays, hazy horizon, detailed hero midground, foreground particles/vignette/grain).

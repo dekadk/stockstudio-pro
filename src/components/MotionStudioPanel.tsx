@@ -1,14 +1,14 @@
 // =============================================================================
-// StockStudio Pro — Motion Studio v2 (Split Studio HUD + Full `motlab` Engine)
+// StockStudio Pro — Motion Studio v2 (Split Studio HUD + Procedural Engine)
 //
 // Adopts the unified Split Studio HUD layout (`.md-shell` / `.md-workspace-layout`
 // / `.md-hud-sidebar` / `.md-hud-footer`) shared with Upscaler, Remove BG, and
-// Metadata, while maximizing `motlab` Code-to-Video capabilities:
+// Metadata, while maximizing Code-to-Video capabilities:
 // - Direct Theme/Keyword input + Auto/Manual Style Dropdown + `[⊞]` Style Preview Pop-up
 // - Zero-API-Key Free Web AI Bridge (ChatGPT / Claude / Gemini Web) + optional API Key
 // - Non-destructive Version History (`v1`, `v2`, `v3`... + Synchronized Split Compare)
 // - Visual Frame Annotator (`● Pin`, `▢ Box Region`, `✎ Directional Pencil Stroke`)
-// - Automated `motlab check` Frame-by-Frame Motion & Loop QA
+// - Automated Motion Check Frame-by-Frame Motion & Loop QA
 // - Multi-Asset Reference Images/Logos + Deterministic 2x SSAA Video Export
 // =============================================================================
 
@@ -277,7 +277,7 @@ export default function MotionStudioPanel({
     initial.backdropMode
   )
 
-  // `motlab` Frame Annotator (`pin` | `box` | `pencil`)
+  // Frame Annotator (`pin` | `box` | `pencil`)
   const [annotatorTool, setAnnotatorTool] = useState<MotionAnnotationTool>(
     initial.annotatorTool
   )
@@ -457,7 +457,7 @@ export default function MotionStudioPanel({
     [compareVersion, postToCompareSandbox, postToSandbox]
   )
 
-  // Register a brand-new `motlab` version (`v1`, `v2`, `v3`...) non-destructively
+  // Register a brand-new scene version (`v1`, `v2`, `v3`...) non-destructively
   const commitNewSceneVersion = useCallback(
     (newCode: string, summaryHint?: string) => {
       const detectedDim = inferDimensionFromSceneCode(
@@ -541,7 +541,7 @@ export default function MotionStudioPanel({
       if (!extracted) {
         if (looksLikeNonJsAnswer(raw)) {
           showToast(
-            "Clipboard contains C++/Python code. Click 'Generate Code' to create a valid motlab scene."
+            "Clipboard contains C++/Python code. Click 'Generate Code' to create a valid motion scene."
           )
         } else if (!silentIfNoCode) {
           showToast(
@@ -551,7 +551,7 @@ export default function MotionStudioPanel({
         return false
       }
       commitNewSceneVersion(extracted)
-      showToast("Scene code applied as a new version and verified by motlab check.")
+      showToast("Scene code applied as a new version and verified by Motion Check.")
       return true
     },
     [commitNewSceneVersion, showToast]
@@ -870,7 +870,7 @@ export default function MotionStudioPanel({
   }
 
   // ---------------------------------------------------------------------------
-  // `motlab` Frame Annotator Pointer Handlers (`pin` | `box` | `pencil`)
+  // Frame Annotator Pointer Handlers (`pin` | `box` | `pencil`)
   // ---------------------------------------------------------------------------
   const getNormalizedPoint = (
     ev: React.PointerEvent<HTMLDivElement>
@@ -1046,7 +1046,7 @@ export default function MotionStudioPanel({
       try {
         await navigator.clipboard.writeText(compiled)
       } catch {
-        setAiError("Unable to copy motlab prompt to clipboard.")
+        setAiError("Unable to copy motion prompt to clipboard.")
         return
       }
     }
@@ -1294,7 +1294,7 @@ export default function MotionStudioPanel({
 
     let sessionId: string | null = null
     try {
-      // Fast Path (`motlab` WebCodecs GPU H.264 -> ISO-BMFF CFR MP4 -> FFmpeg `-c:v copy` mux)
+      // Fast Path (WebCodecs GPU H.264 -> ISO-BMFF CFR MP4 -> FFmpeg `-c:v copy` mux)
       if (exportFormat === "mp4") {
         setExportProgress({
           frame: 0,
@@ -1565,7 +1565,7 @@ export default function MotionStudioPanel({
                 className="md-btn md-btn--sm"
                 onClick={() => refAssetInputRef.current?.click()}
                 disabled={exportBusy}
-                title="Tambahkan gambar referensi / logo PNG (motlab reference assets)"
+                title="Tambahkan gambar referensi / logo PNG"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -1626,7 +1626,7 @@ export default function MotionStudioPanel({
                           }
                         }
                       }}
-                      title="Bandingkan versi saat ini berdampingan dengan versi sebelumnya (motlab side-by-side)"
+                      title="Bandingkan versi saat ini berdampingan dengan versi sebelumnya (side-by-side)"
                     >
                       Compare
                     </button>
@@ -1651,16 +1651,16 @@ export default function MotionStudioPanel({
                     else triggerMotionCheck()
                   }}
                   disabled={checking}
-                  title="Jalankan / lihat diagnosa otomatis motlab check"
+                  title="Jalankan / lihat diagnosa kualitas gerakan (Motion Check)"
                 >
                   <span>
                     {checking
                       ? "Checking…"
                       : checkReport
                       ? checkWarningsCount === 0
-                        ? "✓ motlab check"
+                        ? "✓ Motion Check"
                         : `⚠ Check (${checkWarningsCount})`
-                      : "✓ motlab check"}
+                      : "✓ Motion Check"}
                   </span>
                 </button>
               )}
@@ -1730,8 +1730,8 @@ export default function MotionStudioPanel({
                     Enter a Theme / Keyword on the right, then click Generate Code
                   </div>
                   <div className="md-empty-sub">
-                    Powered by <strong>motlab</strong> — renders procedural scene code into
-                    crisp <strong>.MP4, .MOV ProRes 4444 Alpha, &amp; .GIF</strong> up to{" "}
+                    Renders procedural scene code into crisp{" "}
+                    <strong>.MP4, .MOV ProRes 4444 Alpha, &amp; .GIF</strong> up to{" "}
                     <strong>4K 60fps</strong> with visual on-frame revision annotations.
                   </div>
                   <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap", justifyContent: "center" }}>
@@ -1767,11 +1767,11 @@ export default function MotionStudioPanel({
             ) : (
               <>
                 <div className="ms2-viewport-area">
-                  {/* Floating `motlab` Frame Annotator Bar */}
+                  {/* Floating Frame Annotator Bar */}
                   <div
                     className="ms2-annotator-bar"
                     role="toolbar"
-                    aria-label="motlab frame annotation tools"
+                    aria-label="Frame annotation tools"
                   >
                     {(
                       [
@@ -2025,12 +2025,12 @@ export default function MotionStudioPanel({
                   )}
                 </div>
 
-                {/* Collapsible `motlab check` QA Diagnostic Drawer */}
+                {/* Collapsible Motion Check QA Diagnostic Drawer */}
                 {checkDrawerOpen && checkReport && (
                   <div className="ms2-check-drawer">
                     <div className="ms2-check-head">
                       <span>
-                        motlab check ({checkReport.sampledFrames} sampled frames ·{" "}
+                        Motion Check ({checkReport.sampledFrames} sampled frames ·{" "}
                         {Math.round(checkReport.movingRatio * 100)}% active motion)
                       </span>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -2048,7 +2048,7 @@ export default function MotionStudioPanel({
                             className="md-btn md-btn--sm md-btn--accent"
                             onClick={() =>
                               void handleLaunchWebAccountBridge(
-                                "Improve motion smoothness, easing, and resolve all motlab check warnings."
+                                "Improve motion smoothness, easing, and resolve all Motion Check warnings."
                               )
                             }
                           >
@@ -2387,7 +2387,7 @@ export default function MotionStudioPanel({
                       </div>
                     )}
 
-                    {/* `motlab` FRAME REVISION NOTES */}
+                    {/* FRAME REVISION NOTES */}
                     {revisionNotes.length > 0 && (
                       <div className="ms2-notes-box">
                         <div className="md-field-label">
@@ -3006,7 +3006,7 @@ export default function MotionStudioPanel({
           >
             <div className="md-modal-head">
               <div>
-                <strong style={{ fontSize: 14 }}>motlab Scene Code (`renderAt`)</strong>
+                <strong style={{ fontSize: 14 }}>Motion Scene Code (`renderAt`)</strong>
                 <div className="md-field-hint">
                   Active engine: {dimension.toUpperCase()} · Edits save as a new non-destructive version
                 </div>

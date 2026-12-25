@@ -1819,7 +1819,7 @@ export default function App() {
                       : view === "asset-creator"
                         ? "Generate backgrounds, icons, mascots, and patterns directly in Google Flow."
                         : view === "motion-studio"
-                          ? "Code-to-Video motion graphics studio powered by motlab — frame-by-frame review, visual revision notes, and 4K export."
+                          ? "Code-to-Video motion graphics studio — frame-by-frame review, visual revision notes, and 4K export."
                           : view === "mastering"
                             ? "Upscale images, remove backgrounds, auto-trace images, and optimize vectors for microstock."
                             : view === "converter"
@@ -5809,7 +5809,7 @@ function FlowShell({
                       setBridgeCopiedStep("prompt")
                     } catch { }
                   }}
-                  title="Copy motlab scene prompt to clipboard, then press Ctrl+V in chat"
+                  title="Copy motion scene prompt to clipboard, then press Ctrl+V in chat"
                 >
                   {bridgeSession.bridgeImageDataUrl
                     ? bridgeCopiedStep === "prompt"

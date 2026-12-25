@@ -1,8 +1,8 @@
 // =============================================================================
-// StockStudio Pro — Isolated motlab Sandbox Runtime (`motion-sandbox.html`)
+// StockStudio Pro — Isolated Motion Sandbox Runtime (`motion-sandbox.html`)
 //
 // Executes deterministic `renderAt(t, api)` scenes in 2D Canvas or 3D WebGL2
-// (Three.js + GLSL), runs automated `motlab check` frame-by-frame motion QA,
+// (Three.js + GLSL), runs automated Motion Check frame-by-frame motion QA,
 // and captures 2x SSAA frames for deterministic export.
 // =============================================================================
 
@@ -82,7 +82,7 @@ function postToParent(msg: SandboxToParentMessage, transfer?: Transferable[]) {
 }
 
 // -----------------------------------------------------------------------------
-// Deterministic Procedural Math, Easing & Noise (`motlab` toolkit)
+// Deterministic Procedural Math, Easing & Noise toolkit
 // -----------------------------------------------------------------------------
 
 function fract(x: number): number {
@@ -1184,7 +1184,7 @@ async function captureDeterministicFrameDataUrl(
 }
 
 // -----------------------------------------------------------------------------
-// `motlab` Fast GPU WebCodecs H.264 High-Profile Annex-B Encoder
+// Fast GPU WebCodecs H.264 High-Profile Annex-B Encoder
 // -----------------------------------------------------------------------------
 
 interface WebCodecsChunkLike {
@@ -1247,7 +1247,7 @@ interface WebCodecsVideoFrameCtor {
   ): WebCodecsVideoFrameLike
 }
 
-// ITU-T H.264 Table A-1 levels (High Profile `avc1.6400xx`) matching `motlab/src/codecs.js`
+// ITU-T H.264 Table A-1 levels (High Profile `avc1.6400xx`)
 const AVC_LEVELS: ReadonlyArray<readonly [number, number, number, number]> = [
   [31, 3600, 108000, 14_000_000],
   [32, 5120, 216000, 20_000_000],
@@ -1886,7 +1886,7 @@ async function encodeWebCodecsH264(
 }
 
 // -----------------------------------------------------------------------------
-// `motlab check` — Automated Frame-by-Frame Motion, Easing & Loop QA
+// Motion Check — Automated Frame-by-Frame Motion, Easing & Loop QA
 // -----------------------------------------------------------------------------
 
 function runMotionHealthCheck(sampleCount = 20): MotionCheckReport {

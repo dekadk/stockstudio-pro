@@ -1,5 +1,5 @@
 // =============================================================================
-// StockStudio Pro — Motion Studio v2 Core Contract (motlab `renderAt(t)` Engine)
+// StockStudio Pro — Motion Studio v2 Core Contract (`renderAt(t)` Engine)
 // =============================================================================
 
 export type MotionDimension = "2d" | "3d"
@@ -117,7 +117,7 @@ export interface MotionCheckReport {
 }
 
 /**
- * `motlab` visual frame annotation (`selection.json` equivalent):
+ * Visual frame annotation:
  * - `pin`: single point marker `(xNorm, yNorm)`
  * - `box`: rectangular region `(xNorm, yNorm, wNorm, hNorm)`
  * - `pencil`: freehand directional stroke (`points` from start -> arrow head)
@@ -135,7 +135,7 @@ export interface MotionAnnotationNote {
 }
 
 /**
- * `motlab` non-destructive version history (`v1`, `v2`, `v3`... side-by-side).
+ * Non-destructive version history (`v1`, `v2`, `v3`... side-by-side).
  */
 export interface MotionCutVersion {
   id: string
