@@ -701,7 +701,7 @@ export const StudioToolsPage: React.FC<StudioToolsPageProps> = ({
                     {tool.youtube_url && (
                       <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
                         <HelpCircle className="h-3 w-3" />
-                        YouTube (?)
+                        YouTube (Info)
                       </span>
                     )}
                   </div>
@@ -1055,26 +1055,26 @@ export const StudioToolsPage: React.FC<StudioToolsPageProps> = ({
                 </div>
               </div>
 
-              {/* Tutorial Pop-up ('?' Icon) Section */}
+              {/* Tutorial Pop-up ('Info' Button) Section */}
               <div className="rounded-xl border border-surface-800 bg-surface-950/60 p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
                     <HelpCircle className="h-3.5 w-3.5 text-brand-orange" />
-                    Tutorial Pop-up (&quot;?&quot; Icon — YouTube &amp; Short Description)
+                    Tutorial Pop-up (&quot;Info&quot; Button — YouTube &amp; Short Description)
                   </h3>
                   {(() => {
                     const ytId = extractYoutubeVideoId(form.youtube_url);
                     if (!form.youtube_url.trim()) {
                       return (
                         <span className="rounded bg-surface-800 px-2 py-0.5 text-[10px] font-medium text-slate-400">
-                          Kosong — icon &apos;?&apos; disembunyikan di kartu
+                          Kosong — tombol &apos;Info&apos; disembunyikan di kartu
                         </span>
                       );
                     }
                     if (ytId) {
                       return (
                         <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                          ✓ Video ID: {ytId} — icon &apos;?&apos; aktif
+                          ✓ Video ID: {ytId} — tombol &apos;Info&apos; aktif
                         </span>
                       );
                     }
@@ -1112,7 +1112,7 @@ export const StudioToolsPage: React.FC<StudioToolsPageProps> = ({
                     onChange={(e) =>
                       setForm({ ...form, help_description: e.target.value })
                     }
-                    placeholder="Penjelasan singkat di dalam pop-up '?'. Jika kosong, otomatis memakai Description kartu."
+                    placeholder="Penjelasan singkat di dalam pop-up 'Info'. Jika kosong, otomatis memakai Description kartu."
                     className="mt-1 w-full rounded-lg border border-surface-700 bg-surface-950 px-3 py-2 text-xs text-white focus:border-brand-orange focus:outline-none"
                   />
                 </div>

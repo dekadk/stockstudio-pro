@@ -3330,7 +3330,7 @@ function AssetCreatorCard({
         }
       }}
     >
-      {/* Tier 1: Top Title + Calm Subtitle + Conditional '?' Icon & Optional Per-Card Account Pin */}
+      {/* Tier 1: Top Title + Calm Subtitle + Live Dot & Optional Per-Card Account Pin */}
       <div className="showcase-card-header">
         <div className="showcase-card-title-row">
           <h2>{tool.name}</h2>
@@ -3340,21 +3340,6 @@ function AssetCreatorCard({
                 className="showcase-live-dot"
                 title={`Active session (${assignedAccount?.name || "Live"})`}
               />
-            )}
-            {tool.youtubeVideoId && (
-              <button
-                type="button"
-                className="showcase-help-btn"
-                title={`Panduan & video ${tool.name}`}
-                aria-label={`Panduan & video ${tool.name}`}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onOpenHelp(tool)
-                }}
-                onKeyDown={(e) => e.stopPropagation()}
-              >
-                ?
-              </button>
             )}
             {!isExternal && accounts.length > 1 && (
               <div
@@ -3465,12 +3450,46 @@ function AssetCreatorCard({
         )}
       </div>
 
-      {/* Tier 3: Split Bottom Row — 2-Line Description on Left + Compact Pill CTA on Right */}
+      {/* Tier 3: Split Bottom Row — 2-Line Description on Left + Compact Pill CTA with Hover Slide-Out Info */}
       <div className="showcase-card-footer">
         <p className="showcase-card-desc">
           {tool.description || `Open ${tool.name} workspace inside Google Flow.`}
         </p>
-        <span className="showcase-pill-btn">{ctaLabel}</span>
+        <div className="showcase-cta-group">
+          {tool.youtubeVideoId && (
+            <span className="showcase-info-slot">
+              <button
+                type="button"
+                className="showcase-info-pill"
+                title={`Info & video panduan ${tool.name}`}
+                aria-label={`Info & video panduan ${tool.name}`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpenHelp(tool)
+                }}
+                onKeyDown={(e) => e.stopPropagation()}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="13.5"
+                  height="13.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9.5" />
+                  <line x1="12" y1="11" x2="12" y2="16" />
+                  <circle cx="12" cy="7.5" r="0.6" fill="currentColor" />
+                </svg>
+                <span>Info</span>
+              </button>
+            </span>
+          )}
+          <span className="showcase-pill-btn">{ctaLabel}</span>
+        </div>
       </div>
     </article>
   )
