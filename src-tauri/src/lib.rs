@@ -15,6 +15,7 @@ mod market_insight;
 mod metadata;
 mod motion_ai;
 mod motion_exporter;
+mod tutorial_player;
 mod webview_manager;
 
 const ACCOUNT_POPOVER_LABEL: &str = "account-switcher-popover";
@@ -494,6 +495,43 @@ async fn sync_market_browser_state(
 async fn close_market_browser(app: tauri::AppHandle) -> Result<(), String> {
     let operation_app = app.clone();
     run_on_ui_thread(&app, move || market_browser::close(&operation_app)).await
+}
+
+#[tauri::command]
+async fn open_tutorial_video(
+    app: tauri::AppHandle,
+    video_id: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let operation_app = app.clone();
+    run_on_ui_thread(&app, move || {
+        tutorial_player::open(&operation_app, video_id, x, y, width, height)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn resize_tutorial_video(
+    app: tauri::AppHandle,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    let operation_app = app.clone();
+    run_on_ui_thread(&app, move || {
+        tutorial_player::resize(&operation_app, x, y, width, height)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn close_tutorial_video(app: tauri::AppHandle) -> Result<(), String> {
+    let operation_app = app.clone();
+    run_on_ui_thread(&app, move || tutorial_player::close(&operation_app)).await
 }
 
 /// Exact-match HTTPS allowlist for external browser links opened via `tauri-plugin-opener`.
@@ -1006,6 +1044,7 @@ pub fn run() {
         .manage(image_upscaler::UpscalerState::default())
         .manage(bg_remover::BgRemoverState::default())
         .manage(market_browser::MarketBrowserState::default())
+        .manage(tutorial_player::TutorialPlayerState::default())
         .manage(market_insight::MarketInsightState::default())
         .manage(metadata::MetadataState::default())
         .manage(motion_exporter::MotionExporterState::default())
@@ -1084,6 +1123,9 @@ pub fn run() {
             resize_market_browser,
             sync_market_browser_state,
             close_market_browser,
+            open_tutorial_video,
+            resize_tutorial_video,
+            close_tutorial_video,
             metadata::metadata_bootstrap,
             metadata::metadata_save_settings,
             metadata::metadata_save_provider_keys,

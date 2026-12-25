@@ -250,6 +250,9 @@ export interface StudioToolRow {
   icon: string;
   enabled: number;
   sort_order: number;
+  thumbnails_json?: string | null;
+  youtube_url?: string | null;
+  help_description?: string | null;
   created_at: string;
   updated_at: string;
 }

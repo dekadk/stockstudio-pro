@@ -3878,6 +3878,298 @@ body.is-download-toast-window {
   flex: none;
 }
 
+/* Asset Creator: Conditional '?' Tutorial Help Button */
+.showcase-help-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #13161b;
+  color: #a8aeba;
+  font-family: var(--ss-font-display, "Space Grotesk", sans-serif);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  transition:
+    color 150ms ease-out,
+    background-color 150ms ease-out,
+    box-shadow 150ms ease-out,
+    transform 140ms ease-out;
+}
+
+.showcase-help-btn:hover,
+.showcase-help-btn:focus-visible {
+  outline: none;
+  background: var(--ss-orange);
+  color: #111316;
+  box-shadow: inset 0 0 0 1px transparent;
+  transform: scale(1.05);
+}
+
+/* Asset Creator: Hover Auto-Slide Thumbnail Viewport (NO clickable arrows) */
+.ac-slide-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #13161b;
+}
+
+.ac-slide-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transform: scale(1.03);
+  transition:
+    opacity 420ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 600ms cubic-bezier(0.23, 1, 0.32, 1);
+  pointer-events: none;
+  user-select: none;
+}
+
+.ac-slide-img.is-active {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.showcase-card:hover .ac-slide-img.is-active {
+  transform: scale(1.025);
+}
+
+.ac-slide-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 9px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: rgba(13, 15, 19, 0.58);
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.ac-slide-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.38);
+  transition:
+    width 240ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 240ms ease-out;
+}
+
+.ac-slide-dot.is-active {
+  width: 16px;
+  background: var(--ss-orange);
+}
+
+/* Asset Creator: In-App YouTube Tutorial Pop-up Modal */
+.ac-help-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(7, 8, 11, 0.78);
+  backdrop-filter: blur(6px);
+}
+
+.ac-help-backdrop.is-fullsize {
+  padding: 14px;
+}
+
+.ac-help-dialog {
+  width: 100%;
+  max-width: 760px;
+  border-radius: 20px;
+  background: #1a1c21;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.10),
+    0 32px 64px -20px rgba(0, 0, 0, 0.82);
+  padding: 18px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition:
+    width 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    height 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.ac-help-dialog.is-fullsize {
+  width: calc(100vw - 28px);
+  height: calc(100vh - 28px);
+  max-width: none;
+  border-radius: 16px;
+  padding: 14px 16px 16px;
+}
+
+.ac-help-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ac-help-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ac-help-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(254, 147, 0, 0.14);
+  color: var(--ss-orange);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  flex: none;
+}
+
+.ac-help-title-group h3 {
+  margin: 0;
+  font-family: var(--ss-font-display, "Space Grotesk", sans-serif);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: #f3f4f6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ac-help-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.ac-help-size-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 9px;
+  background: #13161b;
+  color: #d6d9e0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out,
+    box-shadow 150ms ease-out;
+}
+
+.ac-help-size-btn:hover,
+.ac-help-size-btn:focus-visible {
+  outline: none;
+  background: #232730;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.ac-help-close-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: #13161b;
+  color: #a8aeba;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  transition:
+    background-color 150ms ease-out,
+    color 150ms ease-out;
+}
+
+.ac-help-close-btn:hover,
+.ac-help-close-btn:focus-visible {
+  outline: none;
+  background: #2a2e38;
+  color: #ffffff;
+}
+
+.ac-help-video-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0d0f13;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ac-help-dialog.is-fullsize .ac-help-video-stage {
+  flex: 1;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+
+.ac-help-video-placeholder {
+  font-size: 12.5px;
+  color: #7c828e;
+}
+
+.ac-help-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.ac-help-desc {
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #aeb4bf;
+  text-wrap: pretty;
+}
+
+.ac-help-launch-btn {
+  border: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ac-help-launch-btn:hover {
+  background: var(--ss-orange-hover, #ffaa33);
+}
+
 .showcase-pin-wrap {
   position: relative;
   display: inline-flex;

@@ -288,6 +288,9 @@ export interface StudioToolItem {
   icon: string;
   enabled: boolean;
   sort_order: number;
+  thumbnails?: string[];
+  youtube_url?: string | null;
+  help_description?: string;
   created_at: string;
   updated_at: string;
 }
@@ -322,6 +325,9 @@ export interface CreateStudioToolCommandInput {
     icon?: string;
     enabled?: boolean;
     sort_order?: number;
+    thumbnails?: string[];
+    youtube_url?: string;
+    help_description?: string;
   };
 }
 
@@ -337,6 +343,9 @@ export interface UpdateStudioToolCommandInput {
     icon?: string;
     enabled?: boolean;
     sort_order?: number;
+    thumbnails?: string[];
+    youtube_url?: string;
+    help_description?: string;
   };
 }
 

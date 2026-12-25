@@ -1199,6 +1199,7 @@ export default function App() {
     setView(`tool:${tool.id}`)
   }
   const handleSidebarNavigate = (nextView: string, closeActiveWebview = false) => {
+    void invoke("close_tutorial_video").catch(() => undefined)
     if (closeActiveWebview) {
       void invoke("close_google_flow")
     }
@@ -3023,6 +3024,458 @@ function AssetCreatorSchematic({ tool }: { tool: StudioToolDefinition }) {
   )
 }
 
+function AssetCreatorHelpModal({
+  tool,
+  onClose,
+  onLaunch,
+}: {
+  tool: StudioToolDefinition
+  onClose: () => void
+  onLaunch: () => void
+}) {
+  const [isFullSize, setIsFullSize] = useState(false)
+  const [playerError, setPlayerError] = useState<string | null>(null)
+  const videoStageRef = useRef<HTMLDivElement | null>(null)
+  const openedRef = useRef(false)
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (isFullSize) {
+          setIsFullSize(false)
+        } else {
+          onClose()
+        }
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [isFullSize, onClose])
+
+  useEffect(() => {
+    const videoId = tool.youtubeVideoId
+    if (!videoId) return
+    let cancelled = false
+    let rafId: number | null = null
+    openedRef.current = false
+    setPlayerError(null)
+
+    const syncBounds = (isInitial: boolean) => {
+      if (cancelled) return
+      const el = videoStageRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) {
+        rafId = window.requestAnimationFrame(() => syncBounds(isInitial))
+        return
+      }
+      if (isInitial || !openedRef.current) {
+        openedRef.current = true
+        void invoke("open_tutorial_video", {
+          videoId,
+          x: rect.left,
+          y: rect.top,
+          width: rect.width,
+          height: rect.height,
+        }).catch((err) => {
+          if (!cancelled) {
+            setPlayerError(typeof err === "string" ? err : "Gagal memuat video tutorial.")
+          }
+        })
+      } else {
+        void invoke("resize_tutorial_video", {
+          x: rect.left,
+          y: rect.top,
+          width: rect.width,
+          height: rect.height,
+        }).catch(() => undefined)
+      }
+    }
+
+    syncBounds(true)
+
+    const observer = new ResizeObserver(() => {
+      if (openedRef.current) syncBounds(false)
+    })
+    if (videoStageRef.current) {
+      observer.observe(videoStageRef.current)
+    }
+    const handleResize = () => {
+      if (openedRef.current) syncBounds(false)
+    }
+    window.addEventListener("resize", handleResize)
+
+    return () => {
+      cancelled = true
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+      observer.disconnect()
+      window.removeEventListener("resize", handleResize)
+      void invoke("close_tutorial_video").catch(() => undefined)
+    }
+  }, [tool.youtubeVideoId])
+
+  useEffect(() => {
+    if (!openedRef.current) return
+    let count = 0
+    let rafId: number | null = null
+    const pump = () => {
+      const el = videoStageRef.current
+      if (el) {
+        const rect = el.getBoundingClientRect()
+        if (rect.width > 0 && rect.height > 0) {
+          void invoke("resize_tutorial_video", {
+            x: rect.left,
+            y: rect.top,
+            width: rect.width,
+            height: rect.height,
+          }).catch(() => undefined)
+        }
+      }
+      count += 1
+      if (count < 16) {
+        rafId = window.requestAnimationFrame(pump)
+      }
+    }
+    rafId = window.requestAnimationFrame(pump)
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId)
+    }
+  }, [isFullSize])
+
+  const guideText =
+    tool.helpDescription?.trim() ||
+    tool.description?.trim() ||
+    `Panduan penggunaan ${tool.name} di StockStudio Pro.`
+
+  return (
+    <div
+      className={`ac-help-backdrop ${isFullSize ? "is-fullsize" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Panduan ${tool.name}`}
+      onClick={onClose}
+    >
+      <div
+        className={`ac-help-dialog ${isFullSize ? "is-fullsize" : ""}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="ac-help-header">
+          <div className="ac-help-title-group">
+            <span className="ac-help-badge">{tool.badge || "FLOW"}</span>
+            <h3>{tool.name}</h3>
+          </div>
+          <div className="ac-help-actions">
+            <button
+              type="button"
+              className="ac-help-size-btn"
+              onClick={() => setIsFullSize((prev) => !prev)}
+            >
+              {isFullSize ? (
+                <svg
+                  viewBox="0 0 24 24"
+                  width="13"
+                  height="13"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="4 14 10 14 10 20" />
+                  <polyline points="20 10 14 10 14 4" />
+                  <line x1="14" y1="10" x2="21" y2="3" />
+                  <line x1="3" y1="21" x2="10" y2="14" />
+                </svg>
+              ) : (
+                <svg
+                  viewBox="0 0 24 24"
+                  width="13"
+                  height="13"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <polyline points="15 3 21 3 21 9" />
+                  <polyline points="9 21 3 21 3 15" />
+                  <line x1="21" y1="3" x2="14" y2="10" />
+                  <line x1="3" y1="21" x2="10" y2="14" />
+                </svg>
+              )}
+              <span>{isFullSize ? "Exit Full Size" : "Full Size"}</span>
+            </button>
+            <button
+              type="button"
+              className="ac-help-close-btn"
+              aria-label="Tutup panduan"
+              onClick={onClose}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <div ref={videoStageRef} className="ac-help-video-stage">
+          <span className="ac-help-video-placeholder">
+            {playerError ? playerError : "Memuat video tutorial..."}
+          </span>
+        </div>
+
+        <div className="ac-help-footer">
+          <p className="ac-help-desc">{guideText}</p>
+          <button
+            type="button"
+            className="showcase-pill-btn ac-help-launch-btn"
+            onClick={onLaunch}
+          >
+            Open {tool.name}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function AssetCreatorCard({
+  tool,
+  idx,
+  isExternal,
+  needsAccount,
+  pinnedId,
+  assignedId,
+  assignedAccount,
+  defaultAccount,
+  accounts,
+  liveSessionIds,
+  isAssignedLive,
+  isMenuOpen,
+  onToggleMenu,
+  onCloseMenu,
+  onPinToolAccount,
+  onLaunch,
+  onOpenHelp,
+}: {
+  tool: StudioToolDefinition
+  idx: number
+  isExternal: boolean
+  needsAccount: boolean
+  pinnedId: string | null
+  assignedId: string
+  assignedAccount: Account | null
+  defaultAccount: Account | null
+  accounts: Account[]
+  liveSessionIds: string[]
+  isAssignedLive: boolean
+  isMenuOpen: boolean
+  onToggleMenu: () => void
+  onCloseMenu: () => void
+  onPinToolAccount: (toolId: string, accountId: string | null) => void
+  onLaunch: (tool: StudioToolDefinition, accountId?: string) => void
+  onOpenHelp: (tool: StudioToolDefinition) => void
+}) {
+  const slides = (tool.thumbnails ?? []).slice(0, 3)
+  const [isHovered, setIsHovered] = useState(false)
+  const [activeSlide, setActiveSlide] = useState(0)
+
+  useEffect(() => {
+    if (!isHovered || slides.length <= 1) {
+      setActiveSlide(0)
+      return
+    }
+    let intervalId: number | null = null
+    const timeoutId = window.setTimeout(() => {
+      setActiveSlide((prev) => (prev + 1) % slides.length)
+      intervalId = window.setInterval(() => {
+        setActiveSlide((prev) => (prev + 1) % slides.length)
+      }, 1800)
+    }, 700)
+
+    return () => {
+      window.clearTimeout(timeoutId)
+      if (intervalId !== null) window.clearInterval(intervalId)
+    }
+  }, [isHovered, slides.length])
+
+  const subtitleLabel = isExternal
+    ? `${tool.badge || "WEB"} · External Browser`
+    : pinnedId && assignedAccount
+      ? `${tool.badge || "FLOW"} · Pinned: ${assignedAccount.name}`
+      : tool.category || `${tool.badge || "FLOW"} Studio`
+
+  const ctaLabel = needsAccount
+    ? "Setup"
+    : isExternal
+      ? "Open ↗"
+      : isAssignedLive
+        ? "Resume"
+        : "Open"
+
+  return (
+    <article
+      role="button"
+      tabIndex={0}
+      className={`showcase-card ${isAssignedLive ? "is-running" : ""} ${isMenuOpen ? "is-menu-open" : ""
+        }`}
+      style={{ ["--bento-delay" as string]: `${idx * 40}ms` }}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      onClick={() => onLaunch(tool, isExternal ? undefined : assignedId)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
+          onLaunch(tool, isExternal ? undefined : assignedId)
+        }
+      }}
+    >
+      {/* Tier 1: Top Title + Calm Subtitle + Conditional '?' Icon & Optional Per-Card Account Pin */}
+      <div className="showcase-card-header">
+        <div className="showcase-card-title-row">
+          <h2>{tool.name}</h2>
+          <div className="showcase-card-head-right">
+            {isAssignedLive && (
+              <span
+                className="showcase-live-dot"
+                title={`Active session (${assignedAccount?.name || "Live"})`}
+              />
+            )}
+            {tool.youtubeVideoId && (
+              <button
+                type="button"
+                className="showcase-help-btn"
+                title={`Panduan & video ${tool.name}`}
+                aria-label={`Panduan & video ${tool.name}`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onOpenHelp(tool)
+                }}
+                onKeyDown={(e) => e.stopPropagation()}
+              >
+                ?
+              </button>
+            )}
+            {!isExternal && accounts.length > 1 && (
+              <div
+                className="showcase-pin-wrap"
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  className={`showcase-pin-btn ${pinnedId ? "is-pinned" : ""}`}
+                  title={
+                    pinnedId && assignedAccount
+                      ? `Pinned to ${assignedAccount.name} (click to change)`
+                      : `Using default account (${defaultAccount?.name || "Flow"}) — click to override for ${tool.name}`
+                  }
+                  aria-label={`Account override for ${tool.name}`}
+                  aria-expanded={isMenuOpen}
+                  onClick={onToggleMenu}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="13"
+                    height="13"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                    <circle cx="12" cy="7" r="4" />
+                  </svg>
+                </button>
+                {isMenuOpen && (
+                  <div className="showcase-pin-popover" role="menu">
+                    <div className="showcase-pin-heading">Account for {tool.name}</div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`showcase-pin-option ${!pinnedId ? "is-selected" : ""}`}
+                      onClick={() => {
+                        onPinToolAccount(tool.id, null)
+                        onCloseMenu()
+                      }}
+                    >
+                      <span>Default ({defaultAccount?.name || "Top Bar"})</span>
+                      {!pinnedId && <span className="showcase-pin-check">✓</span>}
+                    </button>
+                    <div className="showcase-pin-divider" />
+                    {accounts.map((acc) => {
+                      const selected = pinnedId === acc.id
+                      const accLive = liveSessionIds.includes(acc.id)
+                      return (
+                        <button
+                          key={acc.id}
+                          type="button"
+                          role="menuitem"
+                          className={`showcase-pin-option ${selected ? "is-selected" : ""}`}
+                          onClick={() => {
+                            onPinToolAccount(tool.id, acc.id)
+                            onCloseMenu()
+                          }}
+                        >
+                          <span className="showcase-pin-acc-label">
+                            {acc.name}
+                            {accLive && <em className="showcase-pin-live">Live</em>}
+                          </span>
+                          {selected && <span className="showcase-pin-check">✓</span>}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+        <p className="showcase-card-subtitle">{subtitleLabel}</p>
+      </div>
+
+      {/* Tier 2: Full-Bleed 3:2 Stage — Hover Auto-Slide Thumbnails (max 3, NO arrows) or Fallback SVG */}
+      <div className="showcase-card-stage">
+        {slides.length > 0 ? (
+          <div className="ac-slide-viewport">
+            {slides.map((src, slideIdx) => (
+              <img
+                key={`${tool.id}-slide-${slideIdx}`}
+                src={src}
+                alt={`${tool.name} preview ${slideIdx + 1}`}
+                className={`ac-slide-img ${slideIdx === activeSlide ? "is-active" : ""}`}
+                draggable={false}
+              />
+            ))}
+            {slides.length >= 2 && (
+              <div className="ac-slide-dots" aria-hidden="true">
+                {slides.map((_, dotIdx) => (
+                  <span
+                    key={`${tool.id}-dot-${dotIdx}`}
+                    className={`ac-slide-dot ${dotIdx === activeSlide ? "is-active" : ""}`}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <AssetCreatorSchematic tool={tool} />
+        )}
+      </div>
+
+      {/* Tier 3: Split Bottom Row — 2-Line Description on Left + Compact Pill CTA on Right */}
+      <div className="showcase-card-footer">
+        <p className="showcase-card-desc">
+          {tool.description || `Open ${tool.name} workspace inside Google Flow.`}
+        </p>
+        <span className="showcase-pill-btn">{ctaLabel}</span>
+      </div>
+    </article>
+  )
+}
+
 function AssetCreatorGrid({
   tools,
   accounts,
@@ -3041,6 +3494,7 @@ function AssetCreatorGrid({
   onLaunch: (tool: StudioToolDefinition, accountId?: string) => void
 }) {
   const [openMenuToolId, setOpenMenuToolId] = useState<string | null>(null)
+  const [helpTool, setHelpTool] = useState<StudioToolDefinition | null>(null)
 
   useEffect(() => {
     if (!openMenuToolId) return
@@ -3052,161 +3506,76 @@ function AssetCreatorGrid({
   const defaultAccount =
     accounts.find((a) => a.id === defaultAccountId) || accounts[0] || null
 
+  const getAssignedId = (tool: StudioToolDefinition) => {
+    const isExternal = tool.launchMode === "external-browser"
+    if (isExternal) return undefined
+    const pinnedId =
+      pinnedToolAccounts[tool.id] &&
+        accounts.some((a) => a.id === pinnedToolAccounts[tool.id])
+        ? pinnedToolAccounts[tool.id]
+        : null
+    return pinnedId || defaultAccount?.id || ""
+  }
+
   return (
-    <div className="showcase-card-grid">
-      {tools.map((tool, idx) => {
-        const isExternal = tool.launchMode === "external-browser"
-        const needsAccount = !isExternal && accounts.length === 0
-        const pinnedId =
-          pinnedToolAccounts[tool.id] &&
-            accounts.some((a) => a.id === pinnedToolAccounts[tool.id])
-            ? pinnedToolAccounts[tool.id]
-            : null
-        const assignedId = pinnedId || defaultAccount?.id || ""
-        const assignedAccount = accounts.find((a) => a.id === assignedId) || null
-        const isAssignedLive =
-          !isExternal && Boolean(assignedId) && liveSessionIds.includes(assignedId)
-        const isMenuOpen = openMenuToolId === tool.id
+    <>
+      <div className="showcase-card-grid">
+        {tools.map((tool, idx) => {
+          const isExternal = tool.launchMode === "external-browser"
+          const needsAccount = !isExternal && accounts.length === 0
+          const pinnedId =
+            pinnedToolAccounts[tool.id] &&
+              accounts.some((a) => a.id === pinnedToolAccounts[tool.id])
+              ? pinnedToolAccounts[tool.id]
+              : null
+          const assignedId = pinnedId || defaultAccount?.id || ""
+          const assignedAccount = accounts.find((a) => a.id === assignedId) || null
+          const isAssignedLive =
+            !isExternal && Boolean(assignedId) && liveSessionIds.includes(assignedId)
 
-        const subtitleLabel = isExternal
-          ? `${tool.badge || "WEB"} · External Browser`
-          : pinnedId && assignedAccount
-            ? `${tool.badge || "FLOW"} · Pinned: ${assignedAccount.name}`
-            : tool.category || `${tool.badge || "FLOW"} Studio`
-
-        const ctaLabel = needsAccount
-          ? "Setup"
-          : isExternal
-            ? "Open ↗"
-            : isAssignedLive
-              ? "Resume"
-              : "Open"
-
-        return (
-          <article
-            key={tool.id}
-            role="button"
-            tabIndex={0}
-            className={`showcase-card ${isAssignedLive ? "is-running" : ""} ${isMenuOpen ? "is-menu-open" : ""
-              }`}
-            style={{ ["--bento-delay" as string]: `${idx * 40}ms` }}
-            onClick={() => onLaunch(tool, isExternal ? undefined : assignedId)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault()
-                onLaunch(tool, isExternal ? undefined : assignedId)
+          return (
+            <AssetCreatorCard
+              key={tool.id}
+              tool={tool}
+              idx={idx}
+              isExternal={isExternal}
+              needsAccount={needsAccount}
+              pinnedId={pinnedId}
+              assignedId={assignedId}
+              assignedAccount={assignedAccount}
+              defaultAccount={defaultAccount}
+              accounts={accounts}
+              liveSessionIds={liveSessionIds}
+              isAssignedLive={isAssignedLive}
+              isMenuOpen={openMenuToolId === tool.id}
+              onToggleMenu={() =>
+                setOpenMenuToolId((prev) => (prev === tool.id ? null : tool.id))
               }
-            }}
-          >
-            {/* Tier 1: Top Title + Calm Subtitle + Optional Per-Card Account Pin */}
-            <div className="showcase-card-header">
-              <div className="showcase-card-title-row">
-                <h2>{tool.name}</h2>
-                <div className="showcase-card-head-right">
-                  {isAssignedLive && (
-                    <span
-                      className="showcase-live-dot"
-                      title={`Active session (${assignedAccount?.name || "Live"})`}
-                    />
-                  )}
-                  {!isExternal && accounts.length > 1 && (
-                    <div
-                      className="showcase-pin-wrap"
-                      onClick={(e) => e.stopPropagation()}
-                      onKeyDown={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        type="button"
-                        className={`showcase-pin-btn ${pinnedId ? "is-pinned" : ""}`}
-                        title={
-                          pinnedId && assignedAccount
-                            ? `Pinned to ${assignedAccount.name} (click to change)`
-                            : `Using default account (${defaultAccount?.name || "Flow"}) — click to override for ${tool.name}`
-                        }
-                        aria-label={`Account override for ${tool.name}`}
-                        aria-expanded={isMenuOpen}
-                        onClick={() =>
-                          setOpenMenuToolId((prev) => (prev === tool.id ? null : tool.id))
-                        }
-                      >
-                        <svg
-                          viewBox="0 0 24 24"
-                          width="13"
-                          height="13"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
-                        >
-                          <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-                          <circle cx="12" cy="7" r="4" />
-                        </svg>
-                      </button>
-                      {isMenuOpen && (
-                        <div className="showcase-pin-popover" role="menu">
-                          <div className="showcase-pin-heading">Account for {tool.name}</div>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className={`showcase-pin-option ${!pinnedId ? "is-selected" : ""}`}
-                            onClick={() => {
-                              onPinToolAccount(tool.id, null)
-                              setOpenMenuToolId(null)
-                            }}
-                          >
-                            <span>Default ({defaultAccount?.name || "Top Bar"})</span>
-                            {!pinnedId && <span className="showcase-pin-check">✓</span>}
-                          </button>
-                          <div className="showcase-pin-divider" />
-                          {accounts.map((acc) => {
-                            const selected = pinnedId === acc.id
-                            const accLive = liveSessionIds.includes(acc.id)
-                            return (
-                              <button
-                                key={acc.id}
-                                type="button"
-                                role="menuitem"
-                                className={`showcase-pin-option ${selected ? "is-selected" : ""}`}
-                                onClick={() => {
-                                  onPinToolAccount(tool.id, acc.id)
-                                  setOpenMenuToolId(null)
-                                }}
-                              >
-                                <span className="showcase-pin-acc-label">
-                                  {acc.name}
-                                  {accLive && <em className="showcase-pin-live">Live</em>}
-                                </span>
-                                {selected && <span className="showcase-pin-check">✓</span>}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-              <p className="showcase-card-subtitle">{subtitleLabel}</p>
-            </div>
+              onCloseMenu={() => setOpenMenuToolId(null)}
+              onPinToolAccount={onPinToolAccount}
+              onLaunch={onLaunch}
+              onOpenHelp={(target) => {
+                setOpenMenuToolId(null)
+                setHelpTool(target)
+              }}
+            />
+          )
+        })}
+      </div>
 
-            {/* Tier 2: Full-Bleed 3:2 Centered Flat-Matte Stage */}
-            <div className="showcase-card-stage">
-              <AssetCreatorSchematic tool={tool} />
-            </div>
-
-            {/* Tier 3: Split Bottom Row — 2-Line Description on Left + Compact Pill CTA on Right */}
-            <div className="showcase-card-footer">
-              <p className="showcase-card-desc">
-                {tool.description || `Open ${tool.name} workspace inside Google Flow.`}
-              </p>
-              <span className="showcase-pill-btn">{ctaLabel}</span>
-            </div>
-          </article>
-        )
-      })}
-    </div>
+      {helpTool && (
+        <AssetCreatorHelpModal
+          tool={helpTool}
+          onClose={() => setHelpTool(null)}
+          onLaunch={() => {
+            const target = helpTool
+            const targetAccountId = getAssignedId(target)
+            setHelpTool(null)
+            onLaunch(target, targetAccountId)
+          }}
+        />
+      )}
+    </>
   )
 }
 

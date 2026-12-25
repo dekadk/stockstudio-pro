@@ -1032,6 +1032,12 @@ pub struct StudioToolRemote {
     pub enabled: bool,
     #[serde(default)]
     pub sort_order: i64,
+    #[serde(default)]
+    pub thumbnails: Vec<String>,
+    #[serde(default)]
+    pub youtube_url: Option<String>,
+    #[serde(default)]
+    pub help_description: String,
 }
 
 fn default_tool_icon() -> String {
@@ -1074,6 +1080,17 @@ fn write_tools_cache_atomic(cache_path: &Path, tools: &[StudioToolRemote]) {
     }
 }
 
+fn is_safe_tool_thumbnail(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 250_000 {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    lower.starts_with("data:image/webp;base64,")
+        || lower.starts_with("data:image/jpeg;base64,")
+        || lower.starts_with("data:image/jpg;base64,")
+}
+
 fn filter_safe_tools(tools: Vec<StudioToolRemote>) -> Vec<StudioToolRemote> {
     tools
         .into_iter()
@@ -1084,6 +1101,30 @@ fn filter_safe_tools(tools: Vec<StudioToolRemote>) -> Vec<StudioToolRemote> {
                 .map(|parsed| crate::webview_manager::is_allowed_navigation_url(&parsed))
                 .unwrap_or(false);
             id_ok && name_ok && url_ok && tool.enabled
+        })
+        .map(|mut tool| {
+            tool.thumbnails = tool
+                .thumbnails
+                .into_iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| is_safe_tool_thumbnail(s))
+                .take(3)
+                .collect();
+            tool.youtube_url = tool.youtube_url.and_then(|raw| {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() || trimmed.len() > 2048 {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                }
+            });
+            tool.help_description = tool
+                .help_description
+                .trim()
+                .chars()
+                .take(1000)
+                .collect();
+            tool
         })
         .collect()
 }
@@ -1812,5 +1853,61 @@ mod tests {
         )
         .expect("explicit HTTPS URL should be accepted");
         assert_eq!(override_url, "https://license.stockstudiopro.example");
+    }
+
+    #[test]
+    fn deserializes_and_sanitizes_legacy_and_media_studio_tools() {
+        let legacy_json = r#"[{
+            "id": "background",
+            "name": "Background",
+            "category": "Google Flow Tool",
+            "description": "Clean backgrounds.",
+            "url": "https://flow.google.com/shared/tool/abc",
+            "badge": "FLOW",
+            "enabled": true,
+            "sort_order": 10
+        }]"#;
+        let legacy: Vec<StudioToolRemote> = serde_json::from_str(legacy_json).unwrap();
+        let safe_legacy = filter_safe_tools(legacy);
+        assert_eq!(safe_legacy.len(), 1);
+        assert!(safe_legacy[0].thumbnails.is_empty());
+        assert_eq!(safe_legacy[0].youtube_url, None);
+        assert_eq!(safe_legacy[0].help_description, "");
+
+        let media_json = r#"[{
+            "id": "mascot",
+            "name": "Mascot",
+            "category": "Google Flow Tool",
+            "description": "Mascot maker.",
+            "url": "https://flow.google.com/shared/tool/def",
+            "badge": "FLOW",
+            "enabled": true,
+            "sort_order": 20,
+            "thumbnails": [
+                "data:image/webp;base64,UklGRh4=",
+                "data:image/svg+xml;base64,PHN2Zz4=",
+                "data:image/jpeg;base64,/9j/4AAQ",
+                "data:image/webp;base64,AAAA",
+                "data:image/webp;base64,BBBB"
+            ],
+            "youtube_url": "  https://www.youtube.com/watch?v=dQw4w9WgXcQ  ",
+            "help_description": "  Cara pakai Mascot Studio.  "
+        }]"#;
+        let media: Vec<StudioToolRemote> = serde_json::from_str(media_json).unwrap();
+        let safe_media = filter_safe_tools(media);
+        assert_eq!(safe_media.len(), 1);
+        assert_eq!(
+            safe_media[0].thumbnails,
+            vec![
+                "data:image/webp;base64,UklGRh4=".to_string(),
+                "data:image/jpeg;base64,/9j/4AAQ".to_string(),
+                "data:image/webp;base64,AAAA".to_string(),
+            ]
+        );
+        assert_eq!(
+            safe_media[0].youtube_url.as_deref(),
+            Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        );
+        assert_eq!(safe_media[0].help_description, "Cara pakai Mascot Studio.");
     }
 }

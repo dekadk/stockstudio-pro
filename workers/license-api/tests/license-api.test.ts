@@ -2016,7 +2016,9 @@ describe("StockStudio Pro License API v1 (Cloudflare Workers + D1)", () => {
     expect(activated.status).toBe(200);
     const clientToken = activated.body.activation_token as string;
 
-    // Create a new Gemini Canvas tool with custom icon
+    // Create a new Gemini Canvas tool with custom icon, slide thumbnails, YouTube URL, and help description
+    const sampleThumbWebp = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=";
+    const sampleThumbJpg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA==";
     const created = await callApi("/v1/admin/tools", {
       method: "POST",
       headers: adminHeaders(superAdminToken),
@@ -2025,6 +2027,9 @@ describe("StockStudio Pro License API v1 (Cloudflare Workers + D1)", () => {
         url: "https://share.gemini.google/NewPromptTool123",
         description: "Generate microstock prompts quickly.",
         icon: "wand",
+        thumbnails: [sampleThumbWebp, sampleThumbJpg],
+        youtube_url: "https://youtu.be/dQw4w9WgXcQ?t=12",
+        help_description: "Watch this quick guide to master Prompt Helper.",
       }),
     });
     expect(created.status).toBe(201);
@@ -2032,6 +2037,28 @@ describe("StockStudio Pro License API v1 (Cloudflare Workers + D1)", () => {
     expect(created.body.tool.badge).toBe("GEMINI");
     expect(created.body.tool.icon).toBe("wand");
     expect(created.body.tool.enabled).toBe(true);
+    expect(created.body.tool.thumbnails).toEqual([sampleThumbWebp, sampleThumbJpg]);
+    expect(created.body.tool.youtube_url).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    expect(created.body.tool.help_description).toBe("Watch this quick guide to master Prompt Helper.");
+
+    // Reject more than 3 thumbnails and invalid YouTube URL
+    const tooManyThumbs = await callApi("/v1/admin/tools/prompt-helper", {
+      method: "PATCH",
+      headers: adminHeaders(superAdminToken),
+      body: JSON.stringify({
+        thumbnails: [sampleThumbWebp, sampleThumbJpg, sampleThumbWebp, sampleThumbJpg],
+      }),
+    });
+    expect(tooManyThumbs.status).toBe(400);
+
+    const badYoutube = await callApi("/v1/admin/tools/prompt-helper", {
+      method: "PATCH",
+      headers: adminHeaders(superAdminToken),
+      body: JSON.stringify({
+        youtube_url: "https://vimeo.com/123456789",
+      }),
+    });
+    expect(badYoutube.status).toBe(400);
 
     // Reject disallowed domain & HTTP URL
     const badHost = await callApi("/v1/admin/tools", {
@@ -2108,6 +2135,28 @@ describe("StockStudio Pro License API v1 (Cloudflare Workers + D1)", () => {
     );
     expect(found).toBeDefined();
     expect(found.url).toBe("https://gemini.google.com/share/updated456");
+    expect(found.thumbnails).toEqual([sampleThumbWebp, sampleThumbJpg]);
+    expect(found.youtube_url).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    expect(found.help_description).toBe("Watch this quick guide to master Prompt Helper.");
+
+    // Clearing youtube_url via empty string resets it to null on client sync
+    const clearedYoutube = await callApi("/v1/admin/tools/prompt-helper", {
+      method: "PATCH",
+      headers: adminHeaders(superAdminToken),
+      body: JSON.stringify({ youtube_url: "" }),
+    });
+    expect(clearedYoutube.status).toBe(200);
+    expect(clearedYoutube.body.tool.youtube_url).toBeNull();
+
+    const clientToolsCleared = await callApi("/v1/tools", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${clientToken}` },
+    });
+    expect(clientToolsCleared.status).toBe(200);
+    const foundCleared = clientToolsCleared.body.tools.find(
+      (t: { id: string }) => t.id === "prompt-helper"
+    );
+    expect(foundCleared.youtube_url).toBeNull();
 
     // Delete custom tool
     const deleted = await callApi("/v1/admin/tools/prompt-helper", {

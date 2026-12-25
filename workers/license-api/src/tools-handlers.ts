@@ -69,6 +69,57 @@ const ALLOWED_TOOL_ICONS = new Set([
   "globe",
 ]);
 
+const MAX_TOOL_THUMBNAILS = 3;
+const MAX_TOOL_THUMBNAIL_LEN = 240_000;
+const ALLOWED_TOOL_THUMBNAIL_PREFIXES: readonly string[] = [
+  "data:image/webp;base64,",
+  "data:image/jpeg;base64,",
+  "data:image/jpg;base64,",
+];
+const ALLOWED_YOUTUBE_HOSTS = new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "youtu.be",
+  "youtube-nocookie.com",
+  "www.youtube-nocookie.com",
+]);
+const YOUTUBE_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
+const BASE64_PAYLOAD_REGEX = /^[A-Za-z0-9+/=\s]+$/;
+
+const studioToolsMediaReady = new WeakSet<D1Database>();
+
+async function ensureStudioToolsMediaColumns(db: D1Database): Promise<void> {
+  if (studioToolsMediaReady.has(db)) {
+    return;
+  }
+  const info = await db
+    .prepare("PRAGMA table_info(studio_tools)")
+    .all<{ name: string }>()
+    .catch(() => ({ results: [] as Array<{ name: string }> }));
+
+  const existingCols = new Set((info.results ?? []).map((row) => row.name));
+  const alters: string[] = [];
+  if (!existingCols.has("thumbnails_json")) {
+    alters.push(
+      "ALTER TABLE studio_tools ADD COLUMN thumbnails_json TEXT NOT NULL DEFAULT '[]'"
+    );
+  }
+  if (!existingCols.has("youtube_url")) {
+    alters.push("ALTER TABLE studio_tools ADD COLUMN youtube_url TEXT");
+  }
+  if (!existingCols.has("help_description")) {
+    alters.push(
+      "ALTER TABLE studio_tools ADD COLUMN help_description TEXT NOT NULL DEFAULT ''"
+    );
+  }
+
+  for (const sql of alters) {
+    await db.prepare(sql).run().catch(() => undefined);
+  }
+  studioToolsMediaReady.add(db);
+}
+
 export interface StudioToolDto {
   id: string;
   name: string;
@@ -79,8 +130,149 @@ export interface StudioToolDto {
   icon: string;
   enabled: boolean;
   sort_order: number;
+  thumbnails: string[];
+  youtube_url: string | null;
+  help_description: string;
   created_at: string;
   updated_at: string;
+}
+
+function isValidThumbnailDataUrl(candidate: string): boolean {
+  if (!candidate || candidate.length > MAX_TOOL_THUMBNAIL_LEN) {
+    return false;
+  }
+  const lower = candidate.toLowerCase();
+  const prefix = ALLOWED_TOOL_THUMBNAIL_PREFIXES.find((p) => lower.startsWith(p));
+  if (!prefix) {
+    return false;
+  }
+  const payload = candidate.slice(prefix.length);
+  return payload.length > 0 && BASE64_PAYLOAD_REGEX.test(payload);
+}
+
+function validateToolThumbnails(raw: unknown): string[] {
+  if (raw === undefined || raw === null) {
+    return [];
+  }
+  if (!Array.isArray(raw)) {
+    throw new ApiError({
+      code: "INVALID_REQUEST",
+      status: 400,
+      message: "Tool thumbnails must be an array of WebP or JPEG Data URLs.",
+    });
+  }
+  if (raw.length > MAX_TOOL_THUMBNAILS) {
+    throw new ApiError({
+      code: "INVALID_REQUEST",
+      status: 400,
+      message: `At most ${MAX_TOOL_THUMBNAILS} slide thumbnails are allowed per tool.`,
+    });
+  }
+  const out: string[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (typeof item !== "string") {
+      throw new ApiError({
+        code: "INVALID_REQUEST",
+        status: 400,
+        message: `Thumbnail #${i + 1} must be a Data URL string.`,
+      });
+    }
+    const trimmed = item.trim();
+    if (!isValidThumbnailDataUrl(trimmed)) {
+      throw new ApiError({
+        code: "INVALID_REQUEST",
+        status: 400,
+        message: `Thumbnail #${i + 1} must be a valid WebP or JPEG base64 image under ${MAX_TOOL_THUMBNAIL_LEN} characters.`,
+      });
+    }
+    out.push(trimmed);
+  }
+  return out;
+}
+
+function parseStoredThumbnails(raw: string | null | undefined): string[] {
+  if (!raw || typeof raw !== "string") return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const result: string[] = [];
+    for (const item of parsed) {
+      if (typeof item === "string") {
+        const trimmed = item.trim();
+        if (isValidThumbnailDataUrl(trimmed)) {
+          result.push(trimmed);
+          if (result.length >= MAX_TOOL_THUMBNAILS) break;
+        }
+      }
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+export function extractYoutubeVideoId(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return null;
+  }
+  if (parsed.username || parsed.password) {
+    return null;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
+  if (!ALLOWED_YOUTUBE_HOSTS.has(host)) {
+    return null;
+  }
+  const segments = parsed.pathname.split("/").filter(Boolean);
+  let candidate: string | null = null;
+  if (host === "youtu.be") {
+    candidate = segments[0] ?? null;
+  } else if (parsed.pathname === "/watch" || parsed.pathname === "/watch/") {
+    candidate = parsed.searchParams.get("v");
+  } else if (
+    segments.length >= 2 &&
+    ["embed", "shorts", "live", "v"].includes(segments[0].toLowerCase())
+  ) {
+    candidate = segments[1] ?? null;
+  }
+  if (!candidate || !YOUTUBE_ID_REGEX.test(candidate)) {
+    return null;
+  }
+  return candidate;
+}
+
+export function validateYoutubeUrl(raw: unknown): string | null {
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  if (typeof raw !== "string") {
+    throw new ApiError({
+      code: "INVALID_REQUEST",
+      status: 400,
+      message: "YouTube URL must be a string.",
+    });
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const videoId = extractYoutubeVideoId(trimmed);
+  if (!videoId) {
+    throw new ApiError({
+      code: "INVALID_REQUEST",
+      status: 400,
+      message: "YouTube URL must be a valid youtube.com or youtu.be video link.",
+    });
+  }
+  return `https://www.youtube.com/watch?v=${videoId}`;
 }
 
 function normalizeToolIcon(raw: unknown, fallback = "sparkles"): string {
@@ -97,6 +289,7 @@ function normalizeToolIcon(raw: unknown, fallback = "sparkles"): string {
 }
 
 function formatStudioTool(row: StudioToolRow): StudioToolDto {
+  const youtubeId = row.youtube_url ? extractYoutubeVideoId(row.youtube_url) : null;
   return {
     id: row.id,
     name: row.name,
@@ -107,6 +300,9 @@ function formatStudioTool(row: StudioToolRow): StudioToolDto {
     icon: row.icon && ALLOWED_TOOL_ICONS.has(row.icon) ? row.icon : "sparkles",
     enabled: row.enabled === 1,
     sort_order: row.sort_order,
+    thumbnails: parseStoredThumbnails(row.thumbnails_json),
+    youtube_url: youtubeId ? `https://www.youtube.com/watch?v=${youtubeId}` : null,
+    help_description: typeof row.help_description === "string" ? row.help_description : "",
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -285,6 +481,7 @@ export async function handleClientListTools(
   env: Env,
   ctx: RequestContext
 ): Promise<Response> {
+  await ensureStudioToolsMediaColumns(env.DB);
   const bearerToken = extractBearerToken(request);
   if (!bearerToken || !bearerToken.startsWith("ssact_")) {
     throw new ApiError({
@@ -361,6 +558,7 @@ export async function handleAdminListTools(
   env: Env,
   ctx: RequestContext
 ): Promise<Response> {
+  await ensureStudioToolsMediaColumns(env.DB);
   await authenticateAdmin(request, env, ctx, [
     "super_admin",
     "support_admin",
@@ -391,6 +589,7 @@ export async function handleAdminCreateTool(
   env: Env,
   ctx: RequestContext
 ): Promise<Response> {
+  await ensureStudioToolsMediaColumns(env.DB);
   await authenticateAdmin(request, env, ctx, ["super_admin", "support_admin"]);
 
   const body = await parseJsonBody<{
@@ -403,6 +602,9 @@ export async function handleAdminCreateTool(
     icon?: unknown;
     enabled?: unknown;
     sort_order?: unknown;
+    thumbnails?: unknown;
+    youtube_url?: unknown;
+    help_description?: unknown;
   }>(request);
 
   const name = validateStringField(body.name, "Tool name", 64, true);
@@ -420,6 +622,14 @@ export async function handleAdminCreateTool(
     deriveDefaultBadge(host) === "GEMINI" ? "sparkles" : "wand"
   );
   const enabled = body.enabled === undefined ? true : Boolean(body.enabled);
+  const thumbnails = validateToolThumbnails(body.thumbnails);
+  const youtubeUrl = validateYoutubeUrl(body.youtube_url);
+  const helpDescription = validateStringField(
+    body.help_description,
+    "Help description",
+    600,
+    false
+  );
 
   let sortOrder: number;
   if (typeof body.sort_order === "number" && Number.isFinite(body.sort_order)) {
@@ -444,8 +654,9 @@ export async function handleAdminCreateTool(
 
   await env.DB.prepare(
     `INSERT INTO studio_tools (
-       id, name, category, description, url, badge, icon, enabled, sort_order, created_at, updated_at
-     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)`
+       id, name, category, description, url, badge, icon, enabled, sort_order,
+       thumbnails_json, youtube_url, help_description, created_at, updated_at
+     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)`
   )
     .bind(
       id,
@@ -457,6 +668,9 @@ export async function handleAdminCreateTool(
       icon,
       enabled ? 1 : 0,
       sortOrder,
+      JSON.stringify(thumbnails),
+      youtubeUrl,
+      helpDescription,
       ctx.nowIso
     )
     .run();
@@ -486,6 +700,7 @@ export async function handleAdminUpdateTool(
   ctx: RequestContext,
   toolId: string
 ): Promise<Response> {
+  await ensureStudioToolsMediaColumns(env.DB);
   await authenticateAdmin(request, env, ctx, ["super_admin", "support_admin"]);
 
   const existing = await env.DB.prepare("SELECT * FROM studio_tools WHERE id = ?1")
@@ -509,6 +724,9 @@ export async function handleAdminUpdateTool(
     icon?: unknown;
     enabled?: unknown;
     sort_order?: unknown;
+    thumbnails?: unknown;
+    youtube_url?: unknown;
+    help_description?: unknown;
   }>(request);
 
   const name =
@@ -541,6 +759,18 @@ export async function handleAdminUpdateTool(
         ? Math.max(0, Math.min(10000, Math.trunc(body.sort_order)))
         : existing.sort_order
       : existing.sort_order;
+  const thumbnailsJson =
+    body.thumbnails !== undefined
+      ? JSON.stringify(validateToolThumbnails(body.thumbnails))
+      : existing.thumbnails_json ?? "[]";
+  const youtubeUrl =
+    body.youtube_url !== undefined
+      ? validateYoutubeUrl(body.youtube_url)
+      : existing.youtube_url ?? null;
+  const helpDescription =
+    body.help_description !== undefined
+      ? validateStringField(body.help_description, "Help description", 600, false)
+      : existing.help_description ?? "";
 
   await env.DB.prepare(
     `UPDATE studio_tools
@@ -552,7 +782,10 @@ export async function handleAdminUpdateTool(
            icon = ?7,
            enabled = ?8,
            sort_order = ?9,
-           updated_at = ?10
+           thumbnails_json = ?10,
+           youtube_url = ?11,
+           help_description = ?12,
+           updated_at = ?13
      WHERE id = ?1`
   )
     .bind(
@@ -565,6 +798,9 @@ export async function handleAdminUpdateTool(
       icon,
       enabled,
       sortOrder,
+      thumbnailsJson,
+      youtubeUrl,
+      helpDescription,
       ctx.nowIso
     )
     .run();

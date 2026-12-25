@@ -1778,6 +1778,12 @@ pub struct StudioToolItem {
     pub icon: String,
     pub enabled: bool,
     pub sort_order: i64,
+    #[serde(default)]
+    pub thumbnails: Vec<String>,
+    #[serde(default)]
+    pub youtube_url: Option<String>,
+    #[serde(default)]
+    pub help_description: String,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -1825,6 +1831,12 @@ pub struct CreateStudioToolPayload {
     pub enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sort_order: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumbnails: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub youtube_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help_description: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1845,6 +1857,12 @@ pub struct UpdateStudioToolPayload {
     pub enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sort_order: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumbnails: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub youtube_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help_description: Option<String>,
 }
 
 pub fn validate_market_slug_id(value: &str, field_name: &str) -> Result<(), String> {

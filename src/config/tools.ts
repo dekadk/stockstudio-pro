@@ -63,6 +63,10 @@ export interface StudioToolDefinition {
   icon?: StudioToolIconId
   enabled?: boolean
   sortOrder?: number
+  thumbnails?: string[]
+  youtubeUrl?: string | null
+  youtubeVideoId?: string | null
+  helpDescription?: string
 }
 
 export interface RemoteStudioToolPayload {
@@ -75,6 +79,9 @@ export interface RemoteStudioToolPayload {
   icon?: string
   enabled?: boolean
   sort_order?: number
+  thumbnails?: string[]
+  youtube_url?: string | null
+  help_description?: string
 }
 
 export const STUDIO_TOOLS: readonly StudioToolDefinition[] = [
@@ -171,6 +178,68 @@ function resolveToolIcon(id: string, badge: string, rawIcon?: string): StudioToo
   return "wand"
 }
 
+const ALLOWED_YOUTUBE_HOSTS = new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "youtu.be",
+  "youtube-nocookie.com",
+  "www.youtube-nocookie.com",
+])
+const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/
+const MAX_TOOL_THUMBNAILS = 3
+const MAX_TOOL_THUMBNAIL_LEN = 250_000
+const THUMBNAIL_PREFIXES = [
+  "data:image/webp;base64,",
+  "data:image/jpeg;base64,",
+  "data:image/jpg;base64,",
+]
+
+export function extractYoutubeVideoId(raw?: string | null): string | null {
+  if (typeof raw !== "string") return null
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.length > 2048) return null
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null
+  if (parsed.username || parsed.password) return null
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "")
+  if (!ALLOWED_YOUTUBE_HOSTS.has(host)) return null
+  const segments = parsed.pathname.split("/").filter(Boolean)
+  let candidate: string | null = null
+  if (host === "youtu.be") {
+    candidate = segments[0] ?? null
+  } else if (parsed.pathname === "/watch" || parsed.pathname === "/watch/") {
+    candidate = parsed.searchParams.get("v")
+  } else if (
+    segments.length >= 2 &&
+    ["embed", "shorts", "live", "v"].includes(segments[0].toLowerCase())
+  ) {
+    candidate = segments[1] ?? null
+  }
+  return candidate && YOUTUBE_VIDEO_ID_RE.test(candidate) ? candidate : null
+}
+
+function sanitizeToolThumbnails(raw?: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const out: string[] = []
+  for (const item of raw) {
+    if (typeof item !== "string") continue
+    const trimmed = item.trim()
+    if (!trimmed || trimmed.length > MAX_TOOL_THUMBNAIL_LEN) continue
+    const lower = trimmed.toLowerCase()
+    if (THUMBNAIL_PREFIXES.some((prefix) => lower.startsWith(prefix))) {
+      out.push(trimmed)
+      if (out.length >= MAX_TOOL_THUMBNAILS) break
+    }
+  }
+  return out
+}
+
 export function normalizeRemoteStudioTools(
   remote: RemoteStudioToolPayload[]
 ): StudioToolDefinition[] {
@@ -187,6 +256,7 @@ export function normalizeRemoteStudioTools(
     .map((item) => {
       const id = item.id.trim().toLowerCase()
       const badge = (item.badge?.trim() || "FLOW").toUpperCase()
+      const youtubeVideoId = extractYoutubeVideoId(item.youtube_url)
       return {
         id,
         name: item.name.trim(),
@@ -198,6 +268,10 @@ export function normalizeRemoteStudioTools(
         icon: resolveToolIcon(id, badge, item.icon),
         enabled: true,
         sortOrder: typeof item.sort_order === "number" ? item.sort_order : 100,
+        thumbnails: sanitizeToolThumbnails(item.thumbnails),
+        youtubeUrl: youtubeVideoId ? item.youtube_url?.trim() ?? null : null,
+        youtubeVideoId,
+        helpDescription: item.help_description?.trim() || "",
       }
     })
     .sort((a, b) => (a.sortOrder ?? 100) - (b.sortOrder ?? 100))
