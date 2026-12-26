@@ -1262,52 +1262,67 @@
 }
 
 .ms2-nle-timeline {
-  border-top: 1px solid rgba(255, 255, 255, 0.09);
-  background: #12151a;
-  padding: 8px 10px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: #14181e;
+  padding: 6px 8px 8px;
   user-select: none;
   flex: none;
 }
 
 .ms2-nle-board {
   position: relative;
-  border-radius: 10px;
-  background: #161920;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: #1a1e24;
+  border: 1px solid rgba(255, 255, 255, 0.07);
   overflow: hidden;
 }
 
 .ms2-nle-top-row {
   display: grid;
-  grid-template-columns: 192px minmax(0, 1fr);
-  height: 26px;
-  background: #111419;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  grid-template-columns: 128px minmax(0, 1fr);
+  height: 30px;
+  background: #15191f;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .ms2-nle-corner {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 6px;
   padding: 0 10px;
-  border-right: 1px solid rgba(255, 255, 255, 0.07);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: #8f96a3;
-}
-
-.ms2-nle-corner-frame {
-  color: #6b7280;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10.5px;
   font-weight: 600;
+  color: #9ba3b0;
+  white-space: nowrap;
 }
 
 .ms2-nle-ruler {
   position: relative;
-  margin-right: 10px;
-  margin-left: 10px;
+  margin-left: 12px;
+  margin-right: 14px;
   cursor: ew-resize;
   touch-action: none;
+}
+
+.ms2-nle-active-range-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, #ff5d3a 0%, #fe9300 100%);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.ms2-nle-subtick {
+  position: absolute;
+  bottom: 2px;
+  width: 1px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.16);
+  pointer-events: none;
 }
 
 .ms2-nle-tick {
@@ -1333,22 +1348,23 @@
 }
 
 .ms2-nle-tick-label {
-  font-size: 9.5px;
-  font-weight: 600;
-  color: #7c828e;
+  font-size: 10px;
+  font-weight: 500;
+  color: #8f98a6;
   line-height: 1.2;
-  margin-bottom: 2px;
+  margin-bottom: 3px;
+  white-space: nowrap;
 }
 
 .ms2-nle-tick-mark {
   width: 1px;
-  height: 5px;
-  background: rgba(255, 255, 255, 0.22);
+  height: 7px;
+  background: rgba(255, 255, 255, 0.34);
 }
 
 .ms2-nle-note-tick {
   position: absolute;
-  top: 3px;
+  top: 4px;
   transform: translateX(-50%);
   width: 15px;
   height: 15px;
@@ -1367,22 +1383,23 @@
 }
 
 .ms2-nle-tracks-scroll {
-  max-height: 156px;
+  max-height: 162px;
   overflow-y: auto;
   overflow-x: hidden;
+  padding: 4px 0;
 }
 
 .ms2-nle-empty {
   padding: 18px 14px;
   text-align: center;
   font-size: 11.5px;
-  color: #6b7280;
+  color: #7c828e;
 }
 
 .ms2-nle-row {
   display: grid;
-  grid-template-columns: 192px minmax(0, 1fr);
-  height: 36px;
+  grid-template-columns: 128px minmax(0, 1fr);
+  height: 48px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.045);
   transition: background-color 140ms ease;
 }
@@ -1392,108 +1409,60 @@
 }
 
 .ms2-nle-row.is-selected {
-  background: rgba(254, 147, 0, 0.055);
+  background: rgba(254, 147, 0, 0.05);
 }
 
-.ms2-nle-row.is-hidden .ms2-nle-track-name {
-  opacity: 0.45;
-  text-decoration: line-through;
-}
-
+/* Filmora-Style Compact Icon-Only Track Header (`[🎞 2] [🔒] [👁]`) */
 .ms2-nle-track-head {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 6px 0 8px;
-  border-right: 1px solid rgba(255, 255, 255, 0.07);
-  background: #14171d;
-  min-width: 0;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 0 8px 0 8px;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  background: #161a20;
 }
 
-.ms2-nle-track-badge {
-  width: 17px;
-  height: 17px;
-  border-radius: 5px;
-  font-size: 9.5px;
-  font-weight: 800;
+.ms2-nle-track-slot {
+  height: 26px;
+  min-width: 40px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #a5adba;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: none;
-  background: #232731;
-  color: #c5cad3;
+  gap: 4px;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
 }
 
-.ms2-nle-track-badge.kind-text {
-  background: rgba(254, 147, 0, 0.2);
+.ms2-nle-track-slot:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #f3f4f6;
+}
+
+.ms2-nle-track-slot.is-selected {
+  background: rgba(254, 147, 0, 0.16);
   color: #fe9300;
 }
 
-.ms2-nle-track-badge.kind-hero {
-  background: rgba(56, 189, 248, 0.18);
-  color: #7dd3fc;
-}
-
-.ms2-nle-track-badge.kind-fx {
-  background: rgba(167, 139, 250, 0.18);
-  color: #c4b5fd;
-}
-
-.ms2-nle-track-badge.kind-background {
-  background: rgba(52, 211, 153, 0.16);
-  color: #6ee7b7;
-}
-
-.ms2-nle-track-name {
-  flex: 1;
-  min-width: 0;
-  padding: 3px 4px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: #d6d9e0;
-  font-size: 11px;
-  font-weight: 600;
-  text-align: left;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  overflow: hidden;
-}
-
-.ms2-nle-track-name:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: #ffffff;
-}
-
-.ms2-nle-track-glyph {
-  font-size: 10px;
-  opacity: 0.72;
-  flex: none;
-}
-
-.ms2-nle-track-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ms2-nle-track-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
+.ms2-nle-track-num {
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .ms2-nle-icon-btn {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
-  color: #6e7582;
+  color: #8f98a6;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1503,90 +1472,73 @@
 
 .ms2-nle-icon-btn:hover {
   background: rgba(255, 255, 255, 0.08);
-  color: #e5e7eb;
+  color: #ffffff;
 }
 
 .ms2-nle-icon-btn.is-active-lock {
   color: #fbbf24;
-  background: rgba(251, 191, 36, 0.14);
+  background: rgba(251, 191, 36, 0.15);
 }
 
 .ms2-nle-icon-btn.is-active-hide {
   color: #f87171;
-  background: rgba(248, 113, 113, 0.14);
+  background: rgba(248, 113, 113, 0.15);
 }
 
 .ms2-nle-track-lane {
   position: relative;
-  margin-left: 10px;
-  margin-right: 10px;
+  margin-left: 12px;
+  margin-right: 14px;
   display: flex;
   align-items: center;
   cursor: pointer;
   touch-action: none;
 }
 
+/* Filmora Two-Tone Clip Card (Dark Title Strip + Teal/Accent Bottom Bar) */
 .ms2-nle-clip {
   position: absolute;
   top: 4px;
   bottom: 4px;
-  border-radius: 7px;
+  border-radius: 6px;
   display: flex;
   align-items: stretch;
   overflow: hidden;
-  background: #232a36;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #1d2229;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   box-sizing: border-box;
   transition: border-color 120ms ease, filter 120ms ease;
 }
 
-.ms2-nle-clip.kind-text {
-  background: linear-gradient(180deg, #3c2912 0%, #2c1e0e 100%);
-  border-color: rgba(254, 147, 0, 0.48);
-}
-
-.ms2-nle-clip.kind-hero {
-  background: linear-gradient(180deg, #1b3142 0%, #152533 100%);
-  border-color: rgba(56, 189, 248, 0.42);
-}
-
-.ms2-nle-clip.kind-fx {
-  background: linear-gradient(180deg, #2a2244 0%, #1f1a33 100%);
-  border-color: rgba(167, 139, 250, 0.42);
-}
-
-.ms2-nle-clip.kind-background {
-  background: linear-gradient(180deg, #17332b 0%, #122621 100%);
-  border-color: rgba(52, 211, 153, 0.36);
-}
-
 .ms2-nle-clip.is-selected {
   border-color: #fe9300;
-  box-shadow: inset 0 0 0 1px rgba(254, 147, 0, 0.45);
+  box-shadow: 0 0 0 1px rgba(254, 147, 0, 0.55);
 }
 
 .ms2-nle-clip.is-hidden {
-  opacity: 0.32;
-  filter: grayscale(0.6);
+  opacity: 0.30;
+  filter: grayscale(0.7);
 }
 
 .ms2-nle-clip.is-locked {
-  opacity: 0.72;
+  opacity: 0.78;
 }
 
 .ms2-nle-clip.is-dragging {
   z-index: 4;
   border-color: #ffaa33;
-  box-shadow: 0 0 0 1px #ffaa33, 0 4px 12px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 0 0 1px #ffaa33, 0 6px 14px rgba(0, 0, 0, 0.5);
 }
 
 .ms2-clip-handle {
-  width: 8px;
+  width: 7px;
   flex: none;
   cursor: ew-resize;
   position: relative;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(0, 0, 0, 0.25);
   transition: background-color 120ms ease;
+  z-index: 2;
 }
 
 .ms2-clip-handle::after {
@@ -1596,9 +1548,9 @@
   left: 50%;
   transform: translate(-50%, -50%);
   width: 2px;
-  height: 11px;
+  height: 12px;
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.45);
 }
 
 .ms2-clip-handle:hover,
@@ -1611,30 +1563,55 @@
   background: #111316;
 }
 
-.ms2-clip-body {
+.ms2-clip-inner {
   flex: 1;
   min-width: 0;
-  padding: 0 8px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
   cursor: grab;
   overflow: hidden;
 }
 
-.ms2-nle-clip.is-locked .ms2-clip-body {
+.ms2-nle-clip.is-locked .ms2-clip-inner {
   cursor: default;
 }
 
-.ms2-nle-clip.is-dragging .ms2-clip-body {
+.ms2-nle-clip.is-dragging .ms2-clip-inner {
   cursor: grabbing;
 }
 
+.ms2-clip-top {
+  flex: 1;
+  min-height: 22px;
+  padding: 0 7px;
+  background: #1f242c;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.ms2-clip-type-badge {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.88);
+  color: #161a20;
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
 .ms2-clip-label {
+  flex: 1;
+  min-width: 0;
   font-size: 11px;
   font-weight: 600;
-  color: #eef0f4;
+  color: #f3f4f6;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1644,18 +1621,37 @@
   font-size: 9.5px;
   font-weight: 700;
   color: #fe9300;
-  background: rgba(17, 19, 22, 0.72);
+  background: rgba(17, 19, 22, 0.8);
   padding: 1px 5px;
   border-radius: 4px;
   white-space: nowrap;
   flex: none;
 }
 
-/* Playhead Overlay aligned cleanly with the right track lane */
+/* Signature Filmora Lower Color Band */
+.ms2-clip-accent-band {
+  height: 15px;
+  flex: none;
+  background: linear-gradient(180deg, #4ba395 0%, #378175 100%);
+}
+
+.ms2-nle-clip.kind-text .ms2-clip-accent-band {
+  background: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
+}
+
+.ms2-nle-clip.kind-fx .ms2-clip-accent-band {
+  background: linear-gradient(180deg, #7c6ee6 0%, #584ab8 100%);
+}
+
+.ms2-nle-clip.kind-background .ms2-clip-accent-band {
+  background: linear-gradient(180deg, #459b8d 0%, #327a6e 100%);
+}
+
+/* Playhead Overlay pixel-aligned to right column (128px header + 12px margin = 140px) */
 .ms2-nle-playhead-rail {
   position: absolute;
-  left: 202px;
-  right: 10px;
+  left: 140px;
+  right: 14px;
   top: 0;
   bottom: 0;
   pointer-events: none;
@@ -1666,10 +1662,10 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 2px;
-  transform: translateX(-1px);
-  background: #fe9300;
-  box-shadow: 0 0 8px rgba(254, 147, 0, 0.45);
+  width: 1.5px;
+  transform: translateX(-0.75px);
+  background: #ff5d3a;
+  box-shadow: 0 0 6px rgba(255, 93, 58, 0.45);
 }
 
 .ms2-nle-playhead-cap {
@@ -1678,8 +1674,8 @@
   left: 50%;
   transform: translateX(-50%);
   width: 10px;
-  height: 11px;
+  height: 12px;
   border-radius: 2px 2px 5px 5px;
-  background: #fe9300;
+  background: #ff5d3a;
   border: 1px solid #111316;
 }

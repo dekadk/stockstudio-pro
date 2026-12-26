@@ -13,6 +13,7 @@
 // =============================================================================
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import "../styles/motion-studio.css"
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import {
@@ -981,9 +982,13 @@ export default function MotionStudioPanel({
 
   const formatRulerTick = (sec: number): string => {
     const s = Math.max(0, Math.round(sec))
-    const mins = Math.floor(s / 60)
+    const hrs = Math.floor(s / 3600)
+    const mins = Math.floor((s % 3600) / 60)
     const rem = s % 60
-    return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`
+    return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(
+      2,
+      "0"
+    )}:${String(rem).padStart(2, "0")}`
   }
 
   const toggleLayerVisibility = useCallback(
@@ -2776,15 +2781,16 @@ export default function MotionStudioPanel({
                 ) : (
                   <div className="ms2-nle-timeline">
                     <div className="ms2-nle-board">
-                      {/* Header Row: Track Count + Timecode Ruler */}
+                      {/* Header Row: Track Count + Filmora Graduated Timecode Ruler */}
                       <div className="ms2-nle-top-row">
-                        <div className="ms2-nle-corner">
-                          <span className="ms2-nle-corner-title">
-                            TRACKS ({orderedTimelineTracks.length})
-                          </span>
-                          <span className="ms2-nle-corner-frame tabular-nums">
-                            F{currentFrame}/{totalFrames}
-                          </span>
+                        <div className="ms2-nle-corner" title={`${orderedTimelineTracks.length} Layer Tracks · Frame ${currentFrame}/${totalFrames}`}>
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <rect x="3" y="4" width="18" height="16" rx="2" />
+                            <line x1="8" y1="4" x2="8" y2="20" />
+                            <line x1="3" y1="10" x2="21" y2="10" />
+                            <line x1="3" y1="15" x2="21" y2="15" />
+                          </svg>
+                          <span>{orderedTimelineTracks.length} Tracks</span>
                         </div>
                         <div
                           ref={rulerLaneRef}
@@ -2795,6 +2801,26 @@ export default function MotionStudioPanel({
                           onPointerCancel={handleRulerPointerUp}
                           title="Klik atau geser untuk pindah waktu / frame"
                         >
+                          <div className="ms2-nle-active-range-bar" aria-hidden="true" />
+                          {(() => {
+                            const dur = Math.max(0.5, config.durationSec)
+                            const minorTicks: number[] = []
+                            for (let i = 0; i < rulerMajorTicks.length - 1; i++) {
+                              const a = rulerMajorTicks[i]
+                              const b = rulerMajorTicks[i + 1]
+                              for (let sub = 1; sub < 5; sub++) {
+                                minorTicks.push(a + ((b - a) * sub) / 5)
+                              }
+                            }
+                            return minorTicks.map((t, idx) => (
+                              <span
+                                key={`sub-${idx}`}
+                                className="ms2-nle-subtick"
+                                style={{ left: `${(t / dur) * 100}%` }}
+                                aria-hidden="true"
+                              />
+                            ))
+                          })()}
                           {rulerMajorTicks.map((sec) => {
                             const pct =
                               (sec / Math.max(0.5, config.durationSec)) * 100
@@ -2857,7 +2883,7 @@ export default function MotionStudioPanel({
                             const dur = Math.max(0.5, config.durationSec)
                             const leftPct = (inSec / dur) * 100
                             const widthPct = Math.max(
-                              2,
+                              3,
                               ((outSec - inSec) / dur) * 100
                             )
                             const isDragging = activeClipDragId === layer.id
@@ -2869,16 +2895,13 @@ export default function MotionStudioPanel({
                                   isSelected ? "is-selected" : ""
                                 } ${!visible ? "is-hidden" : ""}`}
                               >
+                                {/* Filmora-Style Compact Icon-Only Track Control Header */}
                                 <div className="ms2-nle-track-head">
-                                  <span
-                                    className={`ms2-nle-track-badge kind-${layer.kind}`}
-                                    title={`Track ${trackNum} · ${layer.kind.toUpperCase()}`}
-                                  >
-                                    {trackNum}
-                                  </span>
                                   <button
                                     type="button"
-                                    className="ms2-nle-track-name"
+                                    className={`ms2-nle-track-slot kind-${layer.kind} ${
+                                      isSelected ? "is-selected" : ""
+                                    }`}
                                     onClick={() => {
                                       setAnnotatorTool("none")
                                       if (!locked) {
@@ -2887,70 +2910,70 @@ export default function MotionStudioPanel({
                                         )
                                       }
                                     }}
-                                    title={layer.label}
+                                    title={`Track ${trackNum}: ${layer.label}`}
                                   >
-                                    <span className="ms2-nle-track-glyph">
-                                      {getLayerGlyph(layer.kind)}
-                                    </span>
-                                    <span className="ms2-nle-track-text">
-                                      {layer.label}
-                                    </span>
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                      <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
+                                      <polygon points="10 9 15.5 12 10 15 10 9" fill="currentColor" stroke="none" />
+                                    </svg>
+                                    <span className="ms2-nle-track-num">{trackNum}</span>
                                   </button>
-                                  <div className="ms2-nle-track-actions">
-                                    <button
-                                      type="button"
-                                      className={`ms2-nle-icon-btn ${
-                                        locked ? "is-active-lock" : ""
-                                      }`}
-                                      onClick={() => toggleLayerLock(layer)}
-                                      title={
-                                        locked
-                                          ? "Buka kunci layer"
-                                          : "Kunci layer (agar tidak tergeser)"
-                                      }
-                                      aria-label={locked ? "Unlock layer" : "Lock layer"}
-                                    >
-                                      {locked ? (
-                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                                          <rect x="4" y="11" width="16" height="10" rx="2" />
-                                          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-                                        </svg>
-                                      ) : (
-                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                                          <rect x="4" y="11" width="16" height="10" rx="2" />
-                                          <path d="M8 11V7a4 4 0 0 1 7.6-1.7" />
-                                        </svg>
-                                      )}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className={`ms2-nle-icon-btn ${
-                                        !visible ? "is-active-hide" : ""
-                                      }`}
-                                      onClick={() => toggleLayerVisibility(layer)}
-                                      title={
-                                        visible
-                                          ? "Sembunyikan layer (Hide)"
-                                          : "Tampilkan layer (Show)"
-                                      }
-                                      aria-label={visible ? "Hide layer" : "Show layer"}
-                                    >
-                                      {visible ? (
-                                        <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                                          <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" />
-                                          <circle cx="12" cy="12" r="2.6" />
-                                        </svg>
-                                      ) : (
-                                        <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                                          <path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94" />
-                                          <path d="M9.9 4.24A10.9 10.9 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19" />
-                                          <line x1="2" y1="2" x2="22" y2="22" />
-                                        </svg>
-                                      )}
-                                    </button>
-                                  </div>
+
+                                  <button
+                                    type="button"
+                                    className={`ms2-nle-icon-btn ${
+                                      locked ? "is-active-lock" : ""
+                                    }`}
+                                    onClick={() => toggleLayerLock(layer)}
+                                    title={
+                                      locked
+                                        ? "Buka kunci layer"
+                                        : "Kunci layer (agar tidak tergeser)"
+                                    }
+                                    aria-label={locked ? "Unlock layer" : "Lock layer"}
+                                  >
+                                    {locked ? (
+                                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                                        <rect x="4" y="11" width="16" height="10" rx="2" />
+                                        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                                      </svg>
+                                    ) : (
+                                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                        <rect x="4" y="11" width="16" height="10" rx="2" />
+                                        <path d="M8 11V7a4 4 0 0 1 7.6-1.7" />
+                                      </svg>
+                                    )}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    className={`ms2-nle-icon-btn ${
+                                      !visible ? "is-active-hide" : ""
+                                    }`}
+                                    onClick={() => toggleLayerVisibility(layer)}
+                                    title={
+                                      visible
+                                        ? "Sembunyikan layer (Hide)"
+                                        : "Tampilkan layer (Show)"
+                                    }
+                                    aria-label={visible ? "Hide layer" : "Show layer"}
+                                  >
+                                    {visible ? (
+                                      <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" />
+                                        <circle cx="12" cy="12" r="2.6" />
+                                      </svg>
+                                    ) : (
+                                      <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94" />
+                                        <path d="M9.9 4.24A10.9 10.9 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19" />
+                                        <line x1="2" y1="2" x2="22" y2="22" />
+                                      </svg>
+                                    )}
+                                  </button>
                                 </div>
 
+                                {/* Filmora Two-Tone Clip Track Lane */}
                                 <div
                                   className="ms2-nle-track-lane"
                                   onPointerDown={handleRulerPointerDown}
@@ -2990,7 +3013,7 @@ export default function MotionStudioPanel({
                                       />
                                     )}
                                     <div
-                                      className="ms2-clip-body"
+                                      className="ms2-clip-inner"
                                       title={
                                         locked
                                           ? `${layer.label} (terkunci)`
@@ -3004,14 +3027,24 @@ export default function MotionStudioPanel({
                                         handleClipPointerDown(e, layer, "move")
                                       }
                                     >
-                                      <span className="ms2-clip-label">
-                                        {getLayerGlyph(layer.kind)} {layer.label}
-                                      </span>
-                                      {(isTrimmed || isDragging) && (
-                                        <span className="ms2-clip-time tabular-nums">
-                                          {inSec.toFixed(1)}s–{outSec.toFixed(1)}s
+                                      <div className="ms2-clip-top">
+                                        <span className="ms2-clip-type-badge" aria-hidden="true">
+                                          {layer.kind === "text"
+                                            ? "T"
+                                            : layer.kind === "fx"
+                                            ? "✦"
+                                            : "▶"}
                                         </span>
-                                      )}
+                                        <span className="ms2-clip-label">
+                                          {layer.label}
+                                        </span>
+                                        {(isTrimmed || isDragging) && (
+                                          <span className="ms2-clip-time tabular-nums">
+                                            {inSec.toFixed(1)}s–{outSec.toFixed(1)}s
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="ms2-clip-accent-band" aria-hidden="true" />
                                     </div>
                                     {!locked && (
                                       <div

@@ -903,57 +903,200 @@ function apply3dLayersAndCollectBounds(
   const camUp = new THREE.Vector3().setFromMatrixColumn(glCamera.matrixWorld, 1).normalize()
   const camFwd = new THREE.Vector3().setFromMatrixColumn(glCamera.matrixWorld, 2).multiplyScalar(-1).normalize()
 
-  const heroCounter = { value: 0 }
-  const topChildren = [...glScene.children]
+  interface LayerBucket {
+    id: string
+    label: string
+    kind: MotionLayerKind
+    lockedByDefault: boolean
+    isClipSpace: boolean
+    objects: THREE.Object3D[]
+  }
 
+  const explicitBucketsMap = new Map<string, LayerBucket>()
+  const explicitBucketsOrder: string[] = []
+  const bgObjects: THREE.Object3D[] = []
+  const fxObjects: THREE.Object3D[] = []
+  const heroObjects: THREE.Object3D[] = []
+
+  const topChildren = [...glScene.children]
   for (let i = 0; i < topChildren.length; i++) {
     const obj = topChildren[i]
     if ((obj as THREE.Light).isLight || (obj as THREE.Camera).isCamera) continue
 
-    const meta = classifyAuto3dObject(obj, i, heroCounter)
-    const ov = layerOverrides[meta.id]
+    const explicitMeta = obj.userData?.__ssLayer as SsLayerMeta3d | undefined
+    if (explicitMeta) {
+      let bucket = explicitBucketsMap.get(explicitMeta.id)
+      if (!bucket) {
+        bucket = {
+          id: explicitMeta.id,
+          label: explicitMeta.label,
+          kind: explicitMeta.kind,
+          lockedByDefault: explicitMeta.lockedByDefault,
+          isClipSpace: Boolean(explicitMeta.isClipSpace),
+          objects: [],
+        }
+        explicitBucketsMap.set(explicitMeta.id, bucket)
+        explicitBucketsOrder.push(explicitMeta.id)
+      }
+      bucket.objects.push(obj)
+      continue
+    }
+
+    const nm = obj.name || ""
+    const asMesh = obj as THREE.Mesh
+    const geomParams = (asMesh.geometry as { parameters?: { width?: number; height?: number } } | undefined)
+      ?.parameters
+    const isLargePlane =
+      Boolean(asMesh.isMesh) &&
+      Boolean(geomParams && ((geomParams.width ?? 0) >= 20 || (geomParams.height ?? 0) >= 20))
+    const isBgName = /floor|ground|bg|backdrop|sky|horizon|wall/i.test(nm)
+    const isFxObj =
+      Boolean((obj as THREE.Points).isPoints) ||
+      Boolean((obj as THREE.LineSegments).isLineSegments) ||
+      Boolean((obj as THREE.Line).isLine) ||
+      (obj.children.length > 24 &&
+        obj.children.every(
+          (c) => Boolean((c as THREE.Line).isLine) || Boolean((c as THREE.Points).isPoints)
+        ))
+
+    if (isLargePlane || isBgName) {
+      bgObjects.push(obj)
+    } else if (isFxObj) {
+      fxObjects.push(obj)
+    } else {
+      heroObjects.push(obj)
+    }
+  }
+
+  const buckets: LayerBucket[] = explicitBucketsOrder.map((id) => explicitBucketsMap.get(id)!)
+
+  if (bgObjects.length > 0) {
+    const firstNamed = bgObjects.find((o) => o.name)?.name
+    buckets.push({
+      id: "auto-bg-3d",
+      label: bgObjects.length === 1 && firstNamed ? firstNamed : "Background Stage",
+      kind: "background",
+      lockedByDefault: true,
+      isClipSpace: false,
+      objects: bgObjects,
+    })
+  }
+
+  if (fxObjects.length > 0) {
+    const firstNamed = fxObjects.find((o) => o.name)?.name
+    buckets.push({
+      id: "auto-fx-3d",
+      label: fxObjects.length === 1 && firstNamed ? firstNamed : "Particles & FX",
+      kind: "fx",
+      lockedByDefault: false,
+      isClipSpace: false,
+      objects: fxObjects,
+    })
+  }
+
+  if (heroObjects.length > 0) {
+    if (heroObjects.length <= 3) {
+      heroObjects.forEach((obj, idx) => {
+        buckets.push({
+          id: `auto-hero-${idx + 1}`,
+          label: obj.name || (idx === 0 ? "Main Object" : `Object ${idx + 1}`),
+          kind: "hero",
+          lockedByDefault: false,
+          isClipSpace: false,
+          objects: [obj],
+        })
+      })
+    } else {
+      // Collapse multi-mesh swarms (e.g. 16 hearts / 100 flowers added directly to scene)
+      const heroGroups = heroObjects.filter((o) => (o as THREE.Group).isGroup)
+      const looseMeshes = heroObjects.filter((o) => !(o as THREE.Group).isGroup)
+      if (heroGroups.length >= 1 && heroGroups.length <= 2 && looseMeshes.length > 0) {
+        heroGroups.forEach((g, idx) => {
+          buckets.push({
+            id: `auto-hero-g${idx + 1}`,
+            label: g.name || (idx === 0 ? "Main Object" : "Secondary Group"),
+            kind: "hero",
+            lockedByDefault: false,
+            isClipSpace: false,
+            objects: [g],
+          })
+        })
+        buckets.push({
+          id: "auto-hero-swarm",
+          label: "Scene Objects",
+          kind: "hero",
+          lockedByDefault: false,
+          isClipSpace: false,
+          objects: looseMeshes,
+        })
+      } else {
+        buckets.push({
+          id: "auto-hero-1",
+          label: "Main Object",
+          kind: "hero",
+          lockedByDefault: false,
+          isClipSpace: false,
+          objects: heroObjects,
+        })
+      }
+    }
+  }
+
+  for (const bucket of buckets) {
+    const ov = layerOverrides[bucket.id]
     const alpha = computeLayerTimeAlpha(tSec, safeDur, ov)
 
-    saved.push({
-      obj,
-      pos: obj.position.clone(),
-      scale: obj.scale.clone(),
-      visible: obj.visible,
-    })
+    for (const obj of bucket.objects) {
+      saved.push({
+        obj,
+        pos: obj.position.clone(),
+        scale: obj.scale.clone(),
+        visible: obj.visible,
+      })
+    }
 
     if (alpha <= 0.001) {
-      obj.visible = false
+      for (const obj of bucket.objects) {
+        obj.visible = false
+      }
       descriptors.push({
-        id: meta.id,
-        label: meta.label,
-        kind: meta.kind,
-        lockedByDefault: meta.lockedByDefault,
+        id: bucket.id,
+        label: bucket.label,
+        kind: bucket.kind,
+        lockedByDefault: bucket.lockedByDefault,
         boundsNorm: null,
       })
       continue
     }
 
     if (alpha < 0.999) {
-      obj.scale.multiplyScalar(0.92 + 0.08 * easeOutCubic(alpha))
+      const sFactor = 0.92 + 0.08 * easeOutCubic(alpha)
+      for (const obj of bucket.objects) {
+        obj.scale.multiplyScalar(sFactor)
+      }
     }
 
-    if (meta.isClipSpace) {
+    if (bucket.isClipSpace) {
       descriptors.push({
-        id: meta.id,
-        label: meta.label,
-        kind: meta.kind,
-        lockedByDefault: meta.lockedByDefault,
+        id: bucket.id,
+        label: bucket.label,
+        kind: bucket.kind,
+        lockedByDefault: bucket.lockedByDefault,
         boundsNorm: { x: 0, y: 0, w: 1, h: 1 },
       })
       continue
     }
 
-    const box = new THREE.Box3().setFromObject(obj)
+    const box = new THREE.Box3()
+    for (const obj of bucket.objects) {
+      box.expandByObject(obj)
+    }
+
     const dxNorm = ov?.dxNorm ?? 0
     const dyNorm = ov?.dyNorm ?? 0
     if (dxNorm !== 0 || dyNorm !== 0) {
       const center = box.isEmpty()
-        ? obj.getWorldPosition(new THREE.Vector3())
+        ? bucket.objects[0].getWorldPosition(new THREE.Vector3())
         : box.getCenter(new THREE.Vector3())
       const dist = Math.max(0.25, camFwd.dot(center.clone().sub(camPos)))
       const visH = 2 * dist * Math.tan((glCamera.fov * Math.PI) / 360)
@@ -962,8 +1105,10 @@ function apply3dLayersAndCollectBounds(
         .clone()
         .multiplyScalar(dxNorm * visW)
         .addScaledVector(camUp, -dyNorm * visH)
-      obj.position.add(shift)
-      obj.updateMatrixWorld(true)
+      for (const obj of bucket.objects) {
+        obj.position.add(shift)
+        obj.updateMatrixWorld(true)
+      }
       if (!box.isEmpty()) {
         box.translate(shift)
       }
@@ -1015,10 +1160,10 @@ function apply3dLayersAndCollectBounds(
     }
 
     descriptors.push({
-      id: meta.id,
-      label: meta.label,
-      kind: meta.kind,
-      lockedByDefault: meta.lockedByDefault,
+      id: bucket.id,
+      label: bucket.label,
+      kind: bucket.kind,
+      lockedByDefault: bucket.lockedByDefault,
       boundsNorm,
     })
   }
