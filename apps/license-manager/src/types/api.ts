@@ -587,6 +587,7 @@ export interface MarketDatasetOverview {
   data_lag_months?: number;
   multi_batch_verified_count?: number;
   build_now_count?: number;
+  upcoming_peak_count?: number;
   market_summary: string;
   recommended_focus: string;
   caution_area: string;
@@ -631,6 +632,34 @@ export interface MarketKeywordPreviewItem {
   recommended_tool_name?: string | null;
 }
 
+export interface MarketForecastKeywordPick {
+  keyword_id: string;
+  keyword: string;
+  opportunity_score: number;
+  batch_appearances: number;
+  signal_label: string;
+  source_url?: string | null;
+  recommended_tool_id?: string | null;
+  recommended_tool_name?: string | null;
+  is_evergreen_momentum?: boolean;
+}
+
+export interface MarketMonthlyForecast {
+  month_offset: number;
+  target_year: number;
+  target_month: number;
+  month_label: string;
+  upload_window_badge: string;
+  lead_time_advice: string;
+  demand_score: number;
+  matched_csv_count: number;
+  hidden_gem_count: number;
+  calendar_events: string[];
+  top_csv_picks: MarketForecastKeywordPick[];
+  recommended_tool_id?: string | null;
+  recommended_tool_name?: string | null;
+}
+
 export interface MarketBatchPreview {
   batch_id: string;
   agency_id: string;
@@ -644,6 +673,7 @@ export interface MarketBatchPreview {
   audit: MarketDatasetAudit;
   overview: MarketDatasetOverview;
   topics: MarketTopicCluster[];
+  forecast_3m?: MarketMonthlyForecast[];
   sample_keywords: MarketKeywordPreviewItem[];
   published: boolean;
   publish_result: AdminMarketPublishResponse | null;

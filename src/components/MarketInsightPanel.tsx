@@ -48,6 +48,7 @@ interface MarketDatasetOverview {
   data_lag_months?: number
   multi_batch_verified_count?: number
   build_now_count?: number
+  upcoming_peak_count?: number
   market_summary: string
   recommended_focus: string
   caution_area: string
@@ -106,6 +107,34 @@ interface MarketKeywordItem {
   recommended_tool_reason?: string
 }
 
+interface MarketForecastKeywordPick {
+  keyword_id: string
+  keyword: string
+  opportunity_score: number
+  batch_appearances: number
+  signal_label: string
+  source_url?: string | null
+  recommended_tool_id?: string | null
+  recommended_tool_name?: string | null
+  is_evergreen_momentum?: boolean
+}
+
+interface MarketMonthlyForecast {
+  month_offset: number
+  target_year: number
+  target_month: number
+  month_label: string
+  upload_window_badge: string
+  lead_time_advice: string
+  demand_score: number
+  matched_csv_count: number
+  hidden_gem_count: number
+  calendar_events: string[]
+  top_csv_picks: MarketForecastKeywordPick[]
+  recommended_tool_id?: string | null
+  recommended_tool_name?: string | null
+}
+
 interface MarketCategoryDashboard {
   batch_id: string
   agency_id: string
@@ -117,6 +146,7 @@ interface MarketCategoryDashboard {
   is_offline_cached: boolean
   overview: MarketDatasetOverview
   topics: MarketTopicCluster[]
+  forecast_3m?: MarketMonthlyForecast[]
   top_opportunities: MarketKeywordItem[]
   top_hidden_gems: MarketKeywordItem[]
   available_classifications: string[]
@@ -150,6 +180,7 @@ type SubTabId = "overview" | "keywords" | "analysis"
 type QuickPresetId =
   | "all"
   | "build_now"
+  | "forecast_3m"
   | "hidden_gem"
   | "multi_wave"
   | "tool_background"
@@ -896,6 +927,10 @@ export default function MarketInsightPanel({
 
   // Effortless Quick Preset + Search Filters
   const [quickPreset, setQuickPreset] = useState<QuickPresetId>("all")
+  const [peakMonthFilter, setPeakMonthFilter] = useState<{
+    month: number
+    label: string
+  } | null>(null)
   const [search, setSearch] = useState("")
   const [topicFilter, setTopicFilter] = useState("all")
   const [sortBy, setSortBy] = useState("opportunity_desc")
@@ -1054,6 +1089,7 @@ export default function MarketInsightPanel({
         setDashboard(res)
         setSelectedKeyword(null)
         setQuickPreset("all")
+        setPeakMonthFilter(null)
         setTopicFilter("all")
         setPage(1)
       } catch (err) {
@@ -1077,7 +1113,12 @@ export default function MarketInsightPanel({
     if (!selectedCategoryId) return
     setKwLoading(true)
     try {
-      const actionFilter = quickPreset === "build_now" ? "build_now" : "all"
+      const actionFilter =
+        quickPreset === "build_now"
+          ? "build_now"
+          : quickPreset === "forecast_3m" && !peakMonthFilter
+          ? "upcoming_peak"
+          : "all"
       const classFilter = quickPreset === "hidden_gem" ? "Hidden Gem" : "all"
       const multiBatchOnly = quickPreset === "multi_wave"
       const bookmarkedOnly = quickPreset === "saved"
@@ -1097,6 +1138,7 @@ export default function MarketInsightPanel({
           topic_id: topicFilter,
           classification: classFilter,
           action_filter: actionFilter,
+          peak_month: peakMonthFilter?.month ?? null,
           recommended_tool_id: recommendedToolId,
           multi_batch_only: multiBatchOnly,
           bookmarked_only: bookmarkedOnly,
@@ -1115,6 +1157,7 @@ export default function MarketInsightPanel({
   }, [
     selectedCategoryId,
     quickPreset,
+    peakMonthFilter,
     search,
     topicFilter,
     hideTrademarkRisk,
@@ -1203,8 +1246,13 @@ export default function MarketInsightPanel({
     } catch {}
   }
 
-  const jumpToPreset = (preset: QuickPresetId, topicId = "all") => {
+  const jumpToPreset = (
+    preset: QuickPresetId,
+    topicId = "all",
+    monthTarget: { month: number; label: string } | null = null
+  ) => {
     setQuickPreset(preset)
+    setPeakMonthFilter(monthTarget)
     setTopicFilter(topicId)
     setPage(1)
     setSubTab("keywords")
@@ -1713,6 +1761,199 @@ export default function MarketInsightPanel({
             </div>
           </section>
 
+          {/* 3-Month Forward Demand Forecast (CSV Signals + 12-Month Commercial Event Calendar) */}
+          {dashboard.forecast_3m && dashboard.forecast_3m.length > 0 && (
+            <section className="mi-forecast-section" aria-label="3-Month Demand Forecast">
+              <div className="mi-forecast-head">
+                <div>
+                  <h3 style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                    <MiIcon name="calendar" size={15} />
+                    <span>3-Month Forward Demand Forecast</span>
+                    <span className="mi-forecast-pill-tag">CSV + Event Calendar</span>
+                  </h3>
+                  <p className="mi-forecast-sub">
+                    Projects buyer demand 1–3 months ahead so you upload before agency indexing peaks, compensating for the {dashboard.overview.data_lag_months ?? 3}-month historical CSV lag.
+                  </p>
+                </div>
+                {(dashboard.overview.upcoming_peak_count ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    className="mi-text-link"
+                    onClick={() => jumpToPreset("forecast_3m")}
+                  >
+                    All {(dashboard.overview.upcoming_peak_count ?? 0).toLocaleString()} Forecast Ideas →
+                  </button>
+                )}
+              </div>
+
+              <div className="mi-forecast-grid">
+                {dashboard.forecast_3m.map((fm) => {
+                  const isPrimeWindow = fm.month_offset === 2
+                  return (
+                    <article
+                      key={fm.month_offset}
+                      className={`mi-forecast-card ${isPrimeWindow ? "is-prime" : ""}`}
+                    >
+                      <div className="mi-forecast-card-top">
+                        <div>
+                          <div className="mi-forecast-window-badge">
+                            {fm.upload_window_badge}
+                          </div>
+                          <h4 className="mi-forecast-month-title">{fm.month_label}</h4>
+                        </div>
+                        <div
+                          className="mi-forecast-score-pill"
+                          title="Combined CSV signal & seasonal lead-time demand score"
+                        >
+                          <span>Index</span>
+                          <strong>{fm.demand_score}</strong>
+                        </div>
+                      </div>
+
+                      <p className="mi-forecast-advice">{fm.lead_time_advice}</p>
+
+                      <div className="mi-forecast-events" aria-label={`Calendar events in ${fm.month_label}`}>
+                        {fm.calendar_events.map((ev) => (
+                          <button
+                            key={ev}
+                            type="button"
+                            className="mi-forecast-event-chip"
+                            title={`Click to copy "${ev}" theme`}
+                            onClick={() => void copyText(ev, `Copied theme "${ev}"`)}
+                          >
+                            {ev}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="mi-forecast-picks-head">
+                        <span>
+                          {fm.matched_csv_count > 0
+                            ? `Top CSV Matches (${fm.matched_csv_count.toLocaleString()} total${
+                                fm.hidden_gem_count > 0
+                                  ? ` · ${fm.hidden_gem_count} Gems`
+                                  : ""
+                              })`
+                            : "Top Evergreen CSV Momentum"}
+                        </span>
+                      </div>
+
+                      {fm.top_csv_picks.length > 0 ? (
+                        <div className="mi-forecast-picks-list">
+                          {fm.top_csv_picks.slice(0, 4).map((pk) => {
+                            const tool = resolveStudioTool(pk.recommended_tool_id)
+                            return (
+                              <div
+                                key={pk.keyword_id}
+                                className="mi-forecast-pick-row"
+                                onClick={() => {
+                                  setSearch(pk.keyword)
+                                  setQuickPreset("all")
+                                  setPeakMonthFilter(null)
+                                  setPage(1)
+                                  setSubTab("keywords")
+                                }}
+                                title={`Inspect "${pk.keyword}" in Action Keywords`}
+                              >
+                                <div className="mi-forecast-pick-main">
+                                  <span className="mi-forecast-pick-kw">{pk.keyword}</span>
+                                  <span
+                                    className={`mi-forecast-pick-sig ${
+                                      pk.signal_label.includes("Gem") ? "is-gem" : ""
+                                    }`}
+                                  >
+                                    {pk.signal_label}
+                                  </span>
+                                </div>
+                                <div className="mi-forecast-pick-actions">
+                                  <button
+                                    type="button"
+                                    className="mi-web-link-btn"
+                                    title={`Open "${pk.keyword}" website inside StockStudio Pro`}
+                                    onClick={(e) =>
+                                      openKeywordWebsite(
+                                        {
+                                          keyword: pk.keyword,
+                                          source_url: pk.source_url,
+                                          recommended_tool_id: pk.recommended_tool_id,
+                                        },
+                                        undefined,
+                                        e
+                                      )
+                                    }
+                                  >
+                                    Web
+                                  </button>
+                                  {tool ? (
+                                    <button
+                                      type="button"
+                                      className="mi-tool-launch-pill"
+                                      title={`Copy "${pk.keyword}" & open ${tool.name}`}
+                                      onClick={(e) =>
+                                        void handleOneClickBuildInTool(
+                                          tool.id,
+                                          pk.keyword,
+                                          e
+                                        )
+                                      }
+                                    >
+                                      {tool.name} ↗
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      className="mi-icon-action"
+                                      title="Copy keyword"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        void copyText(pk.keyword, `Copied "${pk.keyword}"`)
+                                      }}
+                                    >
+                                      ⧉
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <p className="mi-forecast-empty">
+                          Use calendar themes above to build fresh seasonal assets early.
+                        </p>
+                      )}
+
+                      <div className="mi-forecast-card-foot">
+                        {fm.matched_csv_count > 0 ? (
+                          <button
+                            type="button"
+                            className="mi-text-link"
+                            onClick={() =>
+                              jumpToPreset("forecast_3m", "all", {
+                                month: fm.target_month,
+                                label: fm.month_label,
+                              })
+                            }
+                          >
+                            Browse {fm.matched_csv_count.toLocaleString()} {fm.month_label.split(" ")[0]} CSV Ideas →
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="mi-text-link"
+                            onClick={() => jumpToPreset("build_now")}
+                          >
+                            Explore Ready-to-Build Evergreen →
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            </section>
+          )}
+
           {/* Ready-to-Execute Picks with 1-Click Tool Launch */}
           <div className="mi-dual-grid">
             <section className="mi-panel-card">
@@ -1928,6 +2169,7 @@ export default function MarketInsightPanel({
               [
                 { id: "all", label: "All Ideas" },
                 { id: "build_now", icon: "flame", label: "Build Now" },
+                { id: "forecast_3m", icon: "calendar", label: "3-Month Forecast" },
                 { id: "hidden_gem", icon: "gem", label: "Hidden Gems" },
                 ...(multiWaveCount > 0
                   ? [{ id: "multi_wave" as QuickPresetId, icon: "check" as MiIconName, label: "Multi-Wave (2x+)" }]
@@ -1947,13 +2189,33 @@ export default function MarketInsightPanel({
                 style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
                 onClick={() => {
                   setQuickPreset(preset.id)
+                  if (preset.id !== "forecast_3m") {
+                    setPeakMonthFilter(null)
+                  }
                   setPage(1)
                 }}
               >
                 {preset.icon && <MiIcon name={preset.icon} size={12} />}
-                <span>{preset.label}</span>
+                <span>
+                  {preset.id === "forecast_3m" && peakMonthFilter
+                    ? `Forecast: ${peakMonthFilter.label}`
+                    : preset.label}
+                </span>
               </button>
             ))}
+            {peakMonthFilter && (
+              <button
+                type="button"
+                className="mi-preset-pill"
+                title="Show all 3 forecast months"
+                onClick={() => {
+                  setPeakMonthFilter(null)
+                  setPage(1)
+                }}
+              >
+                ✕ Clear {peakMonthFilter.label}
+              </button>
+            )}
           </div>
 
           {/* Search & Topic Bar */}

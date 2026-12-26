@@ -75,6 +75,8 @@ pub struct MarketDatasetOverview {
     pub multi_batch_verified_count: usize,
     #[serde(default)]
     pub build_now_count: usize,
+    #[serde(default)]
+    pub upcoming_peak_count: usize,
     pub market_summary: String,
     pub recommended_focus: String,
     pub caution_area: String,
@@ -177,6 +179,42 @@ pub struct MarketKeywordItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketForecastKeywordPick {
+    pub keyword_id: String,
+    pub keyword: String,
+    pub opportunity_score: u8,
+    pub batch_appearances: u32,
+    pub signal_label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
+    #[serde(default)]
+    pub recommended_tool_id: Option<String>,
+    #[serde(default)]
+    pub recommended_tool_name: Option<String>,
+    #[serde(default)]
+    pub is_evergreen_momentum: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MarketMonthlyForecast {
+    pub month_offset: u8,
+    pub target_year: i32,
+    pub target_month: u8,
+    pub month_label: String,
+    pub upload_window_badge: String,
+    pub lead_time_advice: String,
+    pub demand_score: u8,
+    pub matched_csv_count: usize,
+    pub hidden_gem_count: usize,
+    pub calendar_events: Vec<String>,
+    pub top_csv_picks: Vec<MarketForecastKeywordPick>,
+    #[serde(default)]
+    pub recommended_tool_id: Option<String>,
+    #[serde(default)]
+    pub recommended_tool_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MarketDatasetSnapshot {
     pub schema_version: u32,
     pub batch_id: String,
@@ -189,6 +227,8 @@ pub struct MarketDatasetSnapshot {
     pub audit: MarketDatasetAudit,
     pub overview: MarketDatasetOverview,
     pub topics: Vec<MarketTopicCluster>,
+    #[serde(default)]
+    pub forecast_3m: Vec<MarketMonthlyForecast>,
     pub keywords: Vec<MarketKeywordItem>,
 }
 
@@ -863,10 +903,33 @@ const TRADEMARK_TOKENS_AND_PHRASES: &[&str] = &[
     "star wars",
 ];
 
+fn contains_word_bounded_ascii(haystack: &str, needle: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle.as_bytes();
+    if n.is_empty() || h.len() < n.len() {
+        return false;
+    }
+    let mut start = 0usize;
+    while let Some(rel) = haystack[start..].find(needle) {
+        let idx = start + rel;
+        let before_ok = idx == 0 || h[idx - 1] == b' ';
+        let end = idx + n.len();
+        let after_ok = end == h.len() || h[end] == b' ';
+        if before_ok && after_ok {
+            return true;
+        }
+        start = idx + 1;
+        if start >= h.len() {
+            break;
+        }
+    }
+    false
+}
+
 pub fn has_trademark_or_ip_risk(keyword: &str) -> bool {
-    let padded = format!(" {} ", keyword.to_ascii_lowercase());
+    let lower = keyword.to_ascii_lowercase();
     for term in TRADEMARK_TOKENS_AND_PHRASES {
-        if padded.contains(&format!(" {term} ")) {
+        if contains_word_bounded_ascii(&lower, term) {
             return true;
         }
     }
@@ -885,35 +948,140 @@ fn contains_any_word_or_phrase(kw: &str, terms: &[&str]) -> bool {
     })
 }
 
-/// Detects calendar peak months (`1..=12`) for seasonal/cultural events.
+/// Detects calendar peak months (`1..=12`) for global, cultural & commercial microstock events.
 pub fn detect_seasonal_peak_months(kw: &str) -> Vec<u8> {
     let mut months: Vec<u8> = Vec::new();
 
-    if contains_any_word_or_phrase(kw, &["new year", "pongal"]) {
+    if contains_any_word_or_phrase(
+        kw,
+        &[
+            "new year",
+            "pongal",
+            "winter sale",
+            "lunar new year",
+            "chinese new year",
+            "imlek",
+            "republic day",
+        ],
+    ) {
         months.push(1);
     }
-    if contains_any_word_or_phrase(kw, &["valentine", "valentines"]) {
+    if contains_any_word_or_phrase(
+        kw,
+        &[
+            "valentine",
+            "valentines",
+            "carnival",
+            "chinese new year",
+            "imlek",
+            "black history",
+        ],
+    ) {
         months.push(2);
     }
-    if contains_any_word_or_phrase(kw, &["leprechaun", "patrick", "ramadan"]) {
+    if contains_any_word_or_phrase(
+        kw,
+        &[
+            "leprechaun",
+            "patrick",
+            "ramadan",
+            "iftar",
+            "eid",
+            "lebaran",
+            "holi",
+            "womens day",
+            "international womens",
+            "spring equinox",
+        ],
+    ) {
         months.push(3);
     }
-    if contains_any_word_or_phrase(kw, &["easter", "good friday", "noboborsho"]) {
+    if contains_any_word_or_phrase(
+        kw,
+        &[
+            "easter",
+            "good friday",
+            "noboborsho",
+            "earth day",
+            "songkran",
+            "vaisakhi",
+            "cherry blossom",
+            "tax season",
+        ],
+    ) {
         months.push(4);
     }
-    if contains_any_word_or_phrase(kw, &["mother mary", "mothers day"]) {
+    if contains_any_word_or_phrase(
+        kw,
+        &[
+            "mother mary",
+            "mothers day",
+            "vesak",
+            "waisak",
+            "cinco de mayo",
+            "labor day",
+            "eid al adha",
+            "qurban",
+            "graduation",
+        ],
+    ) {
         months.push(5);
     }
-    if contains_any_word_or_phrase(kw, &["yoga day", "pride", "lgbt"]) {
+    if contains_any_word_or_phrase(
+        kw,
+        &[
+            "yoga day",
+            "pride",
+            "lgbt",
+            "fathers day",
+            "environment day",
+            "summer solstice",
+            "summer vacation",
+        ],
+    ) {
         months.push(6);
     }
     if contains_any_word_or_phrase(
         kw,
-        &["independence day india", "15th august", "onam", "krishna"],
+        &[
+            "fourth of july",
+            "4th of july",
+            "usa independence",
+            "emoji day",
+            "summer camp",
+            "tropical summer",
+        ],
+    ) {
+        months.push(7);
+    }
+    if contains_any_word_or_phrase(
+        kw,
+        &[
+            "independence day india",
+            "15th august",
+            "17 agustus",
+            "hut ri",
+            "indonesia independence",
+            "onam",
+            "krishna",
+            "back to school",
+        ],
     ) {
         months.push(8);
     }
-    if contains_any_word_or_phrase(kw, &["ganesh", "ganpati"]) {
+    if contains_any_word_or_phrase(
+        kw,
+        &[
+            "ganesh",
+            "ganpati",
+            "mid autumn",
+            "mooncake",
+            "oktoberfest",
+            "autumn equinox",
+            "harvest festival",
+            "world tourism",
+        ],
+    ) {
         months.push(9);
     }
     if contains_any_word_or_phrase(
@@ -925,11 +1093,28 @@ pub fn detect_seasonal_peak_months(kw: &str) -> Vec<u8> {
             "scary monster",
             "autumn",
             "durga",
+            "navratri",
+            "pink ribbon",
+            "mental health",
+            "cyber security",
         ],
     ) {
         months.push(10);
     }
-    if contains_any_word_or_phrase(kw, &["thanksgiving", "turkey", "diwali", "november"]) {
+    if contains_any_word_or_phrase(
+        kw,
+        &[
+            "thanksgiving",
+            "turkey",
+            "diwali",
+            "deepavali",
+            "november",
+            "black friday",
+            "cyber monday",
+            "singles day",
+            "flash sale",
+        ],
+    ) {
         months.push(11);
     }
     if contains_any_word_or_phrase(
@@ -941,6 +1126,9 @@ pub fn detect_seasonal_peak_months(kw: &str) -> Vec<u8> {
             "reindeer",
             "gingerbread",
             "snowflake",
+            "hanukkah",
+            "new year eve",
+            "winter holiday",
         ],
     ) {
         months.push(12);
@@ -949,6 +1137,423 @@ pub fn detect_seasonal_peak_months(kw: &str) -> Vec<u8> {
     months.sort_unstable();
     months.dedup();
     months
+}
+
+pub fn calendar_events_for_month(month: u8) -> (&'static str, &'static [&'static str]) {
+    match month {
+        1 => (
+            "January",
+            &[
+                "New Year & Goals",
+                "Lunar New Year Prep",
+                "Winter Sale",
+                "Pongal & Republic Day",
+            ],
+        ),
+        2 => (
+            "February",
+            &[
+                "Valentine's Day",
+                "Chinese New Year / Imlek",
+                "Carnival Season",
+                "Ramadan Early Prep",
+            ],
+        ),
+        3 => (
+            "March",
+            &[
+                "Ramadan & Eid / Lebaran",
+                "Women's Day",
+                "St. Patrick's Day",
+                "Holi & Spring Equinox",
+            ],
+        ),
+        4 => (
+            "April",
+            &[
+                "Easter & Good Friday",
+                "Earth Day & Eco",
+                "Cherry Blossom / Spring",
+                "Songkran & Tax Season",
+            ],
+        ),
+        5 => (
+            "May",
+            &[
+                "Mother's Day",
+                "Graduation & Wedding",
+                "Eid al-Adha & Vesak",
+                "Labor Day & Cinco de Mayo",
+            ],
+        ),
+        6 => (
+            "June",
+            &[
+                "Father's Day",
+                "World Environment Day",
+                "Summer Travel & Solstice",
+                "International Yoga Day",
+            ],
+        ),
+        7 => (
+            "July",
+            &[
+                "4th of July (US)",
+                "Tropical Summer & Camp",
+                "World Emoji Day",
+                "Back-to-School Prep",
+            ],
+        ),
+        8 => (
+            "August",
+            &[
+                "Back to School & Campus",
+                "Indonesia 17 Agustus",
+                "India Independence Day",
+                "Onam & Cultural Festivals",
+            ],
+        ),
+        9 => (
+            "September",
+            &[
+                "Autumn & Fall Harvest",
+                "Mid-Autumn / Mooncake",
+                "Ganesh Chaturthi",
+                "Oktoberfest & Q4 Prep",
+            ],
+        ),
+        10 => (
+            "October",
+            &[
+                "Halloween",
+                "Pink Ribbon & Mental Health",
+                "Durga Puja & Diwali Prep",
+                "Cyber Security Month",
+            ],
+        ),
+        11 => (
+            "November",
+            &[
+                "Black Friday & 11.11 Sale",
+                "Thanksgiving",
+                "Diwali / Deepavali",
+                "Christmas Peak Indexing",
+            ],
+        ),
+        _ => (
+            "December",
+            &[
+                "Christmas & Holiday",
+                "Winter & Snowflake",
+                "Year-End Business Report",
+                "New Year's Eve Countdown",
+            ],
+        ),
+    }
+}
+
+/// Fast `< 1 ms` 3-Month Forward Demand Forecast combining accumulated CSV signals
+/// (traffic, Hidden Gems, multi-wave momentum) with the 12-month Commercial Event Calendar.
+pub fn build_three_month_forecast(
+    keywords: &[MarketKeywordItem],
+    ref_year: i32,
+    ref_month: u32,
+) -> Vec<MarketMonthlyForecast> {
+    let base_m0 = (ref_month.clamp(1, 12) - 1) as i32;
+
+    let mut evergreen_pool: Vec<&MarketKeywordItem> = keywords
+        .iter()
+        .filter(|k| {
+            !k.trademark_risk
+                && k.peak_months.is_empty()
+                && k.action_verdict != "off_season_hold"
+                && k.action_verdict != "skip_ip_risk"
+        })
+        .collect();
+    evergreen_pool.sort_by(|a, b| {
+        let a_mom = matches!(a.trend_direction.as_str(), "breakout" | "rising");
+        let b_mom = matches!(b.trend_direction.as_str(), "breakout" | "rising");
+        let a_gem = a.provider_classification.as_deref() == Some("Hidden Gem");
+        let b_gem = b.provider_classification.as_deref() == Some("Hidden Gem");
+        b_mom
+            .cmp(&a_mom)
+            .then_with(|| b.batch_appearances.cmp(&a.batch_appearances))
+            .then_with(|| b_gem.cmp(&a_gem))
+            .then_with(|| b.opportunity_score.cmp(&a.opportunity_score))
+    });
+
+    let mut used_evergreen_ids: HashSet<&str> = HashSet::new();
+    let mut forecasts = Vec::with_capacity(3);
+
+    for offset in 1u8..=3u8 {
+        let total_m = base_m0 + (offset as i32);
+        let target_year = ref_year + (total_m / 12);
+        let target_month = ((total_m % 12) + 1) as u8;
+        let (month_name, events) = calendar_events_for_month(target_month);
+        let month_label = format!("{month_name} {target_year}");
+
+        let (upload_window_badge, lead_time_advice, window_bonus): (&str, &str, i32) = match offset
+        {
+            1 => (
+                "+1M · Fast Turnaround",
+                "Buyer demand is already active—prioritize low-competition Hidden Gems for fast indexing.",
+                4,
+            ),
+            2 => (
+                "+2M · Prime Upload Window",
+                "Ideal 6–9 week agency indexing sweet spot before peak buyer campaign downloads.",
+                9,
+            ),
+            _ => (
+                "+3M · Early Head-Start",
+                "Build early to secure page-1 ranking before seasonal contributor supply spikes.",
+                6,
+            ),
+        };
+
+        let mut seasonal_matches: Vec<&MarketKeywordItem> = keywords
+            .iter()
+            .filter(|k| !k.trademark_risk && k.peak_months.contains(&target_month))
+            .collect();
+
+        seasonal_matches.sort_by(|a, b| {
+            let a_gem = a.provider_classification.as_deref() == Some("Hidden Gem");
+            let b_gem = b.provider_classification.as_deref() == Some("Hidden Gem");
+            let a_mom = matches!(a.trend_direction.as_str(), "breakout" | "rising");
+            let b_mom = matches!(b.trend_direction.as_str(), "breakout" | "rising");
+            b_gem
+                .cmp(&a_gem)
+                .then_with(|| b.batch_appearances.cmp(&a.batch_appearances))
+                .then_with(|| b_mom.cmp(&a_mom))
+                .then_with(|| b.opportunity_score.cmp(&a.opportunity_score))
+                .then_with(|| {
+                    b.traffic_value
+                        .unwrap_or(-1.0)
+                        .partial_cmp(&a.traffic_value.unwrap_or(-1.0))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+        });
+
+        let matched_csv_count = seasonal_matches.len();
+        let hidden_gem_count = seasonal_matches
+            .iter()
+            .filter(|k| k.provider_classification.as_deref() == Some("Hidden Gem"))
+            .count();
+
+        let mut tool_votes: HashMap<(&str, &str), usize> = HashMap::new();
+        for k in &seasonal_matches {
+            if let (Some(tid), Some(tname)) = (
+                k.recommended_tool_id.as_deref(),
+                k.recommended_tool_name.as_deref(),
+            ) {
+                *tool_votes.entry((tid, tname)).or_insert(0) += 1;
+            }
+        }
+
+        let mut top_csv_picks: Vec<MarketForecastKeywordPick> = Vec::with_capacity(5);
+        for k in seasonal_matches.iter().take(5) {
+            let signal_label = if k.provider_classification.as_deref() == Some("Hidden Gem") {
+                if k.batch_appearances >= 2 {
+                    format!("Hidden Gem · {}x", k.batch_appearances)
+                } else {
+                    "Hidden Gem".to_string()
+                }
+            } else if k.batch_appearances >= 2 {
+                format!("Verified {}x", k.batch_appearances)
+            } else if let Some(tv) = k.traffic_value {
+                format!("{} searches", tv.round() as i64)
+            } else {
+                "Seasonal Match".to_string()
+            };
+
+            top_csv_picks.push(MarketForecastKeywordPick {
+                keyword_id: k.id.clone(),
+                keyword: k.keyword.clone(),
+                opportunity_score: k.opportunity_score,
+                batch_appearances: k.batch_appearances,
+                signal_label,
+                source_url: k.source_url.clone(),
+                recommended_tool_id: k.recommended_tool_id.clone(),
+                recommended_tool_name: k.recommended_tool_name.clone(),
+                is_evergreen_momentum: false,
+            });
+        }
+
+        if top_csv_picks.len() < 5 {
+            for eg in &evergreen_pool {
+                if top_csv_picks.len() >= 5 {
+                    break;
+                }
+                if used_evergreen_ids.contains(eg.id.as_str()) {
+                    continue;
+                }
+                used_evergreen_ids.insert(eg.id.as_str());
+                if let (Some(tid), Some(tname)) = (
+                    eg.recommended_tool_id.as_deref(),
+                    eg.recommended_tool_name.as_deref(),
+                ) {
+                    *tool_votes.entry((tid, tname)).or_insert(0) += 1;
+                }
+                let signal_label = if eg.provider_classification.as_deref() == Some("Hidden Gem") {
+                    "Evergreen Gem".to_string()
+                } else if eg.batch_appearances >= 2 {
+                    format!("Evergreen {}x", eg.batch_appearances)
+                } else {
+                    "Evergreen Momentum".to_string()
+                };
+                top_csv_picks.push(MarketForecastKeywordPick {
+                    keyword_id: eg.id.clone(),
+                    keyword: eg.keyword.clone(),
+                    opportunity_score: eg.opportunity_score,
+                    batch_appearances: eg.batch_appearances,
+                    signal_label,
+                    source_url: eg.source_url.clone(),
+                    recommended_tool_id: eg.recommended_tool_id.clone(),
+                    recommended_tool_name: eg.recommended_tool_name.clone(),
+                    is_evergreen_momentum: true,
+                });
+            }
+        }
+
+        let avg_top_opp: i32 = if !seasonal_matches.is_empty() {
+            let take_n = seasonal_matches.len().min(8);
+            let sum: usize = seasonal_matches
+                .iter()
+                .take(take_n)
+                .map(|k| k.opportunity_score as usize)
+                .sum();
+            (sum / take_n) as i32
+        } else if !top_csv_picks.is_empty() {
+            let sum: usize = top_csv_picks
+                .iter()
+                .map(|p| p.opportunity_score as usize)
+                .sum();
+            ((sum / top_csv_picks.len()) as i32) - 6
+        } else {
+            66
+        };
+
+        let volume_bonus = (matched_csv_count.min(25) as i32) / 3;
+        let gem_bonus = (hidden_gem_count.min(12) as i32) / 2;
+        let demand_score = (avg_top_opp + window_bonus + volume_bonus + gem_bonus).clamp(60, 98) as u8;
+
+        let top_tool = tool_votes
+            .into_iter()
+            .max_by_key(|(_, c)| *c)
+            .map(|((tid, tname), _)| (tid.to_string(), tname.to_string()));
+
+        forecasts.push(MarketMonthlyForecast {
+            month_offset: offset,
+            target_year,
+            target_month,
+            month_label,
+            upload_window_badge: upload_window_badge.to_string(),
+            lead_time_advice: lead_time_advice.to_string(),
+            demand_score,
+            matched_csv_count,
+            hidden_gem_count,
+            calendar_events: events.iter().map(|e| (*e).to_string()).collect(),
+            top_csv_picks,
+            recommended_tool_id: top_tool.as_ref().map(|t| t.0.clone()),
+            recommended_tool_name: top_tool.map(|t| t.1),
+        });
+    }
+
+    forecasts
+}
+
+/// Exact-equivalence `O(N)` Inverted Word Index computation for `related_keywords`.
+/// Produces 100% identical top-6 sibling keywords per item as a full `O(N²)` topic scan,
+/// without inner-loop string allocations or repeated trademark checks.
+fn compute_related_keywords_indexed(
+    keywords: &[String],
+    topic_ids: &[&'static str],
+    trademark_flags: &[bool],
+) -> Vec<Vec<String>> {
+    let n = keywords.len();
+    let mut results: Vec<Vec<String>> = vec![Vec::new(); n];
+    if n <= 1 {
+        return results;
+    }
+
+    let mut by_topic: HashMap<&'static str, Vec<usize>> = HashMap::new();
+    for idx in 0..n {
+        by_topic.entry(topic_ids[idx]).or_default().push(idx);
+    }
+
+    for (_topic, member_indices) in by_topic {
+        let mut safe_indices: Vec<usize> = member_indices
+            .iter()
+            .copied()
+            .filter(|&i| !trademark_flags[i])
+            .collect();
+        if safe_indices.is_empty() {
+            continue;
+        }
+        safe_indices.sort_by_key(|&i| keywords[i].len());
+
+        let mut postings: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (pos, &kw_idx) in safe_indices.iter().enumerate() {
+            for tok in keywords[kw_idx]
+                .split_whitespace()
+                .filter(|w| w.len() >= 3 && *w != "vector" && *w != "free")
+            {
+                postings.entry(tok).or_default().push(pos);
+            }
+        }
+
+        let mut counts: Vec<u16> = vec![0; safe_indices.len()];
+        let mut touched: Vec<usize> = Vec::with_capacity(64);
+
+        for &query_idx in &member_indices {
+            let query_tokens: HashSet<&str> = keywords[query_idx]
+                .split_whitespace()
+                .filter(|w| w.len() >= 3 && *w != "vector" && *w != "free")
+                .collect();
+
+            for tok in query_tokens {
+                if let Some(pos_list) = postings.get(tok) {
+                    for &pos in pos_list {
+                        if safe_indices[pos] == query_idx {
+                            continue;
+                        }
+                        if counts[pos] == 0 {
+                            touched.push(pos);
+                        }
+                        counts[pos] = counts[pos].saturating_add(1);
+                    }
+                }
+            }
+
+            touched.sort_unstable_by(|&a, &b| counts[b].cmp(&counts[a]).then_with(|| a.cmp(&b)));
+
+            let mut siblings: Vec<String> = Vec::with_capacity(6);
+            for &pos in touched.iter().take(6) {
+                siblings.push(keywords[safe_indices[pos]].clone());
+            }
+
+            if siblings.len() < 6 {
+                for (pos, &cand_idx) in safe_indices.iter().enumerate() {
+                    if siblings.len() >= 6 {
+                        break;
+                    }
+                    if cand_idx == query_idx || counts[pos] > 0 {
+                        continue;
+                    }
+                    siblings.push(keywords[cand_idx].clone());
+                }
+            }
+
+            for pos in touched.drain(..) {
+                counts[pos] = 0;
+            }
+
+            siblings.dedup();
+            results[query_idx] = siblings;
+        }
+    }
+
+    results
 }
 
 fn contains_outdated_year(kw: &str, current_year: i32) -> Option<i32> {
@@ -1933,6 +2538,7 @@ async fn run_gemini_enrichment(
     keywords: &mut [MarketKeywordItem],
     overview: &mut MarketDatasetOverview,
     topics: &[MarketTopicCluster],
+    forecast_3m: &[MarketMonthlyForecast],
     max_ai_keywords: usize,
 ) -> usize {
     if keys.is_empty() {
@@ -1957,7 +2563,7 @@ async fn run_gemini_enrichment(
         .collect();
 
     let mut target_indices: Vec<usize> = (0..keywords.len())
-        .filter(|&i| !keywords[i].trademark_risk)
+        .filter(|&i| !keywords[i].trademark_risk && !keywords[i].ai_enriched)
         .collect();
     target_indices.sort_by(|&a, &b| {
         let a_gem = keywords[a].provider_classification.as_deref() == Some("Hidden Gem");
@@ -2050,14 +2656,35 @@ Return STRICT JSON ONLY:\n\
         })
         .collect();
 
+    let forecast_digest: Vec<String> = forecast_3m
+        .iter()
+        .map(|f| {
+            format!(
+                "- {} ({}): events=[{}], csv_matches={}, top_picks=[{}]",
+                f.month_label,
+                f.upload_window_badge,
+                f.calendar_events.join(", "),
+                f.matched_csv_count,
+                f.top_csv_picks
+                    .iter()
+                    .take(3)
+                    .map(|p| p.keyword.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+        .collect();
+
     let summary_prompt = format!(
         "You are StockStudio Pro's Chief Microstock Strategist.\n\
 Current Date: {current_date_iso}. Dataset: {agency_name} — {category_name} ({total} accumulated safe keywords across {waves} upload wave(s); source CSVs have a ~{data_lag_months}-month historical lag).\n\
 Top Clusters:\n{}\n\
+3-Month Forward Demand Forecast (CSV + Event Calendar):\n{}\n\
 Available Asset Creator Tools: {}\n\n\
 Write plain, effortless creator guidance (no raw data jargon!) in STRICT JSON:\n\
-{{\"market_summary\":\"2 clear sentences on what buyers consistently want right now\",\"recommended_focus\":\"2 actionable sentences naming exact Asset Creator tools (Background, Mascot, Pattern) and themes to build today\",\"caution_area\":\"1-2 sentences warning about passed seasonal spikes from the {data_lag_months}-month lag and any IP/trademark traps\"}}",
+{{\"market_summary\":\"2 clear sentences on what buyers consistently want right now and over the next 3 months\",\"recommended_focus\":\"2 actionable sentences naming exact Asset Creator tools (Background, Mascot, Pattern) and upcoming 1-3 month peak / evergreen themes to build today\",\"caution_area\":\"1-2 sentences warning about passed seasonal spikes from the {data_lag_months}-month lag and any IP/trademark traps\"}}",
         top_topics_summary.join("\n"),
+        forecast_digest.join("\n"),
         available_tools
             .iter()
             .map(|t| t.name.as_str())
@@ -2312,7 +2939,7 @@ async fn run_ollama_enrichment(
     let gen_url = format!("{base_url}/api/generate");
 
     let mut target_indices: Vec<usize> = (0..keywords.len())
-        .filter(|&i| !keywords[i].trademark_risk)
+        .filter(|&i| !keywords[i].trademark_risk && !keywords[i].ai_enriched)
         .collect();
     target_indices.truncate(max_ai_keywords.clamp(10, 80));
 
@@ -2602,51 +3229,40 @@ pub async fn process_csv_batch_to_bundle(
         all_keywords_set.insert(k.clone(), ());
     }
 
-    let mut topic_members: HashMap<String, Vec<String>> = HashMap::new();
-    for kw in all_keywords_set.keys() {
+    let all_keywords_vec: Vec<String> = all_keywords_set.into_keys().collect();
+    let total_unique = all_keywords_vec.len();
+
+    let mut domains_vec: Vec<DomainClassification> = Vec::with_capacity(total_unique);
+    let mut topic_ids_vec: Vec<&'static str> = Vec::with_capacity(total_unique);
+    let mut trademark_vec: Vec<bool> = Vec::with_capacity(total_unique);
+    let mut peak_months_vec: Vec<Vec<u8>> = Vec::with_capacity(total_unique);
+
+    for kw in &all_keywords_vec {
         let dom = classify_keyword_domain(kw, &options.category_name);
-        topic_members
-            .entry(dom.topic_id.to_string())
-            .or_default()
-            .push(kw.clone());
+        topic_ids_vec.push(dom.topic_id);
+        domains_vec.push(dom);
+        trademark_vec.push(has_trademark_or_ip_risk(kw));
+        peak_months_vec.push(detect_seasonal_peak_months(kw));
     }
 
-    let mut keyword_items: Vec<MarketKeywordItem> = Vec::with_capacity(all_keywords_set.len());
+    let mut siblings_vec =
+        compute_related_keywords_indexed(&all_keywords_vec, &topic_ids_vec, &trademark_vec);
+
+    let active_tool_ids: HashSet<String> =
+        tools.iter().map(|t| t.id.to_ascii_lowercase()).collect();
+
+    let mut keyword_items: Vec<MarketKeywordItem> = Vec::with_capacity(total_unique);
     let mut retained_historical_count = 0usize;
 
-    for kw in all_keywords_set.into_keys() {
+    for (idx, kw) in all_keywords_vec.into_iter().enumerate() {
         let prev_item = prev_map.get(&kw).copied();
         let new_cand = merged_new.remove(&kw);
 
-        let domain = classify_keyword_domain(&kw, &options.category_name);
-        let trademark_risk = has_trademark_or_ip_risk(&kw);
-        let peak_months = detect_seasonal_peak_months(&kw);
+        let domain = &domains_vec[idx];
+        let trademark_risk = trademark_vec[idx];
+        let peak_months = std::mem::take(&mut peak_months_vec[idx]);
+        let siblings = std::mem::take(&mut siblings_vec[idx]);
         let word_count = kw.split_whitespace().count();
-
-        // Compute related siblings
-        let kw_tokens: HashSet<&str> = kw
-            .split_whitespace()
-            .filter(|w| w.len() >= 3 && *w != "vector" && *w != "free")
-            .collect();
-        let mut siblings: Vec<String> = topic_members
-            .get(domain.topic_id)
-            .map(|list| {
-                let mut scored: Vec<(usize, &String)> = list
-                    .iter()
-                    .filter(|other| *other != &kw && !has_trademark_or_ip_risk(other))
-                    .map(|other| {
-                        let overlap = other
-                            .split_whitespace()
-                            .filter(|t| kw_tokens.contains(t))
-                            .count();
-                        (overlap, other)
-                    })
-                    .collect();
-                scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.len().cmp(&b.1.len())));
-                scored.into_iter().take(6).map(|(_, s)| s.clone()).collect()
-            })
-            .unwrap_or_default();
-        siblings.dedup();
 
         match (prev_item, new_cand) {
             // Case A & B: Present in current upload (either brand new OR corroborated with previous wave!)
@@ -2778,29 +3394,59 @@ pub async fn process_csv_batch_to_bundle(
                     "Moderate Competition".to_string()
                 };
 
-                let (rec_tool_id, rec_tool_name, rec_tool_reason) =
-                    recommend_studio_tool(&kw, domain.topic_id, trademark_risk, &tools);
+                let preserved_ai = maybe_prev.filter(|p| p.ai_enriched && !trademark_risk);
 
-                let (why_it_matters, creative_angles, buyer_use_case) =
-                    build_deterministic_narrative(
-                        &kw,
-                        &options.agency_name,
-                        &options.category_name,
-                        provider_classification.as_deref(),
-                        traffic_value,
-                        batch_appearances,
-                        &action_verdict,
-                        &domain,
-                        trademark_risk,
-                    );
-
-                let risk_note = timing_risk.or_else(|| {
-                    if word_count == 1 && !is_hidden_gem {
-                        Some("Single-word broad keyword: add a specific style, theme, or use-case modifier to rank faster.".to_string())
+                let (rec_tool_id, rec_tool_name, rec_tool_reason) = if let Some(p_ai) = preserved_ai
+                {
+                    let prev_tool_still_valid = match p_ai.recommended_tool_id.as_deref() {
+                        Some(tid) => active_tool_ids.contains(&tid.to_ascii_lowercase()),
+                        None => !p_ai.recommended_tool_reason.is_empty(),
+                    };
+                    if prev_tool_still_valid {
+                        (
+                            p_ai.recommended_tool_id.clone(),
+                            p_ai.recommended_tool_name.clone(),
+                            p_ai.recommended_tool_reason.clone(),
+                        )
                     } else {
-                        None
+                        recommend_studio_tool(&kw, domain.topic_id, trademark_risk, &tools)
                     }
-                });
+                } else {
+                    recommend_studio_tool(&kw, domain.topic_id, trademark_risk, &tools)
+                };
+
+                let (why_it_matters, creative_angles, buyer_use_case, ai_enriched) =
+                    if let Some(p_ai) = preserved_ai {
+                        (
+                            p_ai.why_it_matters.clone(),
+                            p_ai.creative_angles.clone(),
+                            p_ai.buyer_use_case.clone(),
+                            true,
+                        )
+                    } else {
+                        let (w, c, b) = build_deterministic_narrative(
+                            &kw,
+                            &options.agency_name,
+                            &options.category_name,
+                            provider_classification.as_deref(),
+                            traffic_value,
+                            batch_appearances,
+                            &action_verdict,
+                            domain,
+                            trademark_risk,
+                        );
+                        (w, c, b, false)
+                    };
+
+                let risk_note = timing_risk
+                    .or_else(|| preserved_ai.and_then(|p| p.risk_note.clone()))
+                    .or_else(|| {
+                        if word_count == 1 && !is_hidden_gem {
+                            Some("Single-word broad keyword: add a specific style, theme, or use-case modifier to rank faster.".to_string())
+                        } else {
+                            None
+                        }
+                    });
 
                 let source_url = cand
                     .source_url
@@ -2838,7 +3484,7 @@ pub async fn process_csv_batch_to_bundle(
                     ),
                     related_keywords: siblings,
                     risk_note,
-                    ai_enriched: false,
+                    ai_enriched,
                     batch_appearances,
                     first_seen_at,
                     last_seen_at: Some(now_iso.clone()),
@@ -3029,10 +3675,16 @@ pub async fn process_csv_batch_to_bundle(
         .iter()
         .filter(|k| matches!(k.action_verdict.as_str(), "build_now" | "upcoming_peak"))
         .count();
+    let upcoming_peak_count = keyword_items
+        .iter()
+        .filter(|k| k.action_verdict == "upcoming_peak")
+        .count();
     let hold_seasonal_count = keyword_items
         .iter()
         .filter(|k| k.action_verdict == "off_season_hold")
         .count();
+
+    let initial_forecast_3m = build_three_month_forecast(&keyword_items, ref_year, ref_month);
 
     let lead_topics_names = topics
         .iter()
@@ -3040,6 +3692,23 @@ pub async fn process_csv_batch_to_bundle(
         .map(|t| t.name.as_str())
         .collect::<Vec<_>>()
         .join(", ");
+
+    let next_prime_events = initial_forecast_3m
+        .get(1)
+        .or_else(|| initial_forecast_3m.first())
+        .map(|f| {
+            format!(
+                "{} ({})",
+                f.month_label,
+                f.calendar_events
+                    .iter()
+                    .take(2)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+        .unwrap_or_else(|| "upcoming seasonal campaigns".to_string());
 
     let mut overview = MarketDatasetOverview {
         total_keywords: keyword_items.len(),
@@ -3054,8 +3723,9 @@ pub async fn process_csv_batch_to_bundle(
         data_lag_months,
         multi_batch_verified_count,
         build_now_count,
+        upcoming_peak_count,
         market_summary: format!(
-            "{} ({}) now holds {} validated keywords across {} accumulated dataset wave(s), led by {}. {} keywords are ready to Build Now ({} multi-wave verified).",
+            "{} ({}) now holds {} validated keywords across {} accumulated dataset wave(s), led by {}. {} keywords are ready to Build Now ({} multi-wave verified, {} peaking in the next 3 months).",
             options.agency_name,
             options.category_name,
             keyword_items.len(),
@@ -3066,10 +3736,11 @@ pub async fn process_csv_batch_to_bundle(
                 &lead_topics_names
             },
             build_now_count,
-            multi_batch_verified_count
+            multi_batch_verified_count,
+            upcoming_peak_count
         ),
         recommended_focus: format!(
-            "Filter by 'Build Now' and launch the suggested Asset Creator tool (Background, Mascot, or Pattern) on top Hidden Gems in {}.",
+            "Filter by 'Build Now' or '3-Month Forecast' ({next_prime_events}) and launch the suggested Asset Creator tool (Background, Mascot, or Pattern) on top Hidden Gems in {}.",
             topics.first().map(|t| t.name.as_str()).unwrap_or("top clusters")
         ),
         caution_area: format!(
@@ -3079,7 +3750,6 @@ pub async fn process_csv_batch_to_bundle(
     };
 
     // AI Enrichment: Gemini (Multi-Key) or Local Ollama
-    let mut ai_enriched_count = 0usize;
     let mut ai_model_used: Option<String> = None;
     let max_ai = options.max_ai_keywords.unwrap_or(60);
 
@@ -3091,7 +3761,7 @@ pub async fn process_csv_batch_to_bundle(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .unwrap_or(DEFAULT_GEMINI_MODEL);
-            let count = run_gemini_enrichment(
+            let newly_enriched = run_gemini_enrichment(
                 &options.gemini_api_keys,
                 model,
                 &options.agency_name,
@@ -3102,11 +3772,11 @@ pub async fn process_csv_batch_to_bundle(
                 &mut keyword_items,
                 &mut overview,
                 &topics,
+                &initial_forecast_3m,
                 max_ai,
             )
             .await;
-            if count > 0 {
-                ai_enriched_count = count;
+            if newly_enriched > 0 || keyword_items.iter().any(|k| k.ai_enriched) {
                 ai_model_used = Some(format!("gemini:{model}"));
             }
         }
@@ -3127,7 +3797,7 @@ pub async fn process_csv_batch_to_bundle(
                     }
                 };
                 if let Some(model) = chosen_model {
-                    let count = run_ollama_enrichment(
+                    let newly_enriched = run_ollama_enrichment(
                         &base_url,
                         &model,
                         &options.agency_name,
@@ -3140,21 +3810,31 @@ pub async fn process_csv_batch_to_bundle(
                         max_ai,
                     )
                     .await;
-                    if count > 0 {
-                        ai_enriched_count = count;
+                    if newly_enriched > 0 || keyword_items.iter().any(|k| k.ai_enriched) {
                         ai_model_used = Some(format!("ollama:{model}"));
                     }
                 }
             }
         }
-        _ => {}
+        _ => {
+            if previous_snapshot.is_some() && keyword_items.iter().any(|k| k.ai_enriched) {
+                ai_model_used = previous_snapshot.and_then(|p| p.ai_model_used.clone());
+            }
+        }
     }
 
-    // Recompute build_now_count in case AI refined action verdicts
+    let ai_enriched_count = keyword_items.iter().filter(|k| k.ai_enriched).count();
+
+    // Recompute counts & final 3-month forecast in case AI refined action verdicts or tool picks
     overview.build_now_count = keyword_items
         .iter()
         .filter(|k| matches!(k.action_verdict.as_str(), "build_now" | "upcoming_peak"))
         .count();
+    overview.upcoming_peak_count = keyword_items
+        .iter()
+        .filter(|k| k.action_verdict == "upcoming_peak")
+        .count();
+    let forecast_3m = build_three_month_forecast(&keyword_items, ref_year, ref_month);
 
     let batch_id = format!(
         "mbat_{}_{}",
@@ -3184,6 +3864,7 @@ pub async fn process_csv_batch_to_bundle(
         },
         overview,
         topics,
+        forecast_3m,
         keywords: keyword_items,
     };
 
@@ -3490,5 +4171,117 @@ mod tests {
             old_cal.source_url.as_deref(),
             Some("https://www.vecteezy.com/vector-art/5419665-ramadan-calendar-2022")
         );
+
+        // Verify 3-Month Forward Demand Forecast from December 2026 -> Jan, Feb, Mar 2027
+        assert_eq!(wave2.snapshot.forecast_3m.len(), 3);
+        assert_eq!(wave2.snapshot.forecast_3m[0].month_label, "January 2027");
+        assert_eq!(wave2.snapshot.forecast_3m[1].month_label, "February 2027");
+        assert_eq!(wave2.snapshot.forecast_3m[2].month_label, "March 2027");
+        assert!(wave2.snapshot.forecast_3m[1]
+            .top_csv_picks
+            .iter()
+            .any(|p| p.keyword == "valentines day"));
+    }
+
+    #[test]
+    fn indexed_related_keywords_matches_bruteforce_100_percent() {
+        let keywords: Vec<String> = vec![
+            "abstract blue background".to_string(),
+            "abstract geometric pattern".to_string(),
+            "blue floral card".to_string(),
+            "blue gray background".to_string(),
+            "clean minimal banner".to_string(),
+            "disney castle background".to_string(),
+            "floral seamless pattern".to_string(),
+            "golden luxury frame".to_string(),
+            "minimal blue wallpaper".to_string(),
+            "wood grain texture".to_string(),
+        ];
+        let topics: Vec<&'static str> = vec!["backgrounds-surfaces"; keywords.len()];
+        let tm_flags: Vec<bool> = keywords
+            .iter()
+            .map(|k| has_trademark_or_ip_risk(k))
+            .collect();
+        assert!(tm_flags[5]); // disney is trademarked
+
+        let fast = compute_related_keywords_indexed(&keywords, &topics, &tm_flags);
+
+        for (i, kw) in keywords.iter().enumerate() {
+            let kw_tokens: HashSet<&str> = kw
+                .split_whitespace()
+                .filter(|w| w.len() >= 3 && *w != "vector" && *w != "free")
+                .collect();
+            let mut scored: Vec<(usize, &String)> = keywords
+                .iter()
+                .enumerate()
+                .filter(|(j, other)| *j != i && !tm_flags[*j] && *other != kw)
+                .map(|(_, other)| {
+                    let overlap = other
+                        .split_whitespace()
+                        .filter(|t| kw_tokens.contains(t))
+                        .count();
+                    (overlap, other)
+                })
+                .collect();
+            scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.len().cmp(&b.1.len())));
+            let mut expected: Vec<String> =
+                scored.into_iter().take(6).map(|(_, s)| s.clone()).collect();
+            expected.dedup();
+            assert_eq!(fast[i], expected, "mismatch for '{kw}'");
+        }
+    }
+
+    #[tokio::test]
+    async fn preserves_existing_ai_enriched_narratives_across_append_waves() {
+        let csv1 = "No,Link_URL,Traffic\n1,https://stock.adobe.com/search?k=cute+panda+mascot,Hidden Gem";
+        let opts = ProcessCsvBatchOptions {
+            agency_id: "adobe-stock".to_string(),
+            agency_name: "Adobe Stock".to_string(),
+            category_id: "adobe-stock__vector".to_string(),
+            category_name: "Vector".to_string(),
+            merge_mode: "append".to_string(),
+            data_lag_months: 3,
+            ai_provider: "none".to_string(),
+            gemini_api_keys: vec![],
+            gemini_model: None,
+            ollama_base_url: None,
+            ollama_model: None,
+            max_ai_keywords: None,
+            available_tools: default_studio_tool_briefs(),
+            reference_year_month: Some((2026, 12)),
+        };
+
+        let mut b1 = process_csv_batch_to_bundle(
+            &[CsvInputSource {
+                file_name: "w1.csv".to_string(),
+                content: csv1.to_string(),
+            }],
+            None,
+            &opts,
+        )
+        .await
+        .unwrap();
+
+        b1.snapshot.keywords[0].ai_enriched = true;
+        b1.snapshot.keywords[0].why_it_matters = "Custom Gemini Strategic Insight".to_string();
+        b1.snapshot.ai_model_used = Some("gemini:gemini-2.5-flash".to_string());
+
+        let csv2 = "No,Link_URL,Traffic\n1,https://stock.adobe.com/search?k=cute+panda+mascot,4500";
+        let b2 = process_csv_batch_to_bundle(
+            &[CsvInputSource {
+                file_name: "w2.csv".to_string(),
+                content: csv2.to_string(),
+            }],
+            Some(&b1.snapshot),
+            &opts,
+        )
+        .await
+        .unwrap();
+
+        let panda = &b2.snapshot.keywords[0];
+        assert!(panda.ai_enriched);
+        assert_eq!(panda.batch_appearances, 2);
+        assert_eq!(panda.why_it_matters, "Custom Gemini Strategic Insight");
+        assert_eq!(b2.snapshot.audit.ai_enriched_count, 1);
     }
 }

@@ -1714,7 +1714,7 @@ impl AdminApiClient {
         let resp = self
             .http
             .post(url)
-            .timeout(Duration::from_secs(60))
+            .timeout(Duration::from_secs(120))
             .header(ACCEPT, "application/json")
             .header(CONTENT_TYPE, "application/json")
             .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
@@ -1750,7 +1750,7 @@ impl AdminApiClient {
         let resp = self
             .http
             .get(url)
-            .timeout(Duration::from_secs(45))
+            .timeout(Duration::from_secs(90))
             .header(ACCEPT, "application/json")
             .header(AUTHORIZATION, format!("Bearer {}", api_key.trim()))
             .send()

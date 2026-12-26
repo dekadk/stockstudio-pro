@@ -1411,6 +1411,71 @@ export const MarketInsightPage: React.FC<MarketInsightPageProps> = ({
                 </p>
               </div>
 
+              {preview.forecast_3m && preview.forecast_3m.length > 0 && (
+                <div className="space-y-2.5 rounded-lg border border-surface-700 bg-surface-950 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                      <TrendingUp className="h-3.5 w-3.5 text-brand-orange" />
+                      <span>3-Month Forward Demand Forecast (CSV + Event Calendar)</span>
+                    </div>
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {(preview.overview.upcoming_peak_count ?? 0).toLocaleString()} upcoming peak CSV ideas
+                    </span>
+                  </div>
+                  <div className="grid gap-2.5 sm:grid-cols-3">
+                    {preview.forecast_3m.map((fm) => (
+                      <div
+                        key={fm.month_offset}
+                        className={`rounded-lg border p-2.5 ${
+                          fm.month_offset === 2
+                            ? "border-brand-orange/40 bg-brand-orange/5"
+                            : "border-surface-800 bg-surface-900/70"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-white">
+                            {fm.month_label}
+                          </span>
+                          <span className="rounded bg-surface-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-orange">
+                            Score {fm.demand_score}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[10px] font-semibold text-emerald-300">
+                          {fm.upload_window_badge}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {fm.calendar_events.slice(0, 3).map((ev) => (
+                            <span
+                              key={ev}
+                              className="rounded bg-surface-800 px-1.5 py-0.5 text-[10px] text-slate-300"
+                            >
+                              {ev}
+                            </span>
+                          ))}
+                        </div>
+                        <p className="mt-1.5 text-[10px] text-slate-400">
+                          {fm.matched_csv_count > 0
+                            ? `${fm.matched_csv_count} CSV seasonal matches (${fm.hidden_gem_count} Gems)`
+                            : "Evergreen CSV momentum picks"}
+                        </p>
+                        {fm.top_csv_picks.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {fm.top_csv_picks.slice(0, 3).map((pk) => (
+                              <span
+                                key={pk.keyword_id}
+                                className="rounded border border-surface-700 bg-surface-950 px-1.5 py-0.5 text-[10px] text-white"
+                              >
+                                {pk.keyword}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="max-h-64 overflow-y-auto rounded-lg border border-surface-700 bg-surface-950">
                 <table className="w-full text-left text-xs">
                   <thead className="sticky top-0 bg-surface-800 text-[10px] uppercase tracking-wider text-slate-400">

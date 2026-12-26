@@ -1624,3 +1624,260 @@ button.mi-kpi-card:hover {
   line-height: 1.6;
   color: var(--ss-text-secondary);
 }
+
+/* ============================================================================
+   3-MONTH FORWARD DEMAND FORECAST (CSV SIGNALS + EVENT CALENDAR)
+   Flat-matte dark editorial cards with tabular numeric indices & 1-click tools
+   ============================================================================ */
+
+.mi-forecast-section {
+  background: var(--ss-bg-card);
+  border: 1px solid var(--ss-border);
+  border-radius: var(--ss-radius-card);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mi-forecast-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mi-forecast-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ss-text-primary);
+}
+
+.mi-forecast-pill-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(254, 147, 0, 0.10);
+  border: 1px solid rgba(254, 147, 0, 0.30);
+  color: var(--ss-orange);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.mi-forecast-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ss-text-secondary);
+}
+
+.mi-forecast-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+@media (max-width: 1120px) {
+  .mi-forecast-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.mi-forecast-card {
+  background: #15181e;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  padding: 14px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 160ms ease, transform 160ms ease;
+}
+
+.mi-forecast-card:hover {
+  border-color: rgba(255, 255, 255, 0.16);
+  transform: translateY(-1px);
+}
+
+.mi-forecast-card.is-prime {
+  background: #171a21;
+  border-color: rgba(254, 147, 0, 0.36);
+}
+
+.mi-forecast-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mi-forecast-window-badge {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ss-success);
+  margin-bottom: 3px;
+}
+
+.mi-forecast-card.is-prime .mi-forecast-window-badge {
+  color: var(--ss-orange);
+}
+
+.mi-forecast-month-title {
+  margin: 0;
+  font-family: var(--ss-font-display, "Space Grotesk", sans-serif);
+  font-size: 16px;
+  font-weight: 700;
+  color: #f3f4f6;
+  line-height: 1.2;
+}
+
+.mi-forecast-score-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 4px 9px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.mi-forecast-score-pill span {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ss-text-muted);
+}
+
+.mi-forecast-score-pill strong {
+  font-family: var(--ss-font-mono, "JetBrains Mono", monospace);
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ss-orange);
+  line-height: 1.15;
+}
+
+.mi-forecast-advice {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--ss-text-secondary);
+}
+
+.mi-forecast-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mi-forecast-event-chip {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: #1c2028;
+  color: #d6dae2;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.mi-forecast-event-chip:hover {
+  border-color: rgba(254, 147, 0, 0.45);
+  background: rgba(254, 147, 0, 0.09);
+  color: #ffffff;
+}
+
+.mi-forecast-picks-head {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ss-text-muted);
+  padding-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.mi-forecast-picks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mi-forecast-pick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.mi-forecast-pick-row:hover {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+.mi-forecast-pick-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mi-forecast-pick-kw {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ss-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mi-forecast-pick-sig {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ss-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mi-forecast-pick-sig.is-gem {
+  color: var(--ss-orange);
+}
+
+.mi-forecast-pick-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+
+.mi-forecast-empty {
+  margin: 4px 0;
+  font-size: 11.5px;
+  color: var(--ss-text-muted);
+}
+
+.mi-forecast-card-foot {
+  margin-top: auto;
+  padding-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}

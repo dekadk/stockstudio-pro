@@ -23,8 +23,8 @@ use crate::market_engine::{
     check_ollama_status, decode_gzip_base64_snapshot, default_studio_tool_briefs,
     mask_api_key_preview, parse_and_clean_api_keys, process_csv_batch_to_bundle,
     read_csv_files_from_paths, CsvInputSource, GeminiKeyPoolStatusDto, MarketDatasetAudit,
-    MarketDatasetOverview, MarketKeywordItem, MarketTopicCluster, OllamaStatusDto,
-    PreparedPublishBundle, ProcessCsvBatchOptions, StudioToolBrief,
+    MarketDatasetOverview, MarketKeywordItem, MarketMonthlyForecast, MarketTopicCluster,
+    OllamaStatusDto, PreparedPublishBundle, ProcessCsvBatchOptions, StudioToolBrief,
 };
 use crate::clipboard::{
     copy_secret_with_auto_clear, SystemClipboard, DEFAULT_CLIPBOARD_CLEAR_SECS,
@@ -1389,6 +1389,7 @@ pub struct MarketBatchPreviewDto {
     pub audit: MarketDatasetAudit,
     pub overview: MarketDatasetOverview,
     pub topics: Vec<MarketTopicCluster>,
+    pub forecast_3m: Vec<MarketMonthlyForecast>,
     pub sample_keywords: Vec<MarketKeywordItem>,
     pub published: bool,
     pub publish_result: Option<AdminMarketPublishResponse>,
@@ -1810,6 +1811,7 @@ pub async fn process_market_csv_batch(
         audit: bundle.snapshot.audit,
         overview: bundle.snapshot.overview,
         topics: bundle.snapshot.topics,
+        forecast_3m: bundle.snapshot.forecast_3m,
         sample_keywords: bundle.snapshot.keywords.into_iter().take(30).collect(),
         published,
         publish_result,
