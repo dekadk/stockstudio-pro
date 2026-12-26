@@ -48,10 +48,7 @@ impl MarketBrowserInner {
     }
 
     fn current_url(&self) -> String {
-        self.history
-            .get(self.cursor)
-            .cloned()
-            .unwrap_or_default()
+        self.history.get(self.cursor).cloned().unwrap_or_default()
     }
 
     fn can_go_back(&self) -> bool {
@@ -423,11 +420,7 @@ pub fn resize<R: Runtime>(
         .operation
         .lock()
         .map_err(|_| "market browser state unavailable".to_string())?;
-    let is_visible = state
-        .inner
-        .lock()
-        .map(|g| g.is_visible)
-        .unwrap_or(false);
+    let is_visible = state.inner.lock().map(|g| g.is_visible).unwrap_or(false);
     if !is_visible {
         return Ok(());
     }

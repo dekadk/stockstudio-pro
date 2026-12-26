@@ -1118,12 +1118,7 @@ fn filter_safe_tools(tools: Vec<StudioToolRemote>) -> Vec<StudioToolRemote> {
                     Some(trimmed.to_string())
                 }
             });
-            tool.help_description = tool
-                .help_description
-                .trim()
-                .chars()
-                .take(1000)
-                .collect();
+            tool.help_description = tool.help_description.trim().chars().take(1000).collect();
             tool
         })
         .collect()

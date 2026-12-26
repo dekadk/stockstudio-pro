@@ -456,7 +456,10 @@ async fn navigate_market_browser(
     url: String,
 ) -> Result<market_browser::MarketBrowserNavState, String> {
     let operation_app = app.clone();
-    run_on_ui_thread(&app, move || market_browser::navigate_to_url(&operation_app, url)).await
+    run_on_ui_thread(&app, move || {
+        market_browser::navigate_to_url(&operation_app, url)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -465,7 +468,10 @@ async fn control_market_browser(
     action: String,
 ) -> Result<market_browser::MarketBrowserNavState, String> {
     let operation_app = app.clone();
-    run_on_ui_thread(&app, move || market_browser::control(&operation_app, action)).await
+    run_on_ui_thread(&app, move || {
+        market_browser::control(&operation_app, action)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1426,8 +1432,7 @@ mod tests {
             Some("LYNK-20261221-88912")
         );
 
-        let checkout =
-            url::Url::parse("https://lynk.id/dekadk/vp3wodg1lege/checkout").unwrap();
+        let checkout = url::Url::parse("https://lynk.id/dekadk/vp3wodg1lege/checkout").unwrap();
         assert_eq!(extract_lynk_ref_id_from_url(&checkout), None);
     }
 }

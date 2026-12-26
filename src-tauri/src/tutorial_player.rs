@@ -76,10 +76,7 @@ pub fn is_allowed_tutorial_navigation(url: &Url, allowed_port: u16) -> bool {
         "https" => {
             url.username().is_empty()
                 && url.password().is_none()
-                && url
-                    .host_str()
-                    .map(is_allowed_youtube_host)
-                    .unwrap_or(false)
+                && url.host_str().map(is_allowed_youtube_host).unwrap_or(false)
         }
         _ => false,
     }
@@ -126,7 +123,8 @@ fn handle_loopback_client(mut stream: TcpStream, port: u16) {
     let path_and_query = parts.next().unwrap_or("");
 
     if method != "GET" && method != "HEAD" {
-        let resp = "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let resp =
+            "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         let _ = stream.write_all(resp.as_bytes());
         return;
     }
@@ -321,7 +319,13 @@ mod tests {
             validate_youtube_video_id("  abc_123-XYZ  ").as_deref(),
             Ok("abc_123-XYZ")
         );
-        for bad in ["", "short", "too_long_video_id", "bad/id12345", "bad?id12345"] {
+        for bad in [
+            "",
+            "short",
+            "too_long_video_id",
+            "bad/id12345",
+            "bad?id12345",
+        ] {
             assert!(validate_youtube_video_id(bad).is_err(), "{bad}");
         }
     }
@@ -377,6 +381,9 @@ mod tests {
             .unwrap();
         let mut bad_resp = String::new();
         bad_stream.read_to_string(&mut bad_resp).unwrap();
-        assert!(bad_resp.starts_with("HTTP/1.1 400 Bad Request"), "{bad_resp}");
+        assert!(
+            bad_resp.starts_with("HTTP/1.1 400 Bad Request"),
+            "{bad_resp}"
+        );
     }
 }

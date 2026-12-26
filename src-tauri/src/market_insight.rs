@@ -29,21 +29,17 @@ use tauri::{path::BaseDirectory, AppHandle, Manager, Runtime};
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const MARKET_BLOCKED_EXACT_TOKENS: &[&str] = &[
-    "teen",
-    "teens",
-    "female",
-    "females",
-    "lesbian",
-    "lesbians",
-    "hot",
-    "mom",
-    "moms",
+    "teen", "teens", "female", "females", "lesbian", "lesbians", "hot", "mom", "moms",
 ];
 
 fn is_blocked_market_keyword(keyword: &str, source_url: Option<&str>) -> bool {
     let combined = match source_url {
         Some(url) if !url.trim().is_empty() => {
-            format!("{} {}", keyword.to_ascii_lowercase(), url.to_ascii_lowercase())
+            format!(
+                "{} {}",
+                keyword.to_ascii_lowercase(),
+                url.to_ascii_lowercase()
+            )
         }
         _ => keyword.to_ascii_lowercase(),
     };
@@ -1294,7 +1290,8 @@ fn build_live_three_month_forecast(
 
         let volume_bonus = (matched_csv_count.min(25) as i32) / 3;
         let gem_bonus = (hidden_gem_count.min(12) as i32) / 2;
-        let demand_score = (avg_top_opp + window_bonus + volume_bonus + gem_bonus).clamp(60, 98) as u8;
+        let demand_score =
+            (avg_top_opp + window_bonus + volume_bonus + gem_bonus).clamp(60, 98) as u8;
 
         let top_tool = tool_votes
             .into_iter()
