@@ -275,6 +275,47 @@ interface Frame2dLayerEntry {
   hasBounds: boolean
 }
 
+const knownSceneLayersOrder: string[] = []
+const knownSceneLayersMeta = new Map<
+  string,
+  { id: string; label: string; kind: MotionLayerKind; lockedByDefault: boolean }
+>()
+
+function mergeWithKnownSceneLayers(
+  frameDescriptors: MotionLayerDescriptor[]
+): MotionLayerDescriptor[] {
+  const liveById = new Map<string, MotionLayerDescriptor>()
+  for (const d of frameDescriptors) {
+    liveById.set(d.id, d)
+    if (!knownSceneLayersMeta.has(d.id)) {
+      knownSceneLayersMeta.set(d.id, {
+        id: d.id,
+        label: d.label,
+        kind: d.kind,
+        lockedByDefault: Boolean(d.lockedByDefault),
+      })
+      knownSceneLayersOrder.push(d.id)
+    } else {
+      const existing = knownSceneLayersMeta.get(d.id)!
+      if (d.label && d.label !== existing.label) {
+        existing.label = d.label
+      }
+    }
+  }
+  return knownSceneLayersOrder.map((id) => {
+    const live = liveById.get(id)
+    if (live) return live
+    const meta = knownSceneLayersMeta.get(id)!
+    return {
+      id: meta.id,
+      label: meta.label,
+      kind: meta.kind,
+      lockedByDefault: meta.lockedByDefault,
+      boundsNorm: null,
+    }
+  })
+}
+
 let layerOverrides: MotionLayerOverridesMap = {}
 let latestLayerDescriptors: MotionLayerDescriptor[] = []
 let lastLayersReportMs = 0
@@ -1927,7 +1968,7 @@ function renderSingleFrame(timeSec: number, scaleFactor = 1): boolean {
       ctx2d.clearRect(0, 0, canvasWidth, canvasHeight)
       activeModule.renderAt(api.t as number, api)
       ctx2d.restore()
-      latestLayerDescriptors = buildDescriptorsFromFrame2d()
+      latestLayerDescriptors = mergeWithKnownSceneLayers(buildDescriptorsFromFrame2d())
     } else if (activeDimension === "3d" && glRenderer && glScene && glCamera) {
       if (transparentBg) {
         glScene.background = null
@@ -1935,7 +1976,7 @@ function renderSingleFrame(timeSec: number, scaleFactor = 1): boolean {
       }
       activeModule.renderAt(api.t as number, api)
       const layerPass = apply3dLayersAndCollectBounds(api.t as number, safeDur)
-      latestLayerDescriptors = layerPass.descriptors
+      latestLayerDescriptors = mergeWithKnownSceneLayers(layerPass.descriptors)
       try {
         glRenderer.render(glScene, glCamera)
       } finally {
@@ -2977,6 +3018,8 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
 
   disposeThreeResources()
   explicit3dLayers.clear()
+  knownSceneLayersOrder.length = 0
+  knownSceneLayersMeta.clear()
   latestLayerDescriptors = []
   layerOverrides = msg.layerOverrides ? { ...msg.layerOverrides } : {}
   ctx2d = null

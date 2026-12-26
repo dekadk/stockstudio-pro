@@ -296,6 +296,18 @@ export default function MotionStudioPanel({
   } | null>(null)
   const rafLayerSyncRef = useRef<number | null>(null)
   const pendingLayerOverridesRef = useRef<MotionLayerOverridesMap | null>(null)
+  const [timelineCollapsed, setTimelineCollapsed] = useState(false)
+  const rulerLaneRef = useRef<HTMLDivElement | null>(null)
+  const scrubbingRulerRef = useRef(false)
+  const clipDragRef = useRef<{
+    mode: "trim-in" | "trim-out" | "move"
+    layerId: string
+    startClientX: number
+    laneWidth: number
+    origIn: number
+    origOut: number
+  } | null>(null)
+  const [activeClipDragId, setActiveClipDragId] = useState<string | null>(null)
 
   // Frame Annotator (`pin` | `box` | `pencil`)
   const [annotatorTool, setAnnotatorTool] = useState<MotionAnnotationTool>(
@@ -926,6 +938,237 @@ export default function MotionStudioPanel({
     },
     [layerOverrides]
   )
+
+  const isLayerVisible = useCallback(
+    (layer: MotionLayerDescriptor): boolean =>
+      layerOverrides[layer.id]?.visible !== false,
+    [layerOverrides]
+  )
+
+  const orderedTimelineTracks = useMemo(() => {
+    const priority: Record<MotionLayerDescriptor["kind"], number> = {
+      text: 0,
+      fx: 1,
+      hero: 2,
+      background: 3,
+    }
+    return [...discoveredLayers].sort(
+      (a, b) => priority[a.kind] - priority[b.kind]
+    )
+  }, [discoveredLayers])
+
+  const getLayerTiming = useCallback(
+    (
+      layer: MotionLayerDescriptor
+    ): { inSec: number; outSec: number; isTrimmed: boolean } => {
+      const dur = Math.max(0.5, config.durationSec)
+      const minSpan = Math.min(dur, Math.max(0.2, 2 / config.fps))
+      const rawIn = layerOverrides[layer.id]?.inSec
+      const rawOut = layerOverrides[layer.id]?.outSec
+      const outSec =
+        typeof rawOut === "number"
+          ? Math.max(minSpan, Math.min(dur, rawOut))
+          : dur
+      const inSec =
+        typeof rawIn === "number"
+          ? Math.max(0, Math.min(outSec - minSpan, rawIn))
+          : 0
+      const isTrimmed = inSec > 0.005 || outSec < dur - 0.005
+      return { inSec, outSec, isTrimmed }
+    },
+    [config.durationSec, config.fps, layerOverrides]
+  )
+
+  const formatRulerTick = (sec: number): string => {
+    const s = Math.max(0, Math.round(sec))
+    const mins = Math.floor(s / 60)
+    const rem = s % 60
+    return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`
+  }
+
+  const toggleLayerVisibility = useCallback(
+    (layer: MotionLayerDescriptor) => {
+      const nextVisible = !isLayerVisible(layer)
+      setLayerOverrides((prev) => {
+        const cur = { ...(prev[layer.id] || {}) }
+        if (nextVisible) delete cur.visible
+        else cur.visible = false
+        const next: MotionLayerOverridesMap = { ...prev }
+        if (Object.keys(cur).length === 0) delete next[layer.id]
+        else next[layer.id] = cur
+        postToSandbox({ type: "MOTION_UPDATE_LAYERS", layerOverrides: next })
+        return next
+      })
+      if (!nextVisible && hoveredLayerId === layer.id) {
+        setHoveredLayerId(null)
+      }
+    },
+    [hoveredLayerId, isLayerVisible, postToSandbox]
+  )
+
+  const toggleLayerLock = useCallback(
+    (layer: MotionLayerDescriptor) => {
+      const nextLocked = !isLayerLocked(layer)
+      setLayerOverrides((prev) => {
+        const cur = { ...(prev[layer.id] || {}) }
+        if (nextLocked === Boolean(layer.lockedByDefault)) delete cur.locked
+        else cur.locked = nextLocked
+        const next: MotionLayerOverridesMap = { ...prev }
+        if (Object.keys(cur).length === 0) delete next[layer.id]
+        else next[layer.id] = cur
+        postToSandbox({ type: "MOTION_UPDATE_LAYERS", layerOverrides: next })
+        return next
+      })
+      if (nextLocked && selectedLayerId === layer.id) {
+        setSelectedLayerId(null)
+      }
+    },
+    [isLayerLocked, postToSandbox, selectedLayerId]
+  )
+
+  const resetLayerTiming = useCallback(
+    (layerId: string) => {
+      setLayerOverrides((prev) => {
+        const cur = { ...(prev[layerId] || {}) }
+        delete cur.inSec
+        delete cur.outSec
+        const next: MotionLayerOverridesMap = { ...prev }
+        if (Object.keys(cur).length === 0) delete next[layerId]
+        else next[layerId] = cur
+        postToSandbox({ type: "MOTION_UPDATE_LAYERS", layerOverrides: next })
+        return next
+      })
+      showToast("Durasi layer dikembalikan ke penuh.")
+    },
+    [postToSandbox, showToast]
+  )
+
+  const timeFromLaneClientX = useCallback(
+    (clientX: number): number => {
+      const el = rulerLaneRef.current
+      if (!el) return currentTime
+      const rect = el.getBoundingClientRect()
+      if (rect.width <= 0) return currentTime
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+      return Math.round(ratio * config.durationSec * config.fps) / config.fps
+    },
+    [config.durationSec, config.fps, currentTime]
+  )
+
+  const handleRulerPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
+    ev.currentTarget.setPointerCapture(ev.pointerId)
+    scrubbingRulerRef.current = true
+    seekTo(timeFromLaneClientX(ev.clientX), false)
+  }
+
+  const handleRulerPointerMove = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (!scrubbingRulerRef.current) return
+    seekTo(timeFromLaneClientX(ev.clientX), false)
+  }
+
+  const handleRulerPointerUp = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (!scrubbingRulerRef.current) return
+    try {
+      ev.currentTarget.releasePointerCapture(ev.pointerId)
+    } catch {}
+    scrubbingRulerRef.current = false
+  }
+
+  const handleClipPointerDown = (
+    ev: React.PointerEvent<HTMLDivElement>,
+    layer: MotionLayerDescriptor,
+    mode: "trim-in" | "trim-out" | "move"
+  ) => {
+    if (isLayerLocked(layer)) return
+    ev.stopPropagation()
+    const laneEl = ev.currentTarget.closest(".ms2-nle-track-lane") as HTMLElement | null
+    const laneWidth = laneEl?.getBoundingClientRect().width ?? 0
+    if (laneWidth <= 0) return
+    const { inSec, outSec } = getLayerTiming(layer)
+    setSelectedLayerId(layer.id)
+    setAnnotatorTool("none")
+    const captureTarget =
+      (ev.currentTarget.closest(".ms2-nle-clip") as HTMLElement | null) ?? ev.currentTarget
+    captureTarget.setPointerCapture(ev.pointerId)
+    clipDragRef.current = {
+      mode,
+      layerId: layer.id,
+      startClientX: ev.clientX,
+      laneWidth,
+      origIn: inSec,
+      origOut: outSec,
+    }
+    setActiveClipDragId(layer.id)
+  }
+
+  const handleClipPointerMove = (ev: React.PointerEvent<HTMLDivElement>) => {
+    const drag = clipDragRef.current
+    if (!drag) return
+    ev.stopPropagation()
+    const dur = Math.max(0.5, config.durationSec)
+    const minSpan = Math.min(dur, Math.max(0.2, 2 / config.fps))
+    const dt = ((ev.clientX - drag.startClientX) / Math.max(1, drag.laneWidth)) * dur
+    const snap = (val: number) => {
+      if (Math.abs(val) < 0.07) return 0
+      if (Math.abs(val - dur) < 0.07) return dur
+      if (Math.abs(val - currentTime) < 0.07) return currentTime
+      return Math.round(val * config.fps) / config.fps
+    }
+
+    let nextIn = drag.origIn
+    let nextOut = drag.origOut
+    if (drag.mode === "trim-in") {
+      nextOut = drag.origOut
+      nextIn = Math.max(0, Math.min(nextOut - minSpan, snap(drag.origIn + dt)))
+    } else if (drag.mode === "trim-out") {
+      nextIn = drag.origIn
+      nextOut = Math.min(dur, Math.max(nextIn + minSpan, snap(drag.origOut + dt)))
+    } else {
+      const span = drag.origOut - drag.origIn
+      const rawIn = Math.max(0, Math.min(dur - span, drag.origIn + dt))
+      nextIn = Math.round(rawIn * config.fps) / config.fps
+      nextOut = Math.min(dur, nextIn + span)
+    }
+
+    setLayerOverrides((prev) => {
+      const cur = { ...(prev[drag.layerId] || {}) }
+      if (nextIn <= 0.005 && nextOut >= dur - 0.005) {
+        delete cur.inSec
+        delete cur.outSec
+      } else {
+        cur.inSec = nextIn
+        cur.outSec = nextOut
+      }
+      const next: MotionLayerOverridesMap = { ...prev }
+      if (Object.keys(cur).length === 0) delete next[drag.layerId]
+      else next[drag.layerId] = cur
+      scheduleLayerSyncToSandbox(next)
+      return next
+    })
+  }
+
+  const handleClipPointerUp = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (!clipDragRef.current) return
+    ev.stopPropagation()
+    try {
+      ev.currentTarget.releasePointerCapture(ev.pointerId)
+    } catch {}
+    clipDragRef.current = null
+    setActiveClipDragId(null)
+  }
+
+  const rulerMajorTicks = useMemo(() => {
+    const dur = Math.max(0.5, config.durationSec)
+    const step = dur <= 8 ? 1 : dur <= 16 ? 2 : 5
+    const ticks: number[] = []
+    for (let s = 0; s <= dur + 0.001; s += step) {
+      ticks.push(Math.min(dur, Number(s.toFixed(2))))
+    }
+    if (ticks[ticks.length - 1] < dur - 0.25) {
+      ticks.push(dur)
+    }
+    return ticks
+  }, [config.durationSec])
 
   const formatTimecode = (sec: number): string => {
     const safe = Math.max(0, sec)
@@ -2425,6 +2668,23 @@ export default function MotionStudioPanel({
                         <circle cx="12" cy="13" r="3" />
                       </svg>
                     </button>
+                    <button
+                      type="button"
+                      className={`ms2-dock-btn ${!timelineCollapsed ? "is-active" : ""}`}
+                      title={
+                        timelineCollapsed
+                          ? "Tampilkan Multi-Track Timeline"
+                          : "Sembunyikan Multi-Track Timeline"
+                      }
+                      aria-label="Toggle multi-track timeline"
+                      onClick={() => setTimelineCollapsed((prev) => !prev)}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                        <line x1="3" y1="14" x2="21" y2="14" />
+                        <line x1="9" y1="14" x2="9" y2="20" />
+                      </svg>
+                    </button>
                   </div>
 
                   <div className="ms2-dock-pill is-tools" role="toolbar" aria-label="Canvas edit tools">
@@ -2487,84 +2747,309 @@ export default function MotionStudioPanel({
                   </div>
                 </div>
 
-                {/* Compact Scrubber & Layer Chip Strip (Foundation for Stage 2 Multi-Track Timeline) */}
-                <div className="ms2-timeline-bar">
-                  <div className="ms2-scrubber-wrap">
-                    <input
-                      type="range"
-                      className="ms2-scrubber"
-                      aria-label="Timeline scrubber"
-                      min={0}
-                      max={config.durationSec}
-                      step={1 / config.fps}
-                      value={Math.min(currentTime, config.durationSec)}
-                      onChange={(e) => seekTo(Number(e.target.value), false)}
-                    />
-                    {revisionNotes.map((n, idx) => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        className="ms2-timeline-pin-tick"
-                        style={{
-                          left: `${Math.min(
-                            100,
-                            Math.max(0, (n.timeSec / Math.max(0.1, config.durationSec)) * 100)
-                          )}%`,
-                        }}
-                        title={`#${idx + 1} @ ${n.timeSec.toFixed(2)}s`}
-                        onClick={() => seekTo(n.timeSec, false)}
-                      >
-                        {idx + 1}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="ms2-layer-strip">
-                    <div className="ms2-layer-chips">
-                      {discoveredLayers.length === 0 ? (
-                        <span className="ms2-layer-empty">
-                          Arahkan kursor ke objek atau teks untuk hold &amp; geser posisi
-                        </span>
-                      ) : (
-                        discoveredLayers.map((layer) => {
-                          const locked = isLayerLocked(layer)
-                          const isSelected = selectedLayerId === layer.id
-                          return (
-                            <button
-                              key={layer.id}
-                              type="button"
-                              className={`ms2-layer-chip ${isSelected ? "is-selected" : ""} ${
-                                locked ? "is-locked" : ""
-                              }`}
-                              onClick={() => {
-                                if (!locked) {
-                                  setAnnotatorTool("none")
-                                  setSelectedLayerId((prev) =>
-                                    prev === layer.id ? null : layer.id
-                                  )
-                                }
-                              }}
-                              title={
-                                locked
-                                  ? `${layer.label} (terkunci)`
-                                  : `Pilih layer ${layer.label} untuk digeser`
-                              }
-                            >
-                              <span className="ms2-layer-chip-glyph">
-                                {getLayerGlyph(layer.kind)}
-                              </span>
-                              <span>{layer.label}</span>
-                              {locked && <span className="ms2-layer-chip-lock">🔒</span>}
-                            </button>
-                          )
-                        })
-                      )}
+                {/* Filmora-Style Multi-Track Layer Timeline */}
+                {timelineCollapsed ? (
+                  <div className="ms2-timeline-collapsed-bar">
+                    <div className="ms2-scrubber-wrap" style={{ flex: 1 }}>
+                      <input
+                        type="range"
+                        className="ms2-scrubber"
+                        aria-label="Timeline scrubber"
+                        min={0}
+                        max={config.durationSec}
+                        step={1 / config.fps}
+                        value={Math.min(currentTime, config.durationSec)}
+                        onChange={(e) => seekTo(Number(e.target.value), false)}
+                      />
                     </div>
-                    <div className="ms2-time-readout tabular-nums">
+                    <span className="ms2-time-readout tabular-nums">
                       Frame {currentFrame} / {totalFrames}
+                    </span>
+                    <button
+                      type="button"
+                      className="ms2-nle-expand-btn"
+                      onClick={() => setTimelineCollapsed(false)}
+                    >
+                      Tracks ({orderedTimelineTracks.length}) ▴
+                    </button>
+                  </div>
+                ) : (
+                  <div className="ms2-nle-timeline">
+                    <div className="ms2-nle-board">
+                      {/* Header Row: Track Count + Timecode Ruler */}
+                      <div className="ms2-nle-top-row">
+                        <div className="ms2-nle-corner">
+                          <span className="ms2-nle-corner-title">
+                            TRACKS ({orderedTimelineTracks.length})
+                          </span>
+                          <span className="ms2-nle-corner-frame tabular-nums">
+                            F{currentFrame}/{totalFrames}
+                          </span>
+                        </div>
+                        <div
+                          ref={rulerLaneRef}
+                          className="ms2-nle-ruler"
+                          onPointerDown={handleRulerPointerDown}
+                          onPointerMove={handleRulerPointerMove}
+                          onPointerUp={handleRulerPointerUp}
+                          onPointerCancel={handleRulerPointerUp}
+                          title="Klik atau geser untuk pindah waktu / frame"
+                        >
+                          {rulerMajorTicks.map((sec) => {
+                            const pct =
+                              (sec / Math.max(0.5, config.durationSec)) * 100
+                            return (
+                              <span
+                                key={`tick-${sec}`}
+                                className={`ms2-nle-tick ${
+                                  pct > 96 ? "is-end" : pct < 2 ? "is-start" : ""
+                                }`}
+                                style={{ left: `${pct}%` }}
+                              >
+                                <span className="ms2-nle-tick-label tabular-nums">
+                                  {formatRulerTick(sec)}
+                                </span>
+                                <span className="ms2-nle-tick-mark" />
+                              </span>
+                            )
+                          })}
+
+                          {revisionNotes.map((n, idx) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              className="ms2-nle-note-tick"
+                              style={{
+                                left: `${Math.min(
+                                  100,
+                                  Math.max(
+                                    0,
+                                    (n.timeSec / Math.max(0.1, config.durationSec)) * 100
+                                  )
+                                )}%`,
+                              }}
+                              title={`Catatan #${idx + 1} @ ${n.timeSec.toFixed(2)}s`}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                seekTo(n.timeSec, false)
+                              }}
+                            >
+                              {idx + 1}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Track Rows Body */}
+                      <div className="ms2-nle-tracks-scroll">
+                        {orderedTimelineTracks.length === 0 ? (
+                          <div className="ms2-nle-empty">
+                            Belum ada layer terdeteksi — putar scene atau arahkan kursor ke kanvas.
+                          </div>
+                        ) : (
+                          orderedTimelineTracks.map((layer, idx) => {
+                            const trackNum = orderedTimelineTracks.length - idx
+                            const locked = isLayerLocked(layer)
+                            const visible = isLayerVisible(layer)
+                            const isSelected = selectedLayerId === layer.id
+                            const { inSec, outSec, isTrimmed } = getLayerTiming(layer)
+                            const dur = Math.max(0.5, config.durationSec)
+                            const leftPct = (inSec / dur) * 100
+                            const widthPct = Math.max(
+                              2,
+                              ((outSec - inSec) / dur) * 100
+                            )
+                            const isDragging = activeClipDragId === layer.id
+
+                            return (
+                              <div
+                                key={layer.id}
+                                className={`ms2-nle-row ${
+                                  isSelected ? "is-selected" : ""
+                                } ${!visible ? "is-hidden" : ""}`}
+                              >
+                                <div className="ms2-nle-track-head">
+                                  <span
+                                    className={`ms2-nle-track-badge kind-${layer.kind}`}
+                                    title={`Track ${trackNum} · ${layer.kind.toUpperCase()}`}
+                                  >
+                                    {trackNum}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="ms2-nle-track-name"
+                                    onClick={() => {
+                                      setAnnotatorTool("none")
+                                      if (!locked) {
+                                        setSelectedLayerId((prev) =>
+                                          prev === layer.id ? null : layer.id
+                                        )
+                                      }
+                                    }}
+                                    title={layer.label}
+                                  >
+                                    <span className="ms2-nle-track-glyph">
+                                      {getLayerGlyph(layer.kind)}
+                                    </span>
+                                    <span className="ms2-nle-track-text">
+                                      {layer.label}
+                                    </span>
+                                  </button>
+                                  <div className="ms2-nle-track-actions">
+                                    <button
+                                      type="button"
+                                      className={`ms2-nle-icon-btn ${
+                                        locked ? "is-active-lock" : ""
+                                      }`}
+                                      onClick={() => toggleLayerLock(layer)}
+                                      title={
+                                        locked
+                                          ? "Buka kunci layer"
+                                          : "Kunci layer (agar tidak tergeser)"
+                                      }
+                                      aria-label={locked ? "Unlock layer" : "Lock layer"}
+                                    >
+                                      {locked ? (
+                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                                          <rect x="4" y="11" width="16" height="10" rx="2" />
+                                          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+                                        </svg>
+                                      ) : (
+                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                          <rect x="4" y="11" width="16" height="10" rx="2" />
+                                          <path d="M8 11V7a4 4 0 0 1 7.6-1.7" />
+                                        </svg>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={`ms2-nle-icon-btn ${
+                                        !visible ? "is-active-hide" : ""
+                                      }`}
+                                      onClick={() => toggleLayerVisibility(layer)}
+                                      title={
+                                        visible
+                                          ? "Sembunyikan layer (Hide)"
+                                          : "Tampilkan layer (Show)"
+                                      }
+                                      aria-label={visible ? "Hide layer" : "Show layer"}
+                                    >
+                                      {visible ? (
+                                        <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                          <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" />
+                                          <circle cx="12" cy="12" r="2.6" />
+                                        </svg>
+                                      ) : (
+                                        <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                          <path d="M17.94 17.94A10.9 10.9 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94" />
+                                          <path d="M9.9 4.24A10.9 10.9 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19" />
+                                          <line x1="2" y1="2" x2="22" y2="22" />
+                                        </svg>
+                                      )}
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div
+                                  className="ms2-nle-track-lane"
+                                  onPointerDown={handleRulerPointerDown}
+                                  onPointerMove={handleRulerPointerMove}
+                                  onPointerUp={handleRulerPointerUp}
+                                  onPointerCancel={handleRulerPointerUp}
+                                >
+                                  <div
+                                    className={`ms2-nle-clip kind-${layer.kind} ${
+                                      isSelected ? "is-selected" : ""
+                                    } ${locked ? "is-locked" : ""} ${
+                                      !visible ? "is-hidden" : ""
+                                    } ${isTrimmed ? "is-trimmed" : ""} ${
+                                      isDragging ? "is-dragging" : ""
+                                    }`}
+                                    style={{
+                                      left: `${leftPct}%`,
+                                      width: `${widthPct}%`,
+                                    }}
+                                    onPointerMove={handleClipPointerMove}
+                                    onPointerUp={handleClipPointerUp}
+                                    onPointerCancel={handleClipPointerUp}
+                                    onDoubleClick={(e) => {
+                                      e.stopPropagation()
+                                      if (!locked && isTrimmed) {
+                                        resetLayerTiming(layer.id)
+                                      }
+                                    }}
+                                  >
+                                    {!locked && (
+                                      <div
+                                        className="ms2-clip-handle is-left"
+                                        title="Tarik untuk memotong awal (Trim In)"
+                                        onPointerDown={(e) =>
+                                          handleClipPointerDown(e, layer, "trim-in")
+                                        }
+                                      />
+                                    )}
+                                    <div
+                                      className="ms2-clip-body"
+                                      title={
+                                        locked
+                                          ? `${layer.label} (terkunci)`
+                                          : `${layer.label} (${inSec.toFixed(
+                                              1
+                                            )}s – ${outSec.toFixed(
+                                              1
+                                            )}s) · Geser waktu atau tarik tepi untuk trim · Double-click untuk reset`
+                                      }
+                                      onPointerDown={(e) =>
+                                        handleClipPointerDown(e, layer, "move")
+                                      }
+                                    >
+                                      <span className="ms2-clip-label">
+                                        {getLayerGlyph(layer.kind)} {layer.label}
+                                      </span>
+                                      {(isTrimmed || isDragging) && (
+                                        <span className="ms2-clip-time tabular-nums">
+                                          {inSec.toFixed(1)}s–{outSec.toFixed(1)}s
+                                        </span>
+                                      )}
+                                    </div>
+                                    {!locked && (
+                                      <div
+                                        className="ms2-clip-handle is-right"
+                                        title="Tarik untuk memotong akhir (Trim Out)"
+                                        onPointerDown={(e) =>
+                                          handleClipPointerDown(e, layer, "trim-out")
+                                        }
+                                      />
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            )
+                          })
+                        )}
+                      </div>
+
+                      {/* Continuous Vertical Playhead Line */}
+                      <div className="ms2-nle-playhead-rail" aria-hidden="true">
+                        <div
+                          className="ms2-nle-playhead-line"
+                          style={{
+                            left: `${Math.min(
+                              100,
+                              Math.max(
+                                0,
+                                (currentTime / Math.max(0.5, config.durationSec)) * 100
+                              )
+                            )}%`,
+                          }}
+                        >
+                          <span className="ms2-nle-playhead-cap" />
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
               </>
             )}
           </div>
