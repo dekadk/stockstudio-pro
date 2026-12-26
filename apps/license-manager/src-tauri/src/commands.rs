@@ -20,7 +20,7 @@ use crate::api::{
     UpdateMarketCategoryPayload, UpdateStudioToolPayload,
 };
 use crate::market_engine::{
-    check_ollama_status, decode_gzip_base64_snapshot, default_studio_tool_briefs,
+    check_ollama_status, decode_gzip_base64_snapshot,
     mask_api_key_preview, parse_and_clean_api_keys, process_csv_batch_to_bundle,
     read_csv_files_from_paths, CsvInputSource, GeminiKeyPoolStatusDto, MarketDatasetAudit,
     MarketDatasetOverview, MarketKeywordItem, MarketMonthlyForecast, MarketTopicCluster,
@@ -1697,33 +1697,7 @@ pub async fn process_market_csv_batch(
         }
     }
 
-    let available_tools: Vec<StudioToolBrief> = match api
-        .list_studio_tools(active_env.base_url(), &key)
-        .await
-    {
-        Ok(resp) => {
-            let filtered: Vec<StudioToolBrief> = resp
-                .tools
-                .into_iter()
-                .filter(|t| {
-                    t.enabled
-                        && t.id != "aio-metadata"
-                        && !t.category.to_ascii_lowercase().contains("metadata")
-                })
-                .map(|t| StudioToolBrief {
-                    id: t.id,
-                    name: t.name,
-                    description: t.description,
-                })
-                .collect();
-            if filtered.is_empty() {
-                default_studio_tool_briefs()
-            } else {
-                filtered
-            }
-        }
-        Err(_) => default_studio_tool_briefs(),
-    };
+    let available_tools: Vec<StudioToolBrief> = Vec::new();
 
     let ai_provider = input
         .ai_provider

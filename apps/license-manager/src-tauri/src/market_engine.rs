@@ -243,6 +243,8 @@ pub struct StudioToolBrief {
     pub id: String,
     pub name: String,
     pub description: String,
+    #[serde(default)]
+    pub help_description: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -294,19 +296,39 @@ pub struct ProcessCsvBatchOptions {
 pub fn default_studio_tool_briefs() -> Vec<StudioToolBrief> {
     vec![
         StudioToolBrief {
-            id: "background".to_string(),
-            name: "Background".to_string(),
-            description: "Generate clean microstock-ready backgrounds, banners, cards, and copy-space scenes.".to_string(),
+            id: "photostock-pro".to_string(),
+            name: "PhotoStock Pro".to_string(),
+            description: "PhotoStock Pro creates realistic stock photos with Google Flow."
+                .to_string(),
+            help_description: "PhotoStock Pro membuat foto stok realistis dengan Google Flow."
+                .to_string(),
         },
         StudioToolBrief {
-            id: "mascot".to_string(),
-            name: "Mascot".to_string(),
-            description: "Design consistent character, cute animal, cartoon, and mascot illustrations.".to_string(),
+            id: "groundstock-pro".to_string(),
+            name: "GroundStock Pro".to_string(),
+            description: "Makes themed background images for stock agencies.".to_string(),
+            help_description: "Membuat gambar background bertema untuk agensi stok.".to_string(),
         },
         StudioToolBrief {
-            id: "pattern".to_string(),
-            name: "Pattern".to_string(),
-            description: "Create seamless repeating patterns, botanicals, textures, and surface designs.".to_string(),
+            id: "elementstock-pro".to_string(),
+            name: "ElementStock Pro".to_string(),
+            description: "Makes isolated design elements as transparent PNG.".to_string(),
+            help_description: "Membuat elemen desain tanpa latar sebagai PNG transparan."
+                .to_string(),
+        },
+        StudioToolBrief {
+            id: "renderstock-pro".to_string(),
+            name: "RenderStock Pro".to_string(),
+            description: "Makes 3D style illustrations for stock agencies.".to_string(),
+            help_description:
+                "Membuat ilustrasi bergaya 3D untuk agensi stok, berupa adegan penuh atau benda tunggal tanpa latar."
+                    .to_string(),
+        },
+        StudioToolBrief {
+            id: "fusionstock".to_string(),
+            name: "FusionStock".to_string(),
+            description: "Makes photo manipulation posters for stock agencies.".to_string(),
+            help_description: "Membuat poster photo manipulation untuk agensi stok.".to_string(),
         },
     ]
 }
@@ -1674,11 +1696,148 @@ pub fn evaluate_action_timing(
     }
 }
 
-/// Maps a keyword + domain to the most appropriate active `Asset Creator` tool
-/// (`Background`, `Mascot`, `Pattern`, or any newly added custom tool), returning
-/// `(tool_id, tool_name, concise_execution_reason)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToolCapability {
+    Photo,
+    Background,
+    IsolatedElement,
+    Render3D,
+    CompositePoster,
+    Mascot,
+    Pattern,
+}
+
+fn tool_matches_capability(t: &StudioToolBrief, cap: ToolCapability) -> bool {
+    let id = t.id.trim().to_ascii_lowercase();
+    let name = t.name.trim().to_ascii_lowercase();
+    let blob = format!("{} {} {} {}", id, name, t.description, t.help_description)
+        .to_ascii_lowercase();
+    match cap {
+        ToolCapability::Photo => {
+            blob.contains("photostock")
+                || blob.contains("realistic stock photo")
+                || blob.contains("foto stok")
+                || blob.contains("photography")
+                || blob.contains("stock photo")
+        }
+        ToolCapability::Background => {
+            id == "background"
+                || blob.contains("groundstock")
+                || blob.contains("themed background")
+                || blob.contains("background image")
+                || blob.contains("gambar background")
+                || blob.contains("backdrop")
+                || blob.contains("wallpaper")
+                || name.contains("background")
+        }
+        ToolCapability::IsolatedElement => {
+            blob.contains("elementstock")
+                || blob.contains("isolated design element")
+                || blob.contains("transparent png")
+                || blob.contains("png transparan")
+                || blob.contains("tanpa latar")
+                || blob.contains("cutout")
+                || blob.contains("clipart")
+        }
+        ToolCapability::Render3D => {
+            blob.contains("renderstock")
+                || blob.contains("3d style")
+                || blob.contains("3d illustration")
+                || blob.contains("bergaya 3d")
+                || blob.contains("3d render")
+                || blob.contains("isometric")
+        }
+        ToolCapability::CompositePoster => {
+            blob.contains("fusionstock")
+                || blob.contains("photo manipulation")
+                || blob.contains("poster")
+                || blob.contains("composite")
+        }
+        ToolCapability::Mascot => {
+            id == "mascot" || name.contains("mascot") || name.contains("character")
+        }
+        ToolCapability::Pattern => {
+            id == "pattern" || name.contains("pattern") || blob.contains("seamless")
+        }
+    }
+}
+
+fn find_tool_by_caps<'a>(
+    available_tools: &'a [StudioToolBrief],
+    caps: &[ToolCapability],
+) -> Option<(&'a StudioToolBrief, ToolCapability)> {
+    for &cap in caps {
+        if let Some(t) = available_tools
+            .iter()
+            .find(|t| tool_matches_capability(t, cap))
+        {
+            return Some((t, cap));
+        }
+    }
+    None
+}
+
+fn tool_reason_for_capability(kw: &str, tool_name: &str, cap: ToolCapability) -> String {
+    match cap {
+        ToolCapability::Photo => format!(
+            "Create realistic commercial '{kw}' stock photography in {tool_name}, then upscale to 3000px+ in Mastering → Upscaler."
+        ),
+        ToolCapability::Background => format!(
+            "Generate clean themed '{kw}' background compositions with generous copy-space in {tool_name}, then upscale in Mastering → Upscaler."
+        ),
+        ToolCapability::IsolatedElement => format!(
+            "Create isolated transparent PNG '{kw}' design elements in {tool_name}, then refine edges or trace in Mastering."
+        ),
+        ToolCapability::Render3D => format!(
+            "Generate crisp 3D style '{kw}' illustrations in {tool_name}, then upscale to 3000px+ in Mastering → Upscaler."
+        ),
+        ToolCapability::CompositePoster => format!(
+            "Build a high-impact composite poster for '{kw}' in {tool_name}, then finalize resolution in Mastering → Upscaler."
+        ),
+        ToolCapability::Mascot => format!(
+            "Create expressive isolated '{kw}' character poses in {tool_name}, then run Remove BG or Auto-Trace in Mastering."
+        ),
+        ToolCapability::Pattern => format!(
+            "Generate seamless tileable '{kw}' surface motifs in {tool_name}, then export clean EPS via Mastering → Vector Optimizer."
+        ),
+    }
+}
+
+fn extract_custom_tool_stems(t: &StudioToolBrief) -> Vec<String> {
+    let generic = [
+        "pro",
+        "studio",
+        "tool",
+        "maker",
+        "generator",
+        "photo",
+        "ground",
+        "element",
+        "render",
+        "fusion",
+        "background",
+        "mascot",
+        "pattern",
+        "stock",
+    ];
+    let raw = format!("{} {}", t.id.replace('-', " "), t.name);
+    let mut out = Vec::new();
+    for word in raw.to_ascii_lowercase().split_whitespace() {
+        let cleaned = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+        let stem = cleaned.strip_suffix("stock").unwrap_or(cleaned);
+        if stem.len() >= 4 && !generic.contains(&stem) && !generic.contains(&cleaned) {
+            out.push(stem.to_string());
+        }
+    }
+    out
+}
+
+/// Maps a keyword + category + domain to the most appropriate active `Asset Creator` tool
+/// (`PhotoStock Pro`, `GroundStock Pro`, `ElementStock Pro`, `RenderStock Pro`, `FusionStock`,
+/// legacy `Background`/`Mascot`/`Pattern`, or any custom admin tool).
 pub fn recommend_studio_tool(
     kw: &str,
+    category_name: &str,
     topic_id: &str,
     trademark_risk: bool,
     available_tools: &[StudioToolBrief],
@@ -1691,148 +1850,236 @@ pub fn recommend_studio_tool(
         );
     }
 
-    let find_tool = |preferred_id: &str, keyword_hint: &str| -> Option<&StudioToolBrief> {
-        available_tools
-            .iter()
-            .find(|t| t.id.eq_ignore_ascii_case(preferred_id))
-            .or_else(|| {
-                available_tools.iter().find(|t| {
-                    t.name.to_ascii_lowercase().contains(keyword_hint)
-                        || t.description.to_ascii_lowercase().contains(keyword_hint)
-                })
-            })
+    let kw_lower = kw.trim().to_ascii_lowercase();
+    let cat_lower = category_name.trim().to_ascii_lowercase();
+    let is_icon = cat_lower.contains("icon");
+    let is_photo = cat_lower.contains("photo") || cat_lower.contains("image");
+    let is_vector =
+        cat_lower.contains("vector") || cat_lower.contains("illustr") || cat_lower.contains("svg");
+    let is_video = cat_lower.contains("video")
+        || cat_lower.contains("footage")
+        || cat_lower.contains("motion");
+
+    let pick = |caps: &[ToolCapability]| -> Option<(Option<String>, Option<String>, String)> {
+        find_tool_by_caps(available_tools, caps).map(|(t, cap)| {
+            (
+                Some(t.id.clone()),
+                Some(t.name.clone()),
+                tool_reason_for_capability(kw, &t.name, cap),
+            )
+        })
     };
 
-    // 1. Seamless Pattern / Surface / Texture candidates -> `Pattern`
+    // 1. Explicit high-specificity visual modifiers
     if contains_any_word_or_phrase(
-        kw,
+        &kw_lower,
+        &[
+            "3d",
+            "isometric",
+            "voxel",
+            "clay",
+            "low poly",
+            "cgi",
+            "podium",
+            "pedestal",
+            "hologram",
+        ],
+    ) {
+        if let Some(res) = pick(&[
+            ToolCapability::Render3D,
+            ToolCapability::IsolatedElement,
+            ToolCapability::Photo,
+        ]) {
+            return res;
+        }
+    }
+
+    if !is_icon
+        && contains_any_word_or_phrase(
+            &kw_lower,
+            &[
+                "poster",
+                "flyer",
+                "brochure",
+                "photo manipulation",
+                "composite",
+                "double exposure",
+                "surreal",
+                "montage",
+                "cyberpunk",
+                "futuristic portal",
+                "fantasy scene",
+                "levitating",
+                "apocalypse",
+            ],
+        )
+    {
+        if let Some(res) = pick(&[
+            ToolCapability::CompositePoster,
+            ToolCapability::Background,
+            ToolCapability::Photo,
+        ]) {
+            return res;
+        }
+    }
+
+    if contains_any_word_or_phrase(
+        &kw_lower,
         &[
             "pattern",
             "seamless",
-            "tile",
-            "wood grain",
-            "splatter",
-            "flourishes",
+            "tileable",
+            "damask",
+            "paisley",
+            "polka dot",
+            "plaid",
+            "tartan",
+            "chevron",
+            "terrazzo",
+            "batik",
+            "arabesque",
+            "mandala",
             "rangoli",
             "jali",
-            "victorian border",
-            "geometric",
-            "snowflake",
-            "autumn leaf",
-            "cherry blossom",
-            "lotus",
-            "vine",
-            "pine tree",
-            "seashell",
+            "flourishes",
+            "wood grain",
         ],
     ) {
-        if let Some(tool) = find_tool("pattern", "pattern") {
-            return (
-                Some(tool.id.clone()),
-                Some(tool.name.clone()),
-                format!(
-                    "Generate seamless tileable '{kw}' surface motifs in {}, then export clean EPS via Mastering → Vector Optimizer (Pattern Mode).",
-                    tool.name
-                ),
-            );
+        if let Some(res) = pick(&[ToolCapability::Pattern, ToolCapability::Background]) {
+            return res;
         }
     }
 
-    // 2. Character / Cute Animal / Cartoon / Mascot candidates -> `Mascot`
-    if topic_id == "animals-mascots"
-        || contains_any_word_or_phrase(
-            kw,
-            &[
-                "cartoon",
-                "cute",
-                "kawaii",
-                "mascot",
-                "character",
-                "monster",
-                "leprechaun",
-                "santa",
-                "gingerbread man",
-                "reindeer",
-                "turkey",
-                "skeleton",
-                "angel",
-                "cleopatra",
-                "doctor",
-                "smiley",
-                "emoji",
-                "sticker",
-            ],
-        )
-    {
-        if let Some(tool) = find_tool("mascot", "mascot") {
-            return (
-                Some(tool.id.clone()),
-                Some(tool.name.clone()),
-                format!(
-                    "Create expressive isolated '{kw}' character poses in {}, then run Remove BG or Auto-Trace in Mastering.",
-                    tool.name
-                ),
-            );
+    if contains_any_word_or_phrase(
+        &kw_lower,
+        &[
+            "background",
+            "backdrop",
+            "wallpaper",
+            "texture",
+            "textured",
+            "gradient",
+            "bokeh",
+            "marble",
+            "concrete",
+            "grunge",
+            "halftone",
+            "border",
+            "frame",
+            "banner",
+            "header",
+            "copy space",
+            "invitation",
+            "greeting card",
+            "certificate",
+            "template",
+            "abstract",
+        ],
+    ) {
+        if let Some(res) = pick(&[ToolCapability::Background, ToolCapability::Pattern]) {
+            return res;
         }
     }
 
-    // 3. Background / Card / Banner / Invitation / Scene candidates -> `Background`
-    if topic_id == "backgrounds-surfaces"
-        || topic_id == "greetings-invitations"
-        || contains_any_word_or_phrase(
-            kw,
-            &[
-                "background",
-                "banner",
-                "card",
-                "invitation",
-                "wedding",
-                "poster",
-                "border",
-                "frame",
-                "wallpaper",
-                "green screen",
-                "birthday",
-                "good morning",
-                "happy weekend",
-                "retirement",
-                "new year",
-                "christmas",
-                "valentines",
-                "sustainability",
-                "skyline",
-                "mountain",
-                "volcano",
-                "camping",
-            ],
-        )
-    {
-        if let Some(tool) = find_tool("background", "background") {
-            return (
-                Some(tool.id.clone()),
-                Some(tool.name.clone()),
-                format!(
-                    "Generate clean '{kw}' compositions with generous center copy-space in {}, then upscale to 3000px+ in Mastering.",
-                    tool.name
-                ),
-            );
+    if contains_any_word_or_phrase(
+        &kw_lower,
+        &[
+            "icon",
+            "icons",
+            "isolated",
+            "transparent",
+            "png",
+            "cutout",
+            "sticker",
+            "clipart",
+            "badge",
+            "emblem",
+            "ribbon",
+            "label",
+            "stamp",
+            "seal",
+            "arrow",
+            "symbol",
+            "glyph",
+            "pictogram",
+            "ui",
+            "emoji",
+            "smiley",
+            "silhouette",
+            "doodle",
+            "decal",
+            "element",
+        ],
+    ) {
+        if let Some(res) = pick(&[
+            ToolCapability::IsolatedElement,
+            ToolCapability::Mascot,
+            ToolCapability::Background,
+        ]) {
+            return res;
         }
     }
 
-    // 4. Dynamic check against any custom Studio Tools added by Admin in Tool Links
+    if contains_any_word_or_phrase(
+        &kw_lower,
+        &[
+            "mascot",
+            "cartoon",
+            "kawaii",
+            "chibi",
+            "cute",
+            "monster",
+            "leprechaun",
+            "santa",
+            "gingerbread man",
+            "reindeer",
+            "character",
+            "avatar",
+        ],
+    ) {
+        if kw_lower.contains("photo") {
+            if let Some(res) = pick(&[ToolCapability::Photo]) {
+                return res;
+            }
+        }
+        if let Some(res) = pick(&[ToolCapability::Mascot, ToolCapability::IsolatedElement]) {
+            return res;
+        }
+    }
+
+    if contains_any_word_or_phrase(
+        &kw_lower,
+        &[
+            "photo",
+            "photograph",
+            "portrait",
+            "headshot",
+            "aerial",
+            "drone",
+            "macro",
+            "close up",
+            "closeup",
+            "candid",
+            "lifestyle",
+            "dslr",
+        ],
+    ) {
+        if let Some(res) = pick(&[ToolCapability::Photo, ToolCapability::Background]) {
+            return res;
+        }
+    }
+
+    // 2. Custom Admin Domain Tool Match
     for custom in available_tools {
         let cid = custom.id.to_ascii_lowercase();
-        if matches!(cid.as_str(), "background" | "mascot" | "pattern" | "aio-metadata") {
+        if cid == "aio-metadata" {
             continue;
         }
-        let cname_words: Vec<String> = custom
-            .name
-            .to_ascii_lowercase()
-            .split_whitespace()
-            .filter(|w| w.len() >= 3 && *w != "studio" && *w != "tool")
-            .map(String::from)
-            .collect();
-        if cname_words.iter().any(|w| kw.contains(w)) {
+        let stems = extract_custom_tool_stems(custom);
+        if stems
+            .iter()
+            .any(|stem| contains_any_word_or_phrase(&kw_lower, &[stem.as_str()]))
+        {
             return (
                 Some(custom.id.clone()),
                 Some(custom.name.clone()),
@@ -1841,38 +2088,227 @@ pub fn recommend_studio_tool(
         }
     }
 
-    // 5. Honest fallback for technical diagrams, maps, or crisp icon sets
-    if topic_id == "education-science-medical" || topic_id == "maps-skylines-travel" {
-        (
-            None,
-            None,
-            "Technical accuracy required: draft clean vector diagram/map outlines, then finalize in Mastering → Vector Optimizer.".to_string(),
+    // 3. Technical Precision Guardrail (maps / diagrams / fonts / calendars)
+    if (is_vector || is_icon)
+        && contains_any_word_or_phrase(
+            &kw_lower,
+            &[
+                "world map",
+                "country map",
+                "map of",
+                "infographic",
+                "flowchart",
+                "anatomy",
+                "circuit",
+                "blueprint",
+                "periodic table",
+                "org chart",
+                "font",
+                "alphabet",
+                "calendar 2026",
+                "calendar 2027",
+            ],
         )
-    } else if let Some(tool) = find_tool("mascot", "mascot").or_else(|| find_tool("background", "background")) {
-        // General object/clipart/concept can still be prototyped cleanly
-        if topic_id == "icons-logos-ui" {
-            (
-                None,
-                None,
-                "Design clean minimal vector geometry, then merge & optimize anchor points in Mastering → Vector Optimizer.".to_string(),
-            )
-        } else {
-            (
-                Some(tool.id.clone()),
-                Some(tool.name.clone()),
-                format!(
-                    "Create clean commercial '{kw}' visuals in {}, then refine resolution/vectors in Mastering.",
-                    tool.name
-                ),
-            )
-        }
-    } else {
-        (
+    {
+        return (
             None,
             None,
-            "Prepare clean commercial artwork and finalize in Mastering.".to_string(),
-        )
+            "Technical vector precision required: draft clean geometry and finalize in Mastering → Vector Optimizer.".to_string(),
+        );
     }
+
+    // 4. Category + Topic Subject Routing
+    if is_icon {
+        if let Some(res) = pick(&[
+            ToolCapability::IsolatedElement,
+            ToolCapability::Mascot,
+            ToolCapability::Background,
+        ]) {
+            return res;
+        }
+    }
+
+    if is_photo {
+        if topic_id == "backgrounds-surfaces" {
+            if let Some(res) = pick(&[ToolCapability::Background, ToolCapability::Photo]) {
+                return res;
+            }
+        }
+        if contains_any_word_or_phrase(
+            &kw_lower,
+            &[
+                "black friday",
+                "cyber monday",
+                "flash sale",
+                "mega sale",
+                "metaverse",
+                "cyber security",
+                "climate change",
+                "global warming",
+                "innovation",
+                "artificial intelligence",
+                "future",
+                "magic",
+            ],
+        ) {
+            if let Some(res) = pick(&[ToolCapability::CompositePoster, ToolCapability::Photo]) {
+                return res;
+            }
+        }
+        if kw_lower.contains("on white") || kw_lower.contains("white background") {
+            if let Some(res) = pick(&[ToolCapability::IsolatedElement, ToolCapability::Photo]) {
+                return res;
+            }
+        }
+        if let Some(res) = pick(&[ToolCapability::Photo, ToolCapability::Background]) {
+            return res;
+        }
+    }
+
+    if is_vector {
+        if matches!(topic_id, "backgrounds-surfaces" | "greetings-invitations") {
+            if let Some(res) = pick(&[ToolCapability::Background, ToolCapability::IsolatedElement])
+            {
+                return res;
+            }
+        }
+        if contains_any_word_or_phrase(
+            &kw_lower,
+            &[
+                "black friday",
+                "flash sale",
+                "cyber monday",
+                "mega sale",
+                "music festival",
+                "carnival",
+                "concert",
+                "party flyer",
+            ],
+        ) {
+            if let Some(res) = pick(&[ToolCapability::CompositePoster, ToolCapability::Background])
+            {
+                return res;
+            }
+        }
+        if kw_lower.starts_with("happy ")
+            || kw_lower.starts_with("merry ")
+            || kw_lower.contains("mubarak")
+            || kw_lower.contains("kareem")
+        {
+            if let Some(res) = pick(&[ToolCapability::Background, ToolCapability::IsolatedElement])
+            {
+                return res;
+            }
+        }
+        if contains_any_word_or_phrase(
+            &kw_lower,
+            &["metaverse", "blockchain", "crypto", "vr", "futuristic"],
+        ) {
+            if let Some(res) = pick(&[ToolCapability::Render3D, ToolCapability::IsolatedElement]) {
+                return res;
+            }
+        }
+        if matches!(
+            topic_id,
+            "education-science-medical" | "maps-skylines-travel"
+        ) {
+            if contains_any_word_or_phrase(
+                &kw_lower,
+                &["diagram", "map", "chart", "graph", "anatomy", "timeline"],
+            ) {
+                return (
+                    None,
+                    None,
+                    "Technical vector precision required: draft clean geometry and finalize in Mastering → Vector Optimizer.".to_string(),
+                );
+            }
+            if let Some(res) = pick(&[ToolCapability::IsolatedElement, ToolCapability::Mascot]) {
+                return res;
+            }
+        }
+        if topic_id == "animals-mascots" {
+            if let Some(res) = pick(&[ToolCapability::Mascot, ToolCapability::IsolatedElement]) {
+                return res;
+            }
+        }
+        if let Some(res) = pick(&[
+            ToolCapability::IsolatedElement,
+            ToolCapability::Mascot,
+            ToolCapability::Background,
+        ]) {
+            return res;
+        }
+    }
+
+    if is_video {
+        if topic_id == "backgrounds-surfaces"
+            || contains_any_word_or_phrase(&kw_lower, &["loop", "particles", "particle", "bokeh"])
+        {
+            if let Some(res) = pick(&[ToolCapability::Background, ToolCapability::Photo]) {
+                return res;
+            }
+        }
+        if contains_any_word_or_phrase(
+            &kw_lower,
+            &["tech", "futuristic", "crypto", "data", "globe", "digital"],
+        ) {
+            if let Some(res) = pick(&[ToolCapability::Render3D, ToolCapability::Background]) {
+                return res;
+            }
+        }
+        if contains_any_word_or_phrase(
+            &kw_lower,
+            &["promo", "sale", "fantasy", "surreal", "explosion"],
+        ) {
+            if let Some(res) = pick(&[ToolCapability::CompositePoster, ToolCapability::Photo]) {
+                return res;
+            }
+        }
+        if topic_id == "icons-logos-ui"
+            || contains_any_word_or_phrase(
+                &kw_lower,
+                &["green screen", "alpha", "lower third", "subscribe"],
+            )
+        {
+            if let Some(res) = pick(&[
+                ToolCapability::IsolatedElement,
+                ToolCapability::Background,
+            ]) {
+                return res;
+            }
+        }
+        if let Some(res) = pick(&[ToolCapability::Photo, ToolCapability::Background]) {
+            return res;
+        }
+    }
+
+    // 5. General fallback
+    let fallback_caps: &[ToolCapability] = match topic_id {
+        "backgrounds-surfaces" | "greetings-invitations" => &[
+            ToolCapability::Background,
+            ToolCapability::IsolatedElement,
+            ToolCapability::Photo,
+        ],
+        "animals-mascots" | "icons-logos-ui" => &[
+            ToolCapability::Mascot,
+            ToolCapability::IsolatedElement,
+            ToolCapability::Background,
+        ],
+        _ => &[
+            ToolCapability::Photo,
+            ToolCapability::IsolatedElement,
+            ToolCapability::Background,
+        ],
+    };
+    if let Some(res) = pick(fallback_caps) {
+        return res;
+    }
+
+    (
+        None,
+        None,
+        "Prepare clean commercial artwork and finalize in Mastering.".to_string(),
+    )
 }
 
 struct DomainClassification {
@@ -1924,7 +2360,7 @@ fn classify_keyword_domain(kw: &str, _category_name: &str) -> DomainClassificati
             topic_name: "Greetings, Cards & Milestones",
             intent_type: "Greeting & Stationery",
             seasonality: "Evergreen",
-            topic_direction: "Build spacious card & social templates in Background Studio with clean center copy-space.",
+            topic_direction: "Build spacious card & social templates with clean center copy-space ready for buyer text overlays.",
         };
     }
 
@@ -1954,7 +2390,7 @@ fn classify_keyword_domain(kw: &str, _category_name: &str) -> DomainClassificati
             topic_name: "Backgrounds, Borders & Surface Design",
             intent_type: "Surface & Layout",
             seasonality: "Evergreen",
-            topic_direction: "Ideal for Background Studio and Pattern Studio—deliver harmonious palettes and tileable edges.",
+            topic_direction: "Deliver harmonious color palettes, clean layering, and crisp tileable edges.",
         };
     }
 
@@ -2004,7 +2440,7 @@ fn classify_keyword_domain(kw: &str, _category_name: &str) -> DomainClassificati
             topic_name: "Animals, Wildlife & Cute Mascots",
             intent_type: "Character & Clipart",
             seasonality: "Evergreen",
-            topic_direction: "Prime fit for Mascot Studio—create expressive character pose packs and clean isolated silhouettes.",
+            topic_direction: "Create expressive character pose packs with clean isolated silhouettes.",
         };
     }
 
@@ -2073,7 +2509,7 @@ fn classify_keyword_domain(kw: &str, _category_name: &str) -> DomainClassificati
             topic_name: "Icons, Monograms & UI Symbols",
             intent_type: "Icon & Brand Identity",
             seasonality: "Evergreen",
-            topic_direction: "Deliver cohesive multi-icon sets optimized in Mastering → Vector Optimizer.",
+            topic_direction: "Deliver cohesive multi-icon sets with crisp, balanced vector geometry.",
         };
     }
 
@@ -2106,7 +2542,7 @@ fn classify_keyword_domain(kw: &str, _category_name: &str) -> DomainClassificati
             topic_name: "Nature, Botanicals & Environment",
             intent_type: "Botanical & Concept",
             seasonality: "Evergreen",
-            topic_direction: "Combine botanical motifs in Pattern Studio with ESG/nature backgrounds in Background Studio.",
+            topic_direction: "Combine clean botanical motifs with calm, copy-space nature compositions.",
         };
     }
 
@@ -2353,12 +2789,12 @@ fn build_deterministic_narrative(
         "animals-mascots" => vec![
             format!("Create a 4–6 pose expressive '{keyword}' mascot pack on clean solid background."),
             format!("Offer a minimal geometric line-art / emblem version of '{keyword}' for logos & merch."),
-            "Clean edges with Remove BG or trace to crisp EPS in Mastering.".to_string(),
+            "Keep silhouettes crisp with clean, uncluttered backgrounds.".to_string(),
         ],
         "backgrounds-surfaces" | "greetings-invitations" => vec![
             format!("Design '{keyword}' with an uncluttered center area ready for designer text overlays."),
             "Provide both warm pastel and clean modern corporate color variations.".to_string(),
-            "Upscale raster outputs to 3000px+ or optimize seamless edges in Mastering.".to_string(),
+            "Deliver high-resolution outputs (3000px+) or clean seamless edges ready for commercial buyers.".to_string(),
         ],
         _ => vec![
             format!("Focus on instant thumbnail clarity for '{keyword}' with clean commercial styling."),
@@ -2432,8 +2868,6 @@ struct GeminiPart {
 struct AiKeywordEnrichmentItem {
     keyword: String,
     action_verdict: Option<String>,
-    recommended_tool_id: Option<String>,
-    recommended_tool_reason: Option<String>,
     why_it_matters: Option<String>,
     creative_angles: Option<Vec<String>>,
     buyer_use_case: Option<String>,
@@ -2552,15 +2986,7 @@ async fn run_gemini_enrichment(
     };
 
     let mut key_cursor: usize = rand::thread_rng().gen_range(0..keys.len());
-
-    let valid_tool_map: HashMap<String, String> = available_tools
-        .iter()
-        .map(|t| (t.id.to_ascii_lowercase(), t.name.clone()))
-        .collect();
-    let tools_desc: Vec<String> = available_tools
-        .iter()
-        .map(|t| format!("- id=\"{}\" ({}): {}", t.id, t.name, t.description))
-        .collect();
+    let _ = available_tools;
 
     let mut target_indices: Vec<usize> = (0..keywords.len())
         .filter(|&i| !keywords[i].trademark_risk && !keywords[i].ai_enriched)
@@ -2601,12 +3027,9 @@ CRITICAL DATA LAG CONTEXT: These {agency_name} ({category_name}) CSV keywords re
 - If a holiday peaks 1–3 months AHEAD of {current_date_iso}, set action_verdict=\"upcoming_peak\".\n\
 - If Evergreen with strong Hidden Gem / repeat demand, set action_verdict=\"build_now\" or \"evergreen_safe\".\n\
 - If hidden brand/IP/celebrity/franchise risk, set action_verdict=\"skip_ip_risk\".\n\n\
-Available Asset Creator Tools in StockStudio Pro (choose matching id, or null if custom diagram/map/icon workflow is better):\n\
-{}\n\n\
 Keywords:\n{}\n\n\
 Return STRICT JSON ONLY:\n\
-{{\"items\":[{{\"keyword\":\"exact keyword\",\"action_verdict\":\"build_now|upcoming_peak|evergreen_safe|off_season_hold|skip_ip_risk\",\"recommended_tool_id\":\"background|mascot|pattern|null\",\"recommended_tool_reason\":\"1 short actionable prompt/execution instruction\",\"why_it_matters\":\"1 plain-English creator sentence (zero jargon)\",\"creative_angles\":[\"specific idea 1\",\"specific idea 2\"],\"buyer_use_case\":\"short buyer use case\",\"risk_note\":null}}]}}",
-            tools_desc.join("\n"),
+{{\"items\":[{{\"keyword\":\"exact keyword\",\"action_verdict\":\"build_now|upcoming_peak|evergreen_safe|off_season_hold|skip_ip_risk\",\"why_it_matters\":\"1 plain-English creator sentence (zero jargon)\",\"creative_angles\":[\"specific idea 1\",\"specific idea 2\"],\"buyer_use_case\":\"short buyer use case\",\"risk_note\":null}}]}}",
             kw_lines.join("\n")
         );
 
@@ -2629,23 +3052,22 @@ Return STRICT JSON ONLY:\n\
         for &idx in chunk {
             let key = keywords[idx].keyword.to_ascii_lowercase();
             if let Some(ai) = by_kw.remove(&key) {
-                apply_ai_item_to_keyword(&mut keywords[idx], ai, &valid_tool_map);
+                apply_ai_item_to_keyword(&mut keywords[idx], ai);
                 enriched_count += 1;
             }
         }
     }
 
-    // Executive Category Summary with 3-Month Lag & Tool Guidance
+    // Executive Category Summary with 3-Month Lag Context
     let top_topics_summary: Vec<String> = topics
         .iter()
         .take(5)
         .map(|t| {
             format!(
-                "{} ({} kw, {} Hidden Gems, tool: {}, examples: {})",
+                "{} ({} kw, {} Hidden Gems, examples: {})",
                 t.name,
                 t.keyword_count,
                 t.hidden_gem_count,
-                t.recommended_tool_name.as_deref().unwrap_or("Mastering"),
                 t.top_keywords
                     .iter()
                     .take(3)
@@ -2679,17 +3101,11 @@ Return STRICT JSON ONLY:\n\
         "You are StockStudio Pro's Chief Microstock Strategist.\n\
 Current Date: {current_date_iso}. Dataset: {agency_name} — {category_name} ({total} accumulated safe keywords across {waves} upload wave(s); source CSVs have a ~{data_lag_months}-month historical lag).\n\
 Top Clusters:\n{}\n\
-3-Month Forward Demand Forecast (CSV + Event Calendar):\n{}\n\
-Available Asset Creator Tools: {}\n\n\
-Write plain, effortless creator guidance (no raw data jargon!) in STRICT JSON:\n\
-{{\"market_summary\":\"2 clear sentences on what buyers consistently want right now and over the next 3 months\",\"recommended_focus\":\"2 actionable sentences naming exact Asset Creator tools (Background, Mascot, Pattern) and upcoming 1-3 month peak / evergreen themes to build today\",\"caution_area\":\"1-2 sentences warning about passed seasonal spikes from the {data_lag_months}-month lag and any IP/trademark traps\"}}",
+3-Month Forward Demand Forecast (CSV + Event Calendar):\n{}\n\n\
+Write plain, effortless creator guidance (no raw data jargon and do NOT recommend specific app tools!) in STRICT JSON:\n\
+{{\"market_summary\":\"2 clear sentences on what buyers consistently want right now and over the next 3 months\",\"recommended_focus\":\"2 actionable sentences on upcoming 1-3 month peak and evergreen themes to prioritize today\",\"caution_area\":\"1-2 sentences warning about passed seasonal spikes from the {data_lag_months}-month lag and any IP/trademark traps\"}}",
         top_topics_summary.join("\n"),
         forecast_digest.join("\n"),
-        available_tools
-            .iter()
-            .map(|t| t.name.as_str())
-            .collect::<Vec<_>>()
-            .join(", "),
         total = overview.total_keywords,
         waves = overview.cumulative_batches
     );
@@ -2708,7 +3124,6 @@ Write plain, effortless creator guidance (no raw data jargon!) in STRICT JSON:\n
 fn apply_ai_item_to_keyword(
     target: &mut MarketKeywordItem,
     ai: AiKeywordEnrichmentItem,
-    valid_tool_map: &HashMap<String, String>,
 ) {
     if let Some(verdict) = ai.action_verdict.as_deref().map(str::trim) {
         if matches!(
@@ -2726,24 +3141,9 @@ fn apply_ai_item_to_keyword(
         }
     }
 
-    if let Some(raw_tid) = ai.recommended_tool_id.as_deref().map(|s| s.trim().to_ascii_lowercase())
-    {
-        if raw_tid == "null" || raw_tid == "none" || raw_tid.is_empty() {
-            target.recommended_tool_id = None;
-            target.recommended_tool_name = None;
-        } else if let Some(tname) = valid_tool_map.get(&raw_tid) {
-            target.recommended_tool_id = Some(raw_tid);
-            target.recommended_tool_name = Some(tname.clone());
-        }
-    }
-
-    if let Some(reason) = ai
-        .recommended_tool_reason
-        .map(|s| s.trim().to_string())
-        .filter(|s| s.len() >= 10 && !is_unsafe_adult_content(s, ""))
-    {
-        target.recommended_tool_reason = reason;
-    }
+    target.recommended_tool_id = None;
+    target.recommended_tool_name = None;
+    target.recommended_tool_reason.clear();
 
     if let Some(why) = ai
         .why_it_matters
@@ -2932,10 +3332,7 @@ async fn run_ollama_enrichment(
         return 0;
     };
 
-    let valid_tool_map: HashMap<String, String> = available_tools
-        .iter()
-        .map(|t| (t.id.to_ascii_lowercase(), t.name.clone()))
-        .collect();
+    let _ = available_tools;
     let gen_url = format!("{base_url}/api/generate");
 
     let mut target_indices: Vec<usize> = (0..keywords.len())
@@ -2950,8 +3347,8 @@ async fn run_ollama_enrichment(
             .map(|&idx| format!("- \"{}\"", keywords[idx].keyword))
             .collect();
         let prompt = format!(
-            "Analyze these {agency_name} ({category_name}) microstock keywords (Date: {current_date_iso}, {data_lag_months}-month lag). \
-Return JSON: {{\"items\":[{{\"keyword\":\"...\",\"action_verdict\":\"build_now|upcoming_peak|evergreen_safe|off_season_hold\",\"recommended_tool_id\":\"background|mascot|pattern|null\",\"recommended_tool_reason\":\"...\",\"why_it_matters\":\"...\",\"creative_angles\":[\"...\",\"...\"],\"buyer_use_case\":\"...\",\"risk_note\":null}}]}}\n{}",
+            "Analyze these {agency_name} ({category_name}) microstock keywords (Date: {current_date_iso}, {data_lag_months}-month lag). Do NOT recommend specific app tools. \
+Return JSON: {{\"items\":[{{\"keyword\":\"...\",\"action_verdict\":\"build_now|upcoming_peak|evergreen_safe|off_season_hold\",\"why_it_matters\":\"...\",\"creative_angles\":[\"...\",\"...\"],\"buyer_use_case\":\"...\",\"risk_note\":null}}]}}\n{}",
             prompt_list.join("\n")
         );
         let req_body = serde_json::json!({
@@ -2976,7 +3373,7 @@ Return JSON: {{\"items\":[{{\"keyword\":\"...\",\"action_verdict\":\"build_now|u
                     .collect();
                 for &idx in chunk {
                     if let Some(ai) = by_kw.remove(&keywords[idx].keyword.to_ascii_lowercase()) {
-                        apply_ai_item_to_keyword(&mut keywords[idx], ai, &valid_tool_map);
+                        apply_ai_item_to_keyword(&mut keywords[idx], ai);
                         enriched_count += 1;
                     }
                 }
@@ -3396,24 +3793,11 @@ pub async fn process_csv_batch_to_bundle(
 
                 let preserved_ai = maybe_prev.filter(|p| p.ai_enriched && !trademark_risk);
 
-                let (rec_tool_id, rec_tool_name, rec_tool_reason) = if let Some(p_ai) = preserved_ai
-                {
-                    let prev_tool_still_valid = match p_ai.recommended_tool_id.as_deref() {
-                        Some(tid) => active_tool_ids.contains(&tid.to_ascii_lowercase()),
-                        None => !p_ai.recommended_tool_reason.is_empty(),
-                    };
-                    if prev_tool_still_valid {
-                        (
-                            p_ai.recommended_tool_id.clone(),
-                            p_ai.recommended_tool_name.clone(),
-                            p_ai.recommended_tool_reason.clone(),
-                        )
-                    } else {
-                        recommend_studio_tool(&kw, domain.topic_id, trademark_risk, &tools)
-                    }
-                } else {
-                    recommend_studio_tool(&kw, domain.topic_id, trademark_risk, &tools)
-                };
+                let (rec_tool_id, rec_tool_name, rec_tool_reason): (
+                    Option<String>,
+                    Option<String>,
+                    String,
+                ) = (None, None, String::new());
 
                 let (why_it_matters, creative_angles, buyer_use_case, ai_enriched) =
                     if let Some(p_ai) = preserved_ai {
@@ -3527,13 +3911,9 @@ pub async fn process_csv_batch_to_bundle(
                 if refreshed.risk_note.is_none() {
                     refreshed.risk_note = t_risk;
                 }
-                if refreshed.recommended_tool_reason.is_empty() {
-                    let (tid, tname, treason) =
-                        recommend_studio_tool(&kw, domain.topic_id, trademark_risk, &tools);
-                    refreshed.recommended_tool_id = tid;
-                    refreshed.recommended_tool_name = tname;
-                    refreshed.recommended_tool_reason = treason;
-                }
+                refreshed.recommended_tool_id = None;
+                refreshed.recommended_tool_name = None;
+                refreshed.recommended_tool_reason.clear();
                 keyword_items.push(refreshed);
             }
 
@@ -3600,21 +3980,6 @@ pub async fn process_csv_batch_to_bundle(
                 .map(|k| k.keyword.clone())
                 .collect();
 
-            // Most frequent recommended tool inside this cluster
-            let mut tool_counts: HashMap<(&str, &str), usize> = HashMap::new();
-            for k in &items {
-                if let (Some(tid), Some(tname)) = (
-                    k.recommended_tool_id.as_deref(),
-                    k.recommended_tool_name.as_deref(),
-                ) {
-                    *tool_counts.entry((tid, tname)).or_insert(0) += 1;
-                }
-            }
-            let top_tool = tool_counts
-                .into_iter()
-                .max_by_key(|(_, c)| *c)
-                .map(|((tid, tname), _)| (tid.to_string(), tname.to_string()));
-
             let build_now_in_cluster = items
                 .iter()
                 .filter(|k| matches!(k.action_verdict.as_str(), "build_now" | "upcoming_peak"))
@@ -3635,8 +4000,8 @@ pub async fn process_csv_batch_to_bundle(
                 seasonality: dom.seasonality.to_string(),
                 top_keywords,
                 creative_direction: dom.topic_direction.to_string(),
-                recommended_tool_id: top_tool.as_ref().map(|t| t.0.clone()),
-                recommended_tool_name: top_tool.map(|t| t.1),
+                recommended_tool_id: None,
+                recommended_tool_name: None,
                 action_label: cluster_action,
             }
         })
@@ -3710,6 +4075,8 @@ pub async fn process_csv_batch_to_bundle(
         })
         .unwrap_or_else(|| "upcoming seasonal campaigns".to_string());
 
+    let _ = tools;
+    let _ = active_tool_ids;
     let mut overview = MarketDatasetOverview {
         total_keywords: keyword_items.len(),
         hidden_gem_count,
@@ -3740,7 +4107,7 @@ pub async fn process_csv_batch_to_bundle(
             upcoming_peak_count
         ),
         recommended_focus: format!(
-            "Filter by 'Build Now' or '3-Month Forecast' ({next_prime_events}) and launch the suggested Asset Creator tool (Background, Mascot, or Pattern) on top Hidden Gems in {}.",
+            "Filter by 'Build Now' or '3-Month Forecast' ({next_prime_events}) and prioritize top Hidden Gems in {}.",
             topics.first().map(|t| t.name.as_str()).unwrap_or("top clusters")
         ),
         caution_area: format!(
@@ -4058,7 +4425,27 @@ mod tests {
             ollama_base_url: None,
             ollama_model: None,
             max_ai_keywords: None,
-            available_tools: default_studio_tool_briefs(),
+            available_tools: vec![
+                StudioToolBrief {
+                    id: "background".to_string(),
+                    name: "Background".to_string(),
+                    description: "Generate clean microstock-ready backgrounds.".to_string(),
+                    help_description: String::new(),
+                },
+                StudioToolBrief {
+                    id: "mascot".to_string(),
+                    name: "Mascot".to_string(),
+                    description: "Design consistent character and mascot illustrations."
+                        .to_string(),
+                    help_description: String::new(),
+                },
+                StudioToolBrief {
+                    id: "pattern".to_string(),
+                    name: "Pattern".to_string(),
+                    description: "Create seamless repeating patterns.".to_string(),
+                    help_description: String::new(),
+                },
+            ],
             reference_year_month: Some((2026, 12)), // Evaluated in December 2026!
         };
 
@@ -4095,33 +4482,11 @@ mod tests {
             .unwrap();
         assert_eq!(val.action_verdict, "upcoming_peak");
 
-        // Verify Asset Creator tool mapping:
-        // - `cute fox` -> `mascot`
-        // - `wood grain vector` -> `pattern`
-        // - `blue gray background` -> `background`
-        let fox1 = wave1
-            .snapshot
-            .keywords
-            .iter()
-            .find(|k| k.keyword == "cute fox")
-            .unwrap();
-        assert_eq!(fox1.recommended_tool_id.as_deref(), Some("mascot"));
-
-        let wood1 = wave1
-            .snapshot
-            .keywords
-            .iter()
-            .find(|k| k.keyword == "wood grain vector")
-            .unwrap();
-        assert_eq!(wood1.recommended_tool_id.as_deref(), Some("pattern"));
-
-        let bg1 = wave1
-            .snapshot
-            .keywords
-            .iter()
-            .find(|k| k.keyword == "blue gray background")
-            .unwrap();
-        assert_eq!(bg1.recommended_tool_id.as_deref(), Some("background"));
+        // Market Insight no longer assigns tool recommendations
+        for kw in &wave1.snapshot.keywords {
+            assert_eq!(kw.recommended_tool_id, None);
+            assert_eq!(kw.recommended_tool_name, None);
+        }
 
         // Wave 2: Append new CSV where `cute fox` graduates to 3200 Traffic + a brand new keyword
         let wave2_csv = r#"No,Link_URL,Traffic
@@ -4283,5 +4648,149 @@ mod tests {
         assert_eq!(panda.batch_appearances, 2);
         assert_eq!(panda.why_it_matters, "Custom Gemini Strategic Insight");
         assert_eq!(b2.snapshot.audit.ai_enriched_count, 1);
+    }
+
+    #[test]
+    fn routes_five_live_studio_tools_accurately_across_categories() {
+        let tools = default_studio_tool_briefs();
+
+        // Photos category
+        assert_eq!(
+            recommend_studio_tool(
+                "happy family cooking dinner",
+                "Photos",
+                "lifestyle-commercial-concepts",
+                false,
+                &tools
+            )
+            .0
+            .as_deref(),
+            Some("photostock-pro")
+        );
+        assert_eq!(
+            recommend_studio_tool(
+                "dark marble texture background",
+                "Photos",
+                "backgrounds-surfaces",
+                false,
+                &tools
+            )
+            .0
+            .as_deref(),
+            Some("groundstock-pro")
+        );
+        assert_eq!(
+            recommend_studio_tool(
+                "black friday sale neon",
+                "Photos",
+                "seasonal-holidays",
+                false,
+                &tools
+            )
+            .0
+            .as_deref(),
+            Some("fusionstock")
+        );
+
+        // Icon category
+        assert_eq!(
+            recommend_studio_tool("shopping cart", "Icon", "icons-logos-ui", false, &tools)
+                .0
+                .as_deref(),
+            Some("elementstock-pro")
+        );
+
+        // Vector category
+        assert_eq!(
+            recommend_studio_tool("ramadan lantern", "Vector", "seasonal-holidays", false, &tools)
+                .0
+                .as_deref(),
+            Some("elementstock-pro")
+        );
+        assert_eq!(
+            recommend_studio_tool(
+                "3d isometric rocket",
+                "Vector",
+                "lifestyle-commercial-concepts",
+                false,
+                &tools
+            )
+            .0
+            .as_deref(),
+            Some("renderstock-pro")
+        );
+        assert_eq!(
+            recommend_studio_tool(
+                "world map infographic",
+                "Vector",
+                "maps-skylines-travel",
+                false,
+                &tools
+            )
+            .0,
+            None
+        );
+        assert_eq!(
+            recommend_studio_tool(
+                "luxury music festival poster",
+                "Vector",
+                "lifestyle-commercial-concepts",
+                false,
+                &tools
+            )
+            .0
+            .as_deref(),
+            Some("fusionstock")
+        );
+        assert_eq!(
+            recommend_studio_tool(
+                "happy birthday banner",
+                "Vector",
+                "greetings-invitations",
+                false,
+                &tools
+            )
+            .0
+            .as_deref(),
+            Some("groundstock-pro")
+        );
+
+        // Video category
+        assert_eq!(
+            recommend_studio_tool(
+                "business team meeting office",
+                "Video",
+                "lifestyle-commercial-concepts",
+                false,
+                &tools
+            )
+            .0
+            .as_deref(),
+            Some("photostock-pro")
+        );
+        assert_eq!(
+            recommend_studio_tool(
+                "abstract glowing particles loop",
+                "Video",
+                "backgrounds-surfaces",
+                false,
+                &tools
+            )
+            .0
+            .as_deref(),
+            Some("groundstock-pro")
+        );
+        assert_eq!(
+            recommend_studio_tool(
+                "futuristic crypto data globe",
+                "Video",
+                "lifestyle-commercial-concepts",
+                false,
+                &tools
+            )
+            .0
+            .as_deref(),
+            Some("renderstock-pro")
+        );
     }
 }

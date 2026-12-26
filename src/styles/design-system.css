@@ -3878,6 +3878,24 @@ body.is-download-toast-window {
   flex: none;
 }
 
+.showcase-beta-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(254, 147, 0, 0.10);
+  box-shadow: inset 0 0 0 1px rgba(254, 147, 0, 0.34);
+  color: var(--ss-orange, #fe9300);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  flex: none;
+}
+
 /* Asset Creator: Hover Slide-Out 'Info' Split-Pill Behind 'Open' Button */
 .showcase-cta-group {
   position: relative;

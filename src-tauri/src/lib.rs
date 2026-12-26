@@ -138,7 +138,10 @@ async fn select_account_from_popover(
     if let Some(popover) = app.get_webview_window(ACCOUNT_POPOVER_LABEL) {
         let _ = popover.hide();
     }
-    let _ = app.emit_to("main", ACCOUNT_SWITCH_EVENT, account_id);
+    if let Some(main_win) = app.get_window("main") {
+        let _ = main_win.set_focus();
+    }
+    let _ = app.emit(ACCOUNT_SWITCH_EVENT, account_id);
     Ok(())
 }
 
@@ -150,7 +153,10 @@ async fn add_account_from_popover(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(popover) = app.get_webview_window(ACCOUNT_POPOVER_LABEL) {
         let _ = popover.hide();
     }
-    let _ = app.emit_to("main", ACCOUNT_ADD_EVENT, ());
+    if let Some(main_win) = app.get_window("main") {
+        let _ = main_win.set_focus();
+    }
+    let _ = app.emit(ACCOUNT_ADD_EVENT, ());
     Ok(())
 }
 

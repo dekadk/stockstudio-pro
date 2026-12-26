@@ -466,6 +466,7 @@ fn touch_session(
     account_id: &str,
     tool_id: String,
     initial_url: String,
+    navigated: bool,
 ) -> Result<NavigationState, String> {
     let mut counter = state
         .usage_counter
@@ -482,6 +483,10 @@ fn touch_session(
             existing.tool_id = tool_id.clone();
             existing.initial_url = initial_url.clone();
             existing.last_used = *counter;
+            if navigated {
+                existing.is_loading = true;
+                existing.record_url(initial_url.clone());
+            }
         })
         .or_insert_with(|| {
             CachedSession::new(account_id.to_string(), tool_id, initial_url, *counter)
@@ -592,13 +597,35 @@ pub fn open<R: Runtime>(
         .map_err(|_| "webview state unavailable")?
         .clone();
 
-    // Hide the previously visible account WebView WITHOUT closing or reloading it.
-    // Its WebView2 process & DOM state remain alive in the background.
-    if let Some(active_id) = active_account.as_deref() {
-        if active_id != account_id {
-            if let Some(webview) = app.get_webview(&webview_label(active_id)) {
-                webview.hide().map_err(|e| e.to_string())?;
-            }
+    // Update active target BEFORE hiding siblings so any in-flight `on_page_load`
+    // callback from the previous account cannot re-show the old WebView2.
+    *state
+        .active_account_id
+        .lock()
+        .map_err(|_| "webview state unavailable")? = Some(account_id.clone());
+    *state
+        .visible
+        .lock()
+        .map_err(|_| "webview state unavailable")? = true;
+
+    // Defensively hide EVERY non-target live WebView2 sibling (not just the
+    // single recorded active_account) WITHOUT closing or reloading it.
+    let mut sibling_ids: Vec<String> = state
+        .cached_sessions
+        .lock()
+        .map_err(|_| "webview state unavailable")?
+        .keys()
+        .filter(|id| id.as_str() != account_id.as_str())
+        .cloned()
+        .collect();
+    if let Some(prev_id) = active_account.as_deref() {
+        if prev_id != account_id && !sibling_ids.iter().any(|id| id == prev_id) {
+            sibling_ids.push(prev_id.to_string());
+        }
+    }
+    for other_id in sibling_ids {
+        if let Some(webview) = app.get_webview(&webview_label(&other_id)) {
+            let _ = webview.hide();
         }
     }
 
@@ -619,9 +646,12 @@ pub fn open<R: Runtime>(
         );
 
         let effective_url = if should_nav {
-            webview
-                .navigate(resolved_url.clone())
-                .map_err(|e| e.to_string())?;
+            if let Err(err) = webview.navigate(resolved_url.clone()) {
+                if let Ok(mut vis) = state.visible.lock() {
+                    *vis = false;
+                }
+                return Err(err.to_string());
+            }
             resolved_url.as_str().to_string()
         } else {
             existing_meta
@@ -636,29 +666,26 @@ pub fn open<R: Runtime>(
             existing_meta.map(|s| s.tool_id).unwrap_or(normalized_tool)
         };
 
-        webview
+        if let Err(err) = webview
             .set_position(tauri::LogicalPosition::new(x, y))
-            .map_err(|e| e.to_string())?;
-        webview
-            .set_size(tauri::LogicalSize::new(width, height))
-            .map_err(|e| e.to_string())?;
-        webview.show().map_err(|e| e.to_string())?;
+            .and_then(|_| webview.set_size(tauri::LogicalSize::new(width, height)))
+            .and_then(|_| webview.show())
+        {
+            if let Ok(mut vis) = state.visible.lock() {
+                *vis = false;
+            }
+            return Err(err.to_string());
+        }
         let _ = webview.set_focus();
 
-        *state
-            .active_account_id
-            .lock()
-            .map_err(|_| "webview state unavailable")? = Some(account_id.clone());
-        *state
-            .visible
-            .lock()
-            .map_err(|_| "webview state unavailable")? = true;
         let nav_state = touch_session(
             &state,
             &account_id,
             effective_tool.clone(),
             effective_url.clone(),
+            should_nav,
         )?;
+        let _ = app.emit(NAV_STATE_EVENT, nav_state.clone());
         drop(operation);
 
         return Ok(WorkspaceSessionInfo {
@@ -808,35 +835,40 @@ pub fn open<R: Runtime>(
             }
         });
 
-    let child_webview = window
-        .add_child(
-            builder,
-            tauri::LogicalPosition::new(x, y),
-            tauri::LogicalSize::new(width, height),
-        )
-        .map_err(|e| e.to_string())?;
-    child_webview
+    let child_webview = match window.add_child(
+        builder,
+        tauri::LogicalPosition::new(x, y),
+        tauri::LogicalSize::new(width, height),
+    ) {
+        Ok(wv) => wv,
+        Err(err) => {
+            if let Ok(mut vis) = state.visible.lock() {
+                *vis = false;
+            }
+            if let Ok(mut active) = state.active_account_id.lock() {
+                *active = active_account;
+            }
+            return Err(err.to_string());
+        }
+    };
+    if let Err(err) = child_webview
         .set_position(tauri::LogicalPosition::new(x, y))
-        .map_err(|e| e.to_string())?;
-    child_webview
-        .set_size(tauri::LogicalSize::new(width, height))
-        .map_err(|e| e.to_string())?;
-    child_webview.show().map_err(|e| e.to_string())?;
+        .and_then(|_| child_webview.set_size(tauri::LogicalSize::new(width, height)))
+        .and_then(|_| child_webview.show())
+    {
+        if let Ok(mut vis) = state.visible.lock() {
+            *vis = false;
+        }
+        return Err(err.to_string());
+    }
     let _ = child_webview.set_focus();
 
-    *state
-        .active_account_id
-        .lock()
-        .map_err(|_| "webview state unavailable")? = Some(account_id.clone());
-    *state
-        .visible
-        .lock()
-        .map_err(|_| "webview state unavailable")? = true;
     let nav_state = touch_session(
         &state,
         &account_id,
         normalized_tool.clone(),
         url_str.clone(),
+        true,
     )?;
     drop(operation);
 
@@ -1325,5 +1357,53 @@ mod tests {
         assert!(script.contains("gemini.google.com"));
         assert!(script.contains("googletagmanager.com"));
         assert!(script.contains("data-stockstudio-canvas-frame"));
+    }
+
+    #[test]
+    fn touch_session_updates_loading_and_url_only_when_navigated() {
+        let state = super::WebviewManager::default();
+        let url_a = "https://flow.google.com/shared/tool/0494668f-51da-4477-a91d-ab458c7848a7";
+        let url_b = "https://flow.google.com/shared/tool/9dd1fc22-e199-496b-ae51-bd6332a27ec1";
+
+        let initial = super::touch_session(
+            &state,
+            "acc-1",
+            "photostock-pro".to_string(),
+            url_a.to_string(),
+            true,
+        )
+        .unwrap();
+        assert_eq!(initial.current_url, url_a);
+        assert!(initial.is_loading);
+
+        // Simulate page finish
+        if let Ok(mut cached) = state.cached_sessions.lock() {
+            cached.get_mut("acc-1").unwrap().is_loading = false;
+        }
+
+        // Resuming the same live account without navigation keeps is_loading=false
+        let reused = super::touch_session(
+            &state,
+            "acc-1",
+            "photostock-pro".to_string(),
+            url_a.to_string(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(reused.current_url, url_a);
+        assert!(!reused.is_loading);
+
+        // Switching the live account to a different tool URL sets is_loading=true & records URL
+        let switched = super::touch_session(
+            &state,
+            "acc-1",
+            "groundstock-pro".to_string(),
+            url_b.to_string(),
+            true,
+        )
+        .unwrap();
+        assert_eq!(switched.current_url, url_b);
+        assert!(switched.is_loading);
+        assert!(switched.can_go_back);
     }
 }

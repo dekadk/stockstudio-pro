@@ -30,7 +30,16 @@ import ConverterPanel from "./components/ConverterPanel"
 import AutoTracePanel from "./components/AutoTracePanel"
 import UpscalerPanel from "./components/UpscalerPanel"
 import BgRemoverPanel from "./components/BgRemoverPanel"
-import MarketInsightPanel, { type MarketCatalogCache } from "./components/MarketInsightPanel"
+import MarketInsightPanel, {
+  MarketLangSwitch,
+  type MarketCatalogCache,
+} from "./components/MarketInsightPanel"
+import {
+  MI_TEXT,
+  loadMarketLang,
+  saveMarketLang,
+  type MarketLang,
+} from "./market/market-i18n"
 import MetadataPanel from "./components/MetadataPanel"
 import MotionStudioPanel from "./components/MotionStudioPanel"
 import { getMotionSession } from "./motion/session-store"
@@ -422,6 +431,11 @@ export default function App() {
   const [marketRefreshSeq, setMarketRefreshSeq] = useState(0)
   const [marketBrowserOpen, setMarketBrowserOpen] = useState(false)
   const [marketBrowserCloseSeq, setMarketBrowserCloseSeq] = useState(0)
+  const [marketLang, setMarketLang] = useState<MarketLang>(() => loadMarketLang())
+  const handleMarketLangChange = (next: MarketLang) => {
+    setMarketLang(next)
+    saveMarketLang(next)
+  }
   const [metadataTab, setMetadataTab] = useState<MetadataSubView>("workspace")
   const [addAccountProvider, setAddAccountProvider] =
     useState<AccountProviderId>("google-flow")
@@ -681,7 +695,11 @@ export default function App() {
   useEffect(() => {
     const activeStillExists = active !== null && accounts.some((account) => account.id === active.id)
     const isFlowWorkspace =
-      view === "flow" || view === "background" || view === "mascot" || view === "pattern"
+      view === "flow" ||
+      view.startsWith("tool:") ||
+      view === "background" ||
+      view === "mascot" ||
+      view === "pattern"
     if (view === "flow" && !activeStillExists) {
       setActive(null)
       setFullView(false)
@@ -1044,11 +1062,21 @@ export default function App() {
       return
     }
     const pool = isAioMetadataTool(tool) ? aioCompatibleAccounts : googleFlowAccounts
+    const validPinnedId =
+      pinnedToolAccounts[tool.id] &&
+      pool.some((a) => a.id === pinnedToolAccounts[tool.id])
+        ? pinnedToolAccounts[tool.id]
+        : null
+    const validMappedId =
+      toolAccountMap[tool.id] &&
+      pool.some((a) => a.id === toolAccountMap[tool.id])
+        ? toolAccountMap[tool.id]
+        : null
     const preferredId =
       explicitAccountId ??
-      pinnedToolAccounts[tool.id] ??
-      effectiveDefaultFlowAccountId ??
-      toolAccountMap[tool.id]
+      validPinnedId ??
+      validMappedId ??
+      effectiveDefaultFlowAccountId
     const targetAccount =
       pool.find((a) => a.id === preferredId) ??
       (active && pool.some((a) => a.id === active.id) ? active : null) ??
@@ -1178,11 +1206,21 @@ export default function App() {
   }
   const openToolWorkspace = (tool: StudioToolDefinition, explicitAccountId?: string) => {
     const pool = isAioMetadataTool(tool) ? aioCompatibleAccounts : googleFlowAccounts
+    const validMappedId =
+      toolAccountMap[tool.id] &&
+      pool.some((a) => a.id === toolAccountMap[tool.id])
+        ? toolAccountMap[tool.id]
+        : null
+    const validPinnedId =
+      pinnedToolAccounts[tool.id] &&
+      pool.some((a) => a.id === pinnedToolAccounts[tool.id])
+        ? pinnedToolAccounts[tool.id]
+        : null
     const preferredId =
       explicitAccountId ??
-      pinnedToolAccounts[tool.id] ??
-      effectiveDefaultFlowAccountId ??
-      toolAccountMap[tool.id]
+      validMappedId ??
+      validPinnedId ??
+      effectiveDefaultFlowAccountId
     const targetAccount =
       pool.find((a) => a.id === preferredId) ??
       (active && pool.some((a) => a.id === active.id) ? active : null) ??
@@ -1475,10 +1513,18 @@ export default function App() {
       const toolPool = isAioMetadataTool(currentTool)
         ? aioCompatibleAccounts
         : googleFlowAccounts
+      const validMappedId =
+        toolAccountMap[currentTool.id] &&
+        toolPool.some((a) => a.id === toolAccountMap[currentTool.id])
+          ? toolAccountMap[currentTool.id]
+          : null
+      const validPinnedId =
+        pinnedToolAccounts[currentTool.id] &&
+        toolPool.some((a) => a.id === pinnedToolAccounts[currentTool.id])
+          ? pinnedToolAccounts[currentTool.id]
+          : null
       const preferredAccountId =
-        pinnedToolAccounts[currentTool.id] ??
-        toolAccountMap[currentTool.id] ??
-        effectiveDefaultFlowAccountId
+        validMappedId ?? validPinnedId ?? effectiveDefaultFlowAccountId
       const selectedToolAccount =
         toolPool.find((a) => a.id === preferredAccountId) ??
         (active && toolPool.some((a) => a.id === active.id) ? active : null) ??
@@ -1544,6 +1590,9 @@ export default function App() {
                 onSelectAccount={(account) => {
                   setNavigatorOpen(false)
                   assignToolAccount(currentTool.id, account.id)
+                  if (pinnedToolAccounts[currentTool.id]) {
+                    pinToolAccountOverride(currentTool.id, account.id)
+                  }
                   setActive(account)
                 }}
                 onAddAccount={() => {
@@ -1812,8 +1861,8 @@ export default function App() {
                   ? "Track active and completed downloads and reveal saved files in Windows Explorer."
                   : view === "market-insight"
                     ? selectedMarketAgencyId
-                      ? "Ready-to-create keyword ideas, timing verdicts, and 1-click Asset Creator shortcuts."
-                      : "Choose a microstock agency to explore validated niches and ready-to-create Asset Creator ideas."
+                      ? MI_TEXT[marketLang].headerSubtitleStage2
+                      : MI_TEXT[marketLang].headerSubtitleStage1
                     : view === "metadata"
                       ? "AI-powered titles, descriptions, keywords, EXIF embedding, and 6-agency CSV exports."
                       : view === "asset-creator"
@@ -1919,13 +1968,14 @@ export default function App() {
             </div>
           )}
           {view === "market-insight" && !selectedMarketAgencyId && (
-            <div className="header-actions">
+            <div className="header-actions" style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+              <MarketLangSwitch lang={marketLang} onChange={handleMarketLangChange} />
               <button
                 type="button"
                 className="secondary sync-tools-btn"
                 disabled={marketSyncing}
                 onClick={() => setMarketRefreshSeq((n) => n + 1)}
-                title="Refresh published Market Insight agencies from server"
+                title={MI_TEXT[marketLang].syncDataTitle}
               >
                 <svg
                   className={`flow-icon-svg ${marketSyncing ? "is-spinning" : ""}`}
@@ -1942,7 +1992,11 @@ export default function App() {
                   <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
                   <path d="M16 16h5v5" />
                 </svg>
-                <span>{marketSyncing ? "Syncing…" : "Sync Data"}</span>
+                <span>
+                  {marketSyncing
+                    ? MI_TEXT[marketLang].syncing
+                    : MI_TEXT[marketLang].syncData}
+                </span>
               </button>
             </div>
           )}
@@ -1955,9 +2009,9 @@ export default function App() {
                   type="button"
                   className="mastering-back-btn"
                   onClick={() => setSelectedMarketAgencyId(null)}
-                  title="Back to all agencies"
+                  title={MI_TEXT[marketLang].backAllAgenciesTitle}
                 >
-                  ‹ All
+                  {MI_TEXT[marketLang].backAllAgencies}
                 </button>
                 {marketCatalog.agencies.map((ag) => (
                   <button
@@ -2165,29 +2219,11 @@ export default function App() {
               if (cat) setMarketCatalog(cat)
               setMarketSyncing(loading)
             }}
-            studioTools={assetCreatorTools}
-            onLaunchAssetCreatorTool={(tool, kwHint) => {
-              if (marketBrowserOpen) {
-                void invoke("close_market_browser").catch(() => undefined)
-                setMarketBrowserOpen(false)
-              }
-              if (kwHint) {
-                setToolNotice({
-                  text: `Copied "${kwHint}" to clipboard — opening ${tool.name}…`,
-                })
-              }
-              void handleLaunchTool(tool)
-            }}
-            onOpenMasteringTool={(target) => {
-              if (marketBrowserOpen) {
-                void invoke("close_market_browser").catch(() => undefined)
-                setMarketBrowserOpen(false)
-              }
-              setView(target)
-            }}
             refreshSignal={marketRefreshSeq}
             onBrowserOpenChange={setMarketBrowserOpen}
             closeBrowserSignal={marketBrowserCloseSeq}
+            lang={marketLang}
+            onChangeLang={handleMarketLangChange}
           />
         ) : view === "asset-creator" ? (
           <AssetCreatorGrid
@@ -3841,6 +3877,7 @@ function MasteringGrid({
     subtitle: string
     footerLine1: string
     footerLine2: string
+    isBeta?: boolean
     isRunning: boolean
     progressPercent: number
     progressText: string
@@ -3874,6 +3911,7 @@ function MasteringGrid({
         subtitle: "PNG / JPG → Alpha PNG",
         footerLine1: "Halo-free edge cutout",
         footerLine2: "Transparent PNG output",
+        isBeta: true,
         isRunning: jobs.bgRemover.running,
         progressPercent: computePercent(
           jobs.bgRemover.progress.current,
@@ -3895,6 +3933,7 @@ function MasteringGrid({
         subtitle: "PNG / JPG → EPS-10",
         footerLine1: "Smooth Bézier curves",
         footerLine2: "Ripple-free vector EPS",
+        isBeta: true,
         isRunning: jobs.autoTrace.running,
         progressPercent: computePercent(
           jobs.autoTrace.progress.current,
@@ -3913,6 +3952,7 @@ function MasteringGrid({
         subtitle: "SVG → Clean EPS-10",
         footerLine1: "Weld paths & clean nodes",
         footerLine2: "Agency-ready EPS-10",
+        isBeta: true,
         isRunning: jobs.converter.running,
         progressPercent: computePercent(
           jobs.converter.progress.current,
@@ -3941,8 +3981,15 @@ function MasteringGrid({
           <div className="showcase-card-header">
             <div className="showcase-card-title-row">
               <h2>{item.name}</h2>
-              {item.isRunning && (
-                <span className="showcase-live-dot" title="Running in background" />
+              {(item.isRunning || item.isBeta) && (
+                <div className="showcase-card-head-right">
+                  {item.isRunning && (
+                    <span className="showcase-live-dot" title="Running in background" />
+                  )}
+                  {item.isBeta && (
+                    <span className="showcase-beta-pill">Beta</span>
+                  )}
+                </div>
               )}
             </div>
             <p className="showcase-card-subtitle">{item.subtitle}</p>

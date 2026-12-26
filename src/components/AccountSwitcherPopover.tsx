@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import ProviderBrandLogo from "./ProviderBrandLogo"
@@ -29,7 +29,15 @@ export function getAccountInitials(name: string): string {
 
 export default function AccountSwitcherPopover() {
   const [accounts, setAccounts] = useState<AccountPopoverEntry[]>([])
-  const [animKey, setAnimKey] = useState(0)
+  const pointerHandledRef = useRef(false)
+
+  const handleSelectAccount = (accountId: string) => {
+    void invoke("select_account_from_popover", { accountId })
+  }
+
+  const handleAddAccount = () => {
+    void invoke("add_account_from_popover")
+  }
 
   useEffect(() => {
     document.documentElement.classList.add("is-popover-window")
@@ -41,7 +49,6 @@ export default function AccountSwitcherPopover() {
       .then((initial) => {
         if (mounted && Array.isArray(initial)) {
           setAccounts(initial)
-          setAnimKey((k) => k + 1)
         }
       })
       .catch((error) => {
@@ -52,7 +59,6 @@ export default function AccountSwitcherPopover() {
       if (!mounted) return
       if (Array.isArray(event.payload)) {
         setAccounts(event.payload)
-        setAnimKey((k) => k + 1)
       }
     }).then((fn) => {
       if (mounted) unlisten = fn
@@ -82,7 +88,6 @@ export default function AccountSwitcherPopover() {
 
   return (
     <div
-      key={animKey}
       className="account-popover-surface is-window-popover"
       role="menu"
       aria-label={`Switch ${activeProviderLabel} account`}
@@ -97,9 +102,19 @@ export default function AccountSwitcherPopover() {
               role="menuitemradio"
               aria-checked={entry.is_active}
               className={`account-popover-row ${entry.is_active ? "is-active" : ""}`}
-              onClick={() =>
-                void invoke("select_account_from_popover", { accountId: entry.id })
-              }
+              onPointerDown={(event) => {
+                if (event.button !== 0) return
+                event.preventDefault()
+                pointerHandledRef.current = true
+                handleSelectAccount(entry.id)
+              }}
+              onClick={() => {
+                if (pointerHandledRef.current) {
+                  pointerHandledRef.current = false
+                  return
+                }
+                handleSelectAccount(entry.id)
+              }}
             >
               <span className={`account-popover-avatar ${entry.is_active ? "is-active" : ""}`}>
                 <ProviderBrandLogo
@@ -142,7 +157,19 @@ export default function AccountSwitcherPopover() {
         type="button"
         role="menuitem"
         className="account-popover-add"
-        onClick={() => void invoke("add_account_from_popover")}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return
+          event.preventDefault()
+          pointerHandledRef.current = true
+          handleAddAccount()
+        }}
+        onClick={() => {
+          if (pointerHandledRef.current) {
+            pointerHandledRef.current = false
+            return
+          }
+          handleAddAccount()
+        }}
       >
         <span className="account-popover-add-icon" aria-hidden="true">
           ＋

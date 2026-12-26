@@ -628,7 +628,7 @@ export const MarketInsightPage: React.FC<MarketInsightPageProps> = ({
           </div>
           <p className="mt-1 max-w-3xl text-sm text-slate-400">
             Accumulate multi-wave microstock CSVs, account for 3-month historical lag,
-            map keywords to Asset Creator tools, and enrich with Multi-Key Gemini AI.
+            project 3-month seasonal demand, and enrich with Multi-Key Gemini AI.
           </p>
         </div>
 
@@ -1081,7 +1081,7 @@ export const MarketInsightPage: React.FC<MarketInsightPageProps> = ({
                     <div className="flex items-center gap-2">
                       <Brain className="h-4 w-4 text-brand-orange" />
                       <span className="text-xs font-bold uppercase tracking-wider text-white">
-                        AI Strategist &amp; Asset Creator Mapper
+                        AI Strategist &amp; Seasonal Demand Engine
                       </span>
                     </div>
 
@@ -1274,7 +1274,7 @@ export const MarketInsightPage: React.FC<MarketInsightPageProps> = ({
                   {aiProvider === "none" && (
                     <p className="border-t border-surface-800 pt-2 text-[11px] text-slate-400">
                       Uses deterministic Microstock Scoring, 3-Month Calendar Lag
-                      filtering, and automatic Asset Creator tool matching with zero
+                      filtering, and seasonal demand forecasting with zero
                       external API calls.
                     </p>
                   )}
@@ -1482,7 +1482,6 @@ export const MarketInsightPage: React.FC<MarketInsightPageProps> = ({
                     <tr>
                       <th className="px-3 py-2">Keyword</th>
                       <th className="px-3 py-2">Decision</th>
-                      <th className="px-3 py-2">Asset Creator Tool</th>
                       <th className="px-3 py-2">Waves</th>
                       <th className="px-3 py-2">Opp.</th>
                     </tr>
@@ -1502,9 +1501,6 @@ export const MarketInsightPage: React.FC<MarketInsightPageProps> = ({
                           <span className="rounded bg-brand-orange/15 px-1.5 py-0.5 text-[10px] font-bold text-brand-orange">
                             {kw.action_label ?? "Ready"}
                           </span>
-                        </td>
-                        <td className="px-3 py-2 text-slate-200">
-                          {kw.recommended_tool_name ?? "Mastering / Custom"}
                         </td>
                         <td className="px-3 py-2 font-mono text-slate-300">
                           {kw.batch_appearances ?? 1}x

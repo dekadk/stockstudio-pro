@@ -9,7 +9,7 @@ on:
       tag:
         description: Release tag to build
         required: true
-        default: v1.5.0
+        default: v1.5.1
       publish:
         description: Publish release immediately (required for Tauri auto-updater)
         type: boolean
@@ -168,7 +168,7 @@ jobs:
         with:
           tagName: ${{ env.RELEASE_TAG }}
           releaseName: StockStudio Pro ${{ env.RELEASE_TAG }}
-          releaseBody: Signed StockStudio Pro ${{ env.RELEASE_TAG }} release (Interactive Motion Studio with Multi-Track Layer Timeline, On-Canvas Hold-to-Drag, Real-Time 2D/3D Z-Order Compositing, 15 Master Styles & GPU WebCodecs 4K/.MOV Alpha/.GIF export, Market Insight 3-Month Forward Demand Forecast + In-App Research Browser, Asset Creator Hover Auto-Slide & Tutorial Video Player, Flat-Matte UI Polish, Unified Profile & In-App Checkout, and one-click auto-updater).
+          releaseBody: Signed StockStudio Pro ${{ env.RELEASE_TAG }} release (Market Insight ID/EN Language Switcher & Simplified Tool-Free Research View, Asset Creator Live Account Switching Fix, Mastering Beta Badges on Remove BG / Auto-Trace / Vector Optimizer, plus all v1.5.0 features including Interactive Motion Studio Timeline, 3-Month Forward Demand Forecast, In-App Research Browser, and one-click auto-updater).
           releaseDraft: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
           prerelease: false
           includeUpdaterJson: true

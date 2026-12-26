@@ -1,7 +1,59 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
-import type { StudioToolDefinition } from "../config/tools"
+import {
+  MI_TEXT,
+  localizeCalendarEvent,
+  localizeForecastAdvice,
+  localizeForecastBadge,
+  localizeForecastSignal,
+  localizeKeywordBrief,
+  localizeMonthLabel,
+  localizeOverviewCopy,
+  localizeTopicDirection,
+  localizeTopicName,
+  localizeVerdictLabel,
+  type MarketLang,
+  type MiStaticText,
+} from "../market/market-i18n"
+
+export function MarketLangSwitch({
+  lang,
+  onChange,
+}: {
+  lang: MarketLang
+  onChange: (next: MarketLang) => void
+}) {
+  return (
+    <div
+      className="mi-lang-switch"
+      role="group"
+      aria-label="Market Insight language"
+      title={
+        lang === "id"
+          ? "Ganti bahasa antarmuka & analisis Market Insight (kata kunci asli tetap bahasa Inggris)"
+          : "Switch Market Insight interface & analysis language (original keywords stay in English)"
+      }
+    >
+      <button
+        type="button"
+        className={`mi-lang-btn ${lang === "id" ? "is-active" : ""}`}
+        aria-pressed={lang === "id"}
+        onClick={() => onChange("id")}
+      >
+        ID
+      </button>
+      <button
+        type="button"
+        className={`mi-lang-btn ${lang === "en" ? "is-active" : ""}`}
+        aria-pressed={lang === "en"}
+        onClick={() => onChange("en")}
+      >
+        EN
+      </button>
+    </div>
+  )
+}
 
 export interface MarketAgencyRemote {
   id: string
@@ -183,21 +235,17 @@ type QuickPresetId =
   | "forecast_3m"
   | "hidden_gem"
   | "multi_wave"
-  | "tool_background"
-  | "tool_mascot"
-  | "tool_pattern"
   | "saved"
 
 export interface MarketInsightPanelProps {
   selectedAgencyId: string | null
   onSelectAgency: (agencyId: string | null) => void
   onCatalogLoaded?: (catalog: MarketCatalogCache | null, loading: boolean) => void
-  studioTools: readonly StudioToolDefinition[]
-  onLaunchAssetCreatorTool: (tool: StudioToolDefinition, keywordHint?: string) => void
-  onOpenMasteringTool: (target: "upscaler" | "remove-bg" | "auto-trace" | "converter") => void
   refreshSignal?: number
   onBrowserOpenChange?: (isOpen: boolean) => void
   closeBrowserSignal?: number
+  lang: MarketLang
+  onChangeLang: (lang: MarketLang) => void
 }
 
 interface ResolvedKeywordUrls {
@@ -215,7 +263,6 @@ interface ActiveMarketBrowserSession {
   csvUrl: string | null
   searchUrl: string
   hasDistinctCsvUrl: boolean
-  recommendedToolId?: string | null
 }
 
 interface MarketBrowserNavState {
@@ -348,14 +395,12 @@ let marketBrowserLaunchSeq = 0
 
 function MarketBrowserWorkspace({
   session,
-  recommendedTool,
-  onLaunchTool,
+  t,
   onCopyText,
   onBack,
 }: {
   session: ActiveMarketBrowserSession
-  recommendedTool: StudioToolDefinition | null
-  onLaunchTool: () => void
+  t: MiStaticText
   onCopyText: (text: string, label: string) => void
   onBack: () => void
 }) {
@@ -459,7 +504,7 @@ function MarketBrowserWorkspace({
         .catch((err) => {
           if (cancelled) return
           setIsLoading(false)
-          setNavError(typeof err === "string" ? err : "Gagal memuat halaman website.")
+          setNavError(typeof err === "string" ? err : t.browserErrorFallback)
         })
     }
 
@@ -520,7 +565,7 @@ function MarketBrowserWorkspace({
       urlInputRef.current?.blur()
     } catch (err) {
       setIsLoading(false)
-      setNavError(typeof err === "string" ? err : "Format URL tidak valid.")
+      setNavError(typeof err === "string" ? err : t.browserInvalidUrl)
     }
   }
 
@@ -558,9 +603,9 @@ function MarketBrowserWorkspace({
           type="button"
           className="mi-browser-back-btn"
           onClick={onBack}
-          title="Return to Market Insight keyword list"
+          title={t.browserBackTitle}
         >
-          ‹ Back
+          {t.browserBack}
         </button>
 
         {/* Browser History Controls */}
@@ -570,8 +615,8 @@ function MarketBrowserWorkspace({
             className="mi-browser-icon-btn"
             disabled={!canGoBack}
             onClick={() => void handleControl("back")}
-            title="Back"
-            aria-label="Back"
+            title={t.browserPrevTitle}
+            aria-label={t.browserPrevTitle}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
               <path d="m15 18-6-6 6-6" />
@@ -582,8 +627,8 @@ function MarketBrowserWorkspace({
             className="mi-browser-icon-btn"
             disabled={!canGoForward}
             onClick={() => void handleControl("forward")}
-            title="Forward"
-            aria-label="Forward"
+            title={t.browserNextTitle}
+            aria-label={t.browserNextTitle}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
               <path d="m9 18 6-6-6-6" />
@@ -593,8 +638,8 @@ function MarketBrowserWorkspace({
             type="button"
             className="mi-browser-icon-btn"
             onClick={() => void handleControl("reload")}
-            title="Reload page"
-            aria-label="Reload page"
+            title={t.browserReloadTitle}
+            aria-label={t.browserReloadTitle}
           >
             <svg
               className={isLoading ? "is-spinning" : ""}
@@ -664,18 +709,18 @@ function MarketBrowserWorkspace({
             <button
               type="submit"
               className="mi-url-go-btn"
-              title="Open edited URL (Enter)"
+              title={t.browserGoTitle}
             >
-              Go
+              {t.browserGo}
             </button>
           ) : (
             <button
               type="button"
               className="mi-url-copy-btn"
-              title="Copy current URL"
-              onClick={() => onCopyText(liveUrl, "Copied website URL")}
+              title={t.browserCopyUrl}
+              onClick={() => onCopyText(liveUrl, t.copiedUrlToast)}
             >
-              Copy URL
+              {t.browserCopyUrl}
             </button>
           )}
         </form>
@@ -687,17 +732,17 @@ function MarketBrowserWorkspace({
               type="button"
               className={`mi-url-mode-btn ${isOnCsvUrl ? "is-active" : ""}`}
               onClick={() => void handleNavigateUrl(session.csvUrl!)}
-              title={`Load original CSV URL: ${session.csvUrl}`}
+              title={session.csvUrl}
             >
-              CSV Link
+              {t.browserCsvLink}
             </button>
             <button
               type="button"
               className={`mi-url-mode-btn ${isOnSearchUrl ? "is-active" : ""}`}
               onClick={() => void handleNavigateUrl(session.searchUrl)}
-              title={`Switch to full ${session.agencyName} search for "${session.keyword}"`}
+              title={session.searchUrl}
             >
-              Search All
+              {t.browserSearchAll}
             </button>
           </div>
         ) : !isOnSearchUrl ? (
@@ -705,34 +750,23 @@ function MarketBrowserWorkspace({
             type="button"
             className="mi-browser-reset-btn"
             onClick={() => void handleNavigateUrl(session.searchUrl)}
-            title={`Return to ${session.agencyName} search for "${session.keyword}"`}
+            title={session.searchUrl}
           >
-            Search &ldquo;{session.keyword}&rdquo;
+            &ldquo;{session.keyword}&rdquo;
           </button>
         ) : null}
 
-        {/* Direct Execution Shortcut */}
-        {recommendedTool ? (
-          <button
-            type="button"
-            className="mi-browser-create-btn"
-            onClick={onLaunchTool}
-            title={`Copy "${session.keyword}" and open ${recommendedTool.name} in Asset Creator`}
-          >
-            Open in {recommendedTool.name}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="mi-browser-reset-btn"
-            onClick={() =>
-              onCopyText(session.keyword, `Copied "${session.keyword}"`)
-            }
-            title="Copy keyword to clipboard"
-          >
-            Copy Keyword
-          </button>
-        )}
+        {/* Direct Copy Shortcut */}
+        <button
+          type="button"
+          className="mi-browser-reset-btn"
+          onClick={() =>
+            onCopyText(session.keyword, t.copiedToast(session.keyword))
+          }
+          title={t.copyKeywordTitle}
+        >
+          {t.browserCopyKeyword}
+        </button>
       </div>
 
       {navError && (
@@ -863,16 +897,25 @@ function MiIcon({ name, size = 13 }: { name: MiIconName; size?: number }) {
   }
 }
 
-function getVerdictPresentation(kw: MarketKeywordItem): {
+function getVerdictPresentation(
+  kw: MarketKeywordItem,
+  lang: MarketLang
+): {
   className: string
   icon: React.ReactNode
   text: string
 } {
+  const text = localizeVerdictLabel(
+    kw.action_verdict,
+    kw.trademark_risk,
+    kw.action_label,
+    lang
+  )
   if (kw.trademark_risk || kw.action_verdict === "skip_ip_risk") {
     return {
       className: "mi-verdict-badge is-skip",
       icon: <MiIcon name="warn" size={12} />,
-      text: "Skip — IP Risk",
+      text,
     }
   }
   switch (kw.action_verdict) {
@@ -880,25 +923,25 @@ function getVerdictPresentation(kw: MarketKeywordItem): {
       return {
         className: "mi-verdict-badge is-peak",
         icon: <MiIcon name="calendar" size={12} />,
-        text: "Upcoming Peak",
+        text,
       }
     case "build_now":
       return {
         className: "mi-verdict-badge is-build",
         icon: <MiIcon name="flame" size={12} />,
-        text: "Build Now",
+        text,
       }
     case "off_season_hold":
       return {
         className: "mi-verdict-badge is-hold",
         icon: <MiIcon name="clock" size={12} />,
-        text: kw.action_label || "Hold (Off-Season)",
+        text,
       }
     default:
       return {
         className: "mi-verdict-badge is-safe",
         icon: <MiIcon name="check" size={12} />,
-        text: "Evergreen Safe",
+        text,
       }
   }
 }
@@ -907,13 +950,13 @@ export default function MarketInsightPanel({
   selectedAgencyId,
   onSelectAgency,
   onCatalogLoaded,
-  studioTools,
-  onLaunchAssetCreatorTool,
-  onOpenMasteringTool,
   refreshSignal = 0,
   onBrowserOpenChange,
   closeBrowserSignal = 0,
+  lang,
+  onChangeLang,
 }: MarketInsightPanelProps) {
+  const t = MI_TEXT[lang]
   const [catalog, setCatalog] = useState<MarketCatalogCache | null>(null)
   const [catalogLoading, setCatalogLoading] = useState(true)
   const [catalogError, setCatalogError] = useState<string | null>(null)
@@ -980,39 +1023,10 @@ export default function MarketInsightPanel({
         await navigator.clipboard.writeText(text)
         triggerToast(label)
       } catch {
-        triggerToast("Unable to access clipboard")
+        triggerToast(t.clipboardErrorToast)
       }
     },
-    [triggerToast]
-  )
-
-  const resolveStudioTool = useCallback(
-    (toolId?: string | null): StudioToolDefinition | null => {
-      if (!toolId) return null
-      const norm = toolId.trim().toLowerCase()
-      return (
-        studioTools.find((t) => t.id.toLowerCase() === norm) ??
-        studioTools.find((t) => t.name.toLowerCase().includes(norm)) ??
-        null
-      )
-    },
-    [studioTools]
-  )
-
-  const handleOneClickBuildInTool = useCallback(
-    async (toolId: string | null | undefined, keyword: string, e?: React.MouseEvent) => {
-      if (e) e.stopPropagation()
-      const matched = resolveStudioTool(toolId)
-      try {
-        await navigator.clipboard.writeText(keyword)
-      } catch {}
-      if (matched) {
-        onLaunchAssetCreatorTool(matched, keyword)
-      } else {
-        onOpenMasteringTool("converter")
-      }
-    },
-    [resolveStudioTool, onLaunchAssetCreatorTool, onOpenMasteringTool]
+    [triggerToast, t.clipboardErrorToast]
   )
 
   const loadBookmarks = useCallback(async () => {
@@ -1084,7 +1098,10 @@ export default function MarketInsightPanel({
       try {
         const res = await invoke<MarketCategoryDashboard>(
           "load_market_category_dashboard",
-          { categoryId: catId, forceRefresh }
+          {
+            categoryId: catId,
+            forceRefresh,
+          }
         )
         setDashboard(res)
         setSelectedKeyword(null)
@@ -1094,7 +1111,9 @@ export default function MarketInsightPanel({
         setPage(1)
       } catch (err) {
         setDashboardError(
-          typeof err === "string" ? err : "Unable to load category dataset."
+          typeof err === "string"
+            ? err
+            : "Unable to open dataset."
         )
       } finally {
         setDashboardLoading(false)
@@ -1122,15 +1141,6 @@ export default function MarketInsightPanel({
       const classFilter = quickPreset === "hidden_gem" ? "Hidden Gem" : "all"
       const multiBatchOnly = quickPreset === "multi_wave"
       const bookmarkedOnly = quickPreset === "saved"
-      const recommendedToolId =
-        quickPreset === "tool_background"
-          ? "background"
-          : quickPreset === "tool_mascot"
-          ? "mascot"
-          : quickPreset === "tool_pattern"
-          ? "pattern"
-          : "all"
-
       const res = await invoke<MarketKeywordQueryResponse>("query_market_keywords", {
         query: {
           category_id: selectedCategoryId,
@@ -1139,7 +1149,6 @@ export default function MarketInsightPanel({
           classification: classFilter,
           action_filter: actionFilter,
           peak_month: peakMonthFilter?.month ?? null,
-          recommended_tool_id: recommendedToolId,
           multi_batch_only: multiBatchOnly,
           bookmarked_only: bookmarkedOnly,
           hide_trademark_risk: hideTrademarkRisk,
@@ -1183,10 +1192,7 @@ export default function MarketInsightPanel({
 
   const openKeywordWebsite = useCallback(
     (
-      kw: Pick<
-        MarketKeywordItem,
-        "keyword" | "source_url" | "recommended_tool_id"
-      >,
+      kw: Pick<MarketKeywordItem, "keyword" | "source_url">,
       overrideMode?: "csv" | "search",
       e?: React.MouseEvent
     ) => {
@@ -1212,7 +1218,6 @@ export default function MarketInsightPanel({
         csvUrl: resolved.csvUrl,
         searchUrl: resolved.searchUrl,
         hasDistinctCsvUrl: resolved.hasDistinctCsvUrl,
-        recommendedToolId: kw.recommended_tool_id ?? null,
       })
       onBrowserOpenChange?.(true)
     },
@@ -1242,7 +1247,7 @@ export default function MarketInsightPanel({
       const nowSaved = updated.some(
         (b) => b.key === `${selectedCategoryId}::${kw.id}`
       )
-      triggerToast(nowSaved ? `Saved "${kw.keyword}"` : `Removed "${kw.keyword}"`)
+      triggerToast(nowSaved ? t.savedToast(kw.keyword) : t.removedToast(kw.keyword))
     } catch {}
   }
 
@@ -1261,8 +1266,8 @@ export default function MarketInsightPanel({
   if (catalogLoading && !catalog) {
     return (
       <div className="mi-empty-state">
-        <h3>Syncing Market Insight...</h3>
-        <p>Loading microstock agencies and validated keyword libraries.</p>
+        <h3>{t.syncingTitle}</h3>
+        <p>{t.syncingDesc}</p>
       </div>
     )
   }
@@ -1270,14 +1275,14 @@ export default function MarketInsightPanel({
   if (catalogError && (!catalog || catalog.agencies.length === 0)) {
     return (
       <div className="mi-empty-state">
-        <h3>Market Insight Unavailable</h3>
+        <h3>{t.unavailableTitle}</h3>
         <p>{catalogError}</p>
         <button
           type="button"
           className="primary"
           onClick={() => void syncCatalog()}
         >
-          Retry Sync
+          {t.retrySync}
         </button>
       </div>
     )
@@ -1286,17 +1291,14 @@ export default function MarketInsightPanel({
   if (!catalog || catalog.agencies.length === 0) {
     return (
       <div className="mi-empty-state">
-        <h3>No Published Agencies Yet</h3>
-        <p>
-          Once microstock agency datasets are published from License Manager, their
-          container cards will appear right here.
-        </p>
+        <h3>{t.noAgenciesTitle}</h3>
+        <p>{t.noAgenciesDesc}</p>
         <button
           type="button"
           className="secondary"
           onClick={() => void syncCatalog()}
         >
-          Check for Updates
+          {t.checkUpdates}
         </button>
       </div>
     )
@@ -1395,7 +1397,7 @@ export default function MarketInsightPanel({
               <div className="mi-agency-card-head">
                 <div className="mi-agency-card-titles">
                   <h2>{ag.name}</h2>
-                  <p>Microstock Agency</p>
+                  <p>{t.microstockAgency}</p>
                 </div>
                 <span className="mi-agency-kw-pill">
                   <svg
@@ -1412,7 +1414,9 @@ export default function MarketInsightPanel({
                     <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />
                     <circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none" />
                   </svg>
-                  <span>{totalKw.toLocaleString()} KEYWORDS</span>
+                  <span>
+                    {totalKw.toLocaleString()} {t.keywordsUnit}
+                  </span>
                 </span>
               </div>
 
@@ -1450,7 +1454,7 @@ export default function MarketInsightPanel({
                       ))
                     ) : (
                       <span className="mi-agency-cat-item">
-                        <span>Validated Dataset</span>
+                        <span>{t.validatedDataset}</span>
                       </span>
                     )}
                   </div>
@@ -1462,14 +1466,14 @@ export default function MarketInsightPanel({
                     <span>
                       {totalGems > 0 ? (
                         <>
-                          <strong>{totalGems.toLocaleString()}</strong> Hidden Gems ready
+                          <strong>{totalGems.toLocaleString()}</strong> {t.hiddenGemsReady}
                         </>
                       ) : totalTopics > 0 ? (
                         <>
-                          <strong>{totalTopics.toLocaleString()}</strong> Topic clusters ready
+                          <strong>{totalTopics.toLocaleString()}</strong> {t.topicClustersReady}
                         </>
                       ) : (
-                        "Validated search signals ready"
+                        t.validatedSignalsReady
                       )}
                     </span>
                   </div>
@@ -1480,11 +1484,11 @@ export default function MarketInsightPanel({
               <div className="mi-agency-card-foot">
                 <span className="mi-agency-updated">
                   {latestPublished
-                    ? `Updated ${latestPublished.slice(0, 10)}`
-                    : `${cats.length} ${cats.length === 1 ? "category" : "categories"} synced`}
+                    ? `${t.updatedPrefix} ${latestPublished.slice(0, 10)}`
+                    : `${cats.length} ${cats.length === 1 ? t.categorySingular : t.categoryPlural} ${t.syncedSuffix}`}
                 </span>
 
-                <span className="mi-agency-open-pill">Open</span>
+                <span className="mi-agency-open-pill">{t.openCta}</span>
               </div>
             </button>
           )
@@ -1508,14 +1512,7 @@ export default function MarketInsightPanel({
       {browserSession && (
         <MarketBrowserWorkspace
           session={browserSession}
-          recommendedTool={resolveStudioTool(browserSession.recommendedToolId)}
-          onLaunchTool={() => {
-            const tool = resolveStudioTool(browserSession.recommendedToolId)
-            if (tool) {
-              closeInAppBrowser()
-              void handleOneClickBuildInTool(tool.id, browserSession.keyword)
-            }
-          }}
+          t={t}
           onCopyText={(text, label) => void copyText(text, label)}
           onBack={closeInAppBrowser}
         />
@@ -1530,10 +1527,10 @@ export default function MarketInsightPanel({
         </div>
       )}
 
-      {/* Category Pills + Saved & Sync Controls */}
+      {/* Category Pills + ID/EN Toggle + Saved & Sync Controls */}
       <section className="mi-agency-toolbar" aria-label="Category selector">
         <div className="mi-pill-group" role="tablist" aria-label="Categories">
-          <span className="mi-group-label">Category</span>
+          <span className="mi-group-label">{t.categoryLabel}</span>
           {agencyCategories.map((cat) => {
             const active = cat.id === selectedCategoryId
             return (
@@ -1555,6 +1552,8 @@ export default function MarketInsightPanel({
         </div>
 
         <div className="mi-meta-right">
+          <MarketLangSwitch lang={lang} onChange={onChangeLang} />
+
           <button
             type="button"
             className={`mi-mini-btn ${
@@ -1566,7 +1565,7 @@ export default function MarketInsightPanel({
               )
             }
           >
-            <span>★ Saved ({categoryBookmarksCount})</span>
+            <span>{t.savedBtn(categoryBookmarksCount)}</span>
           </button>
 
           <button
@@ -1578,10 +1577,10 @@ export default function MarketInsightPanel({
               if (selectedCategoryId) {
                 await loadCategoryDashboard(selectedCategoryId, true)
               }
-              triggerToast("Synced latest Market Insight data")
+              triggerToast(t.syncedToast)
             }}
           >
-            <span>{dashboardLoading ? "Syncing…" : "↻ Sync"}</span>
+            <span>{dashboardLoading ? t.syncing : t.syncShort}</span>
           </button>
         </div>
       </section>
@@ -1596,7 +1595,7 @@ export default function MarketInsightPanel({
             className={`mi-subtab ${subTab === "overview" ? "is-active" : ""}`}
             onClick={() => setSubTab("overview")}
           >
-            Overview
+            {t.tabOverview}
           </button>
           <button
             type="button"
@@ -1605,7 +1604,7 @@ export default function MarketInsightPanel({
             className={`mi-subtab ${subTab === "keywords" ? "is-active" : ""}`}
             onClick={() => setSubTab("keywords")}
           >
-            Action Keywords
+            {t.tabActionKeywords}
             {dashboard ? ` (${dashboard.overview.total_keywords.toLocaleString()})` : ""}
           </button>
           <button
@@ -1615,7 +1614,7 @@ export default function MarketInsightPanel({
             className={`mi-subtab ${subTab === "analysis" ? "is-active" : ""}`}
             onClick={() => setSubTab("analysis")}
           >
-            Topic Playbook
+            {t.tabTopicPlaybook}
             {dashboard ? ` (${dashboard.overview.topic_count})` : ""}
           </button>
         </div>
@@ -1623,11 +1622,10 @@ export default function MarketInsightPanel({
         {dashboard && (
           <div className="mi-updated-note">
             {(catalog.is_offline_cache || dashboard.is_offline_cached) && (
-              <span className="mi-offline-pill">OFFLINE CACHE</span>
+              <span className="mi-offline-pill">{t.offlineCache}</span>
             )}
             <span>
-              Accumulated Wave #{cumulativeWaves} · Updated{" "}
-              {dashboard.published_at.slice(0, 10)}
+              {t.waveUpdated(cumulativeWaves, dashboard.published_at.slice(0, 10))}
             </span>
           </div>
         )}
@@ -1635,63 +1633,81 @@ export default function MarketInsightPanel({
 
       {dashboardError && (
         <div className="mi-empty-state">
-          <h3>Unable to Open Dataset</h3>
+          <h3>{t.unableOpenDataset}</h3>
           <p>{dashboardError}</p>
           <button
             type="button"
             className="primary"
             onClick={() => void loadCategoryDashboard(selectedCategoryId, true)}
           >
-            Retry
+            {t.retry}
           </button>
         </div>
       )}
 
       {dashboardLoading && !dashboard && (
         <div className="mi-empty-state">
-          <h3>Loading {selectedCategoryId}...</h3>
-          <p>Preparing ready-to-create ideas and Asset Creator recommendations.</p>
+          <h3>{selectedCategoryId}...</h3>
+          <p>{t.loadingCategoryDesc}</p>
         </div>
       )}
 
       {/* ===================================================================
           SUB-TAB 1: EFFORTLESS ACTION OVERVIEW
           =================================================================== */}
-      {dashboard && subTab === "overview" && (
+      {dashboard && subTab === "overview" && (() => {
+        const lagMonths = dashboard.overview.data_lag_months ?? 3
+        const localizedOverview = localizeOverviewCopy(
+          {
+            agencyName: dashboard.agency_name,
+            categoryName: dashboard.category_name,
+            totalKeywords: dashboard.overview.total_keywords,
+            cumulativeBatches: cumulativeWaves,
+            buildNowCount,
+            multiBatchVerifiedCount: multiWaveCount,
+            upcomingPeakCount: dashboard.overview.upcoming_peak_count ?? 0,
+            trademarkRiskCount: dashboard.overview.trademark_risk_count,
+            dataLagMonths: lagMonths,
+            topTopics: dashboard.topics.slice(0, 3),
+            primeForecast:
+              dashboard.forecast_3m?.[1] ?? dashboard.forecast_3m?.[0] ?? null,
+            rawSummary: dashboard.overview.market_summary,
+            rawFocus: dashboard.overview.recommended_focus,
+            rawCaution: dashboard.overview.caution_area,
+          },
+          lang
+        )
+        return (
         <>
           <div className="mi-kpi-grid">
             <button
               type="button"
               className="mi-kpi-card"
               onClick={() => jumpToPreset("build_now")}
-              title="Click to view all Build Now ideas"
+              title={t.kpiBuildNowTooltip}
             >
               <div className="mi-kpi-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <MiIcon name="flame" size={13} /> Ready to Build Now
+                <MiIcon name="flame" size={13} /> {t.kpiBuildNowTitle}
               </div>
               <div className="mi-kpi-value is-green">
                 {buildNowCount.toLocaleString()}
               </div>
-              <div className="mi-kpi-sub">
-                Safe right now · Click to start creating →
-              </div>
+              <div className="mi-kpi-sub">{t.kpiBuildNowSub}</div>
             </button>
 
             <button
               type="button"
               className="mi-kpi-card"
               onClick={() => jumpToPreset("hidden_gem")}
-              title="Click to filter low-competition Hidden Gems"
+              title={t.kpiHiddenGemsTooltip}
             >
               <div className="mi-kpi-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <MiIcon name="gem" size={13} /> Hidden Gems
+                <MiIcon name="gem" size={13} /> {t.kpiHiddenGemsTitle}
               </div>
               <div className="mi-kpi-value is-accent">
                 {dashboard.overview.hidden_gem_count.toLocaleString()}
               </div>
-              <div className="mi-kpi-sub">
-                Low competition niches · Fast to rank →
-              </div>
+              <div className="mi-kpi-sub">{t.kpiHiddenGemsSub}</div>
             </button>
 
             <button
@@ -1700,80 +1716,69 @@ export default function MarketInsightPanel({
               onClick={() =>
                 jumpToPreset(multiWaveCount > 0 ? "multi_wave" : "all")
               }
-              title="Validated across accumulated dataset uploads"
+              title={t.kpiSamplePoolTooltip}
             >
               <div className="mi-kpi-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <MiIcon name="check" size={13} /> Sample Pool
+                <MiIcon name="check" size={13} /> {t.kpiSamplePoolTitle}
               </div>
               <div className="mi-kpi-value">
                 {dashboard.overview.total_keywords.toLocaleString()}
               </div>
               <div className="mi-kpi-sub">
                 {multiWaveCount > 0
-                  ? `${multiWaveCount.toLocaleString()} proven across ${cumulativeWaves} waves`
-                  : `Wave #${cumulativeWaves} baseline · Grows every upload`}
+                  ? t.kpiSamplePoolMultiSub(multiWaveCount.toLocaleString(), cumulativeWaves)
+                  : t.kpiSamplePoolBaseSub(cumulativeWaves)}
               </div>
             </button>
 
             <div className="mi-kpi-card">
               <div className="mi-kpi-label" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                <MiIcon name="shield" size={13} /> Smart Guardrails
+                <MiIcon name="shield" size={13} /> {t.kpiGuardrailsTitle}
               </div>
               <div className="mi-kpi-value">
                 {dashboard.overview.evergreen_count.toLocaleString()}
               </div>
-              <div className="mi-kpi-sub">
-                Evergreen · {dashboard.overview.data_lag_months ?? 3}-mo lag &amp; IP
-                auto-checked
-              </div>
+              <div className="mi-kpi-sub">{t.kpiGuardrailsSub(lagMonths)}</div>
             </div>
           </div>
 
           {/* Plain-Language Creator Strategy */}
           <section className="mi-summary-card">
             <div className="mi-summary-head">
-              <h3>
-                What to Create on {dashboard.agency_name} ({dashboard.category_name})
-              </h3>
+              <h3>{t.strategyTitle(dashboard.agency_name, dashboard.category_name)}</h3>
               <span className="mi-signal-badge is-neutral">
                 {dashboard.ai_model_used
-                  ? `AI Strategist (${dashboard.ai_model_used})`
-                  : "Smart Timing & Tool Engine"}
+                  ? t.aiStrategistBadge(dashboard.ai_model_used)
+                  : t.smartEngineBadge}
               </span>
             </div>
 
-            <p className="mi-summary-text">{dashboard.overview.market_summary}</p>
+            <p className="mi-summary-text">{localizedOverview.marketSummary}</p>
 
             <div className="mi-summary-callouts">
               <div className="mi-callout is-focus">
-                <div className="mi-callout-title">
-                  ✓ Best Execution Strategy Right Now
-                </div>
-                <p>{dashboard.overview.recommended_focus}</p>
+                <div className="mi-callout-title">{t.strategyFocusHeading}</div>
+                <p>{localizedOverview.recommendedFocus}</p>
               </div>
               <div className="mi-callout is-caution">
                 <div className="mi-callout-title" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                  <MiIcon name="clock" size={13} /> {dashboard.overview.data_lag_months ?? 3}-Month Lag &amp; IP
-                  Protection
+                  <MiIcon name="clock" size={13} /> {t.strategyCautionHeading(lagMonths)}
                 </div>
-                <p>{dashboard.overview.caution_area}</p>
+                <p>{localizedOverview.cautionArea}</p>
               </div>
             </div>
           </section>
 
-          {/* 3-Month Forward Demand Forecast (CSV Signals + 12-Month Commercial Event Calendar) */}
+          {/* 3-Month Forward Demand Forecast */}
           {dashboard.forecast_3m && dashboard.forecast_3m.length > 0 && (
-            <section className="mi-forecast-section" aria-label="3-Month Demand Forecast">
+            <section className="mi-forecast-section" aria-label={t.forecastTitle}>
               <div className="mi-forecast-head">
                 <div>
                   <h3 style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
                     <MiIcon name="calendar" size={15} />
-                    <span>3-Month Forward Demand Forecast</span>
-                    <span className="mi-forecast-pill-tag">CSV + Event Calendar</span>
+                    <span>{t.forecastTitle}</span>
                   </h3>
-                  <p className="mi-forecast-sub">
-                    Projects buyer demand 1–3 months ahead so you upload before agency indexing peaks, compensating for the {dashboard.overview.data_lag_months ?? 3}-month historical CSV lag.
-                  </p>
+                  <p className="mi-forecast-sub">{t.forecastSub(lagMonths)}</p>
                 </div>
                 {(dashboard.overview.upcoming_peak_count ?? 0) > 0 && (
                   <button
@@ -1781,7 +1786,7 @@ export default function MarketInsightPanel({
                     className="mi-text-link"
                     onClick={() => jumpToPreset("forecast_3m")}
                   >
-                    All {(dashboard.overview.upcoming_peak_count ?? 0).toLocaleString()} Forecast Ideas →
+                    {t.forecastSeeAll((dashboard.overview.upcoming_peak_count ?? 0).toLocaleString())}
                   </button>
                 )}
               </div>
@@ -1789,6 +1794,8 @@ export default function MarketInsightPanel({
               <div className="mi-forecast-grid">
                 {dashboard.forecast_3m.map((fm) => {
                   const isPrimeWindow = fm.month_offset === 2
+                  const monthLabel = localizeMonthLabel(fm.month_label, lang)
+                  const monthShort = monthLabel.split(" ")[0]
                   return (
                     <article
                       key={fm.month_offset}
@@ -1797,130 +1804,124 @@ export default function MarketInsightPanel({
                       <div className="mi-forecast-card-top">
                         <div>
                           <div className="mi-forecast-window-badge">
-                            {fm.upload_window_badge}
+                            {localizeForecastBadge(
+                              fm.month_offset,
+                              fm.upload_window_badge,
+                              lang
+                            )}
                           </div>
-                          <h4 className="mi-forecast-month-title">{fm.month_label}</h4>
+                          <h4 className="mi-forecast-month-title">{monthLabel}</h4>
                         </div>
                         <div
                           className="mi-forecast-score-pill"
-                          title="Combined CSV signal & seasonal lead-time demand score"
+                          title={t.forecastIndexTooltip}
                         >
-                          <span>Index</span>
+                          <span>{t.forecastIndexLabel}</span>
                           <strong>{fm.demand_score}</strong>
                         </div>
                       </div>
 
-                      <p className="mi-forecast-advice">{fm.lead_time_advice}</p>
+                      <p className="mi-forecast-advice">
+                        {localizeForecastAdvice(
+                          fm.month_offset,
+                          fm.lead_time_advice,
+                          lang
+                        )}
+                      </p>
 
-                      <div className="mi-forecast-events" aria-label={`Calendar events in ${fm.month_label}`}>
-                        {fm.calendar_events.map((ev) => (
-                          <button
-                            key={ev}
-                            type="button"
-                            className="mi-forecast-event-chip"
-                            title={`Click to copy "${ev}" theme`}
-                            onClick={() => void copyText(ev, `Copied theme "${ev}"`)}
-                          >
-                            {ev}
-                          </button>
-                        ))}
+                      <div className="mi-forecast-events" aria-label={monthLabel}>
+                        {fm.calendar_events.map((ev) => {
+                          const displayEv = localizeCalendarEvent(ev, lang)
+                          return (
+                            <button
+                              key={ev}
+                              type="button"
+                              className="mi-forecast-event-chip"
+                              title={t.forecastCopyThemeTitle(ev)}
+                              onClick={() =>
+                                void copyText(ev, t.forecastCopyThemeToast(ev))
+                              }
+                            >
+                              {displayEv}
+                            </button>
+                          )
+                        })}
                       </div>
 
                       <div className="mi-forecast-picks-head">
                         <span>
                           {fm.matched_csv_count > 0
-                            ? `Top CSV Matches (${fm.matched_csv_count.toLocaleString()} total${
-                                fm.hidden_gem_count > 0
-                                  ? ` · ${fm.hidden_gem_count} Gems`
-                                  : ""
-                              })`
-                            : "Top Evergreen CSV Momentum"}
+                            ? t.forecastMatchesHead(
+                                fm.matched_csv_count.toLocaleString(),
+                                fm.hidden_gem_count
+                              )
+                            : t.forecastEvergreenHead}
                         </span>
                       </div>
 
                       {fm.top_csv_picks.length > 0 ? (
                         <div className="mi-forecast-picks-list">
-                          {fm.top_csv_picks.slice(0, 4).map((pk) => {
-                            const tool = resolveStudioTool(pk.recommended_tool_id)
-                            return (
-                              <div
-                                key={pk.keyword_id}
-                                className="mi-forecast-pick-row"
-                                onClick={() => {
-                                  setSearch(pk.keyword)
-                                  setQuickPreset("all")
-                                  setPeakMonthFilter(null)
-                                  setPage(1)
-                                  setSubTab("keywords")
-                                }}
-                                title={`Inspect "${pk.keyword}" in Action Keywords`}
-                              >
-                                <div className="mi-forecast-pick-main">
-                                  <span className="mi-forecast-pick-kw">{pk.keyword}</span>
-                                  <span
-                                    className={`mi-forecast-pick-sig ${
-                                      pk.signal_label.includes("Gem") ? "is-gem" : ""
-                                    }`}
-                                  >
-                                    {pk.signal_label}
-                                  </span>
-                                </div>
-                                <div className="mi-forecast-pick-actions">
-                                  <button
-                                    type="button"
-                                    className="mi-web-link-btn"
-                                    title={`Open "${pk.keyword}" website inside StockStudio Pro`}
-                                    onClick={(e) =>
-                                      openKeywordWebsite(
-                                        {
-                                          keyword: pk.keyword,
-                                          source_url: pk.source_url,
-                                          recommended_tool_id: pk.recommended_tool_id,
-                                        },
-                                        undefined,
-                                        e
-                                      )
-                                    }
-                                  >
-                                    Web
-                                  </button>
-                                  {tool ? (
-                                    <button
-                                      type="button"
-                                      className="mi-tool-launch-pill"
-                                      title={`Copy "${pk.keyword}" & open ${tool.name}`}
-                                      onClick={(e) =>
-                                        void handleOneClickBuildInTool(
-                                          tool.id,
-                                          pk.keyword,
-                                          e
-                                        )
-                                      }
-                                    >
-                                      {tool.name} ↗
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      className="mi-icon-action"
-                                      title="Copy keyword"
-                                      onClick={(e) => {
-                                        e.stopPropagation()
-                                        void copyText(pk.keyword, `Copied "${pk.keyword}"`)
-                                      }}
-                                    >
-                                      ⧉
-                                    </button>
-                                  )}
-                                </div>
+                          {fm.top_csv_picks.slice(0, 4).map((pk) => (
+                            <div
+                              key={pk.keyword_id}
+                              className="mi-forecast-pick-row"
+                              onClick={() => {
+                                setSearch(pk.keyword)
+                                setQuickPreset("all")
+                                setPeakMonthFilter(null)
+                                setPage(1)
+                                setSubTab("keywords")
+                              }}
+                              title={pk.keyword}
+                            >
+                              <div className="mi-forecast-pick-main">
+                                <span className="mi-forecast-pick-kw">{pk.keyword}</span>
+                                <span
+                                  className={`mi-forecast-pick-sig ${
+                                    pk.signal_label.includes("Gem") ? "is-gem" : ""
+                                  }`}
+                                >
+                                  {localizeForecastSignal(pk.signal_label, lang)}
+                                </span>
                               </div>
-                            )
-                          })}
+                              <div className="mi-forecast-pick-actions">
+                                <button
+                                  type="button"
+                                  className="mi-web-link-btn"
+                                  title={t.openWebsite}
+                                  onClick={(e) =>
+                                    openKeywordWebsite(
+                                      {
+                                        keyword: pk.keyword,
+                                        source_url: pk.source_url,
+                                      },
+                                      undefined,
+                                      e
+                                    )
+                                  }
+                                >
+                                  {t.webBtn}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="mi-icon-action"
+                                  title={t.copyKeywordTitle}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    void copyText(
+                                      pk.keyword,
+                                      t.copiedToast(pk.keyword)
+                                    )
+                                  }}
+                                >
+                                  ⧉
+                                </button>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       ) : (
-                        <p className="mi-forecast-empty">
-                          Use calendar themes above to build fresh seasonal assets early.
-                        </p>
+                        <p className="mi-forecast-empty">{t.forecastEmpty}</p>
                       )}
 
                       <div className="mi-forecast-card-foot">
@@ -1931,11 +1932,14 @@ export default function MarketInsightPanel({
                             onClick={() =>
                               jumpToPreset("forecast_3m", "all", {
                                 month: fm.target_month,
-                                label: fm.month_label,
+                                label: monthLabel,
                               })
                             }
                           >
-                            Browse {fm.matched_csv_count.toLocaleString()} {fm.month_label.split(" ")[0]} CSV Ideas →
+                            {t.forecastBrowseMonth(
+                              fm.matched_csv_count.toLocaleString(),
+                              monthShort
+                            )}
                           </button>
                         ) : (
                           <button
@@ -1943,7 +1947,7 @@ export default function MarketInsightPanel({
                             className="mi-text-link"
                             onClick={() => jumpToPreset("build_now")}
                           >
-                            Explore Ready-to-Build Evergreen →
+                            {t.forecastExploreEvergreen}
                           </button>
                         )}
                       </div>
@@ -1959,14 +1963,14 @@ export default function MarketInsightPanel({
             <section className="mi-panel-card">
               <div className="mi-panel-header">
                 <h3 style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <MiIcon name="flame" size={14} /> Top Ready-to-Build Ideas
+                  <MiIcon name="flame" size={14} /> {t.topReadyTitle}
                 </h3>
                 <button
                   type="button"
                   className="mi-text-link"
                   onClick={() => jumpToPreset("build_now")}
                 >
-                  See All Build Now →
+                  {t.seeAllBuildNow}
                 </button>
               </div>
 
@@ -1975,8 +1979,7 @@ export default function MarketInsightPanel({
                   const isStarred = bookmarkKeySet.has(
                     `${dashboard.category_id}::${kw.id}`
                   )
-                  const verdict = getVerdictPresentation(kw)
-                  const tool = resolveStudioTool(kw.recommended_tool_id)
+                  const verdict = getVerdictPresentation(kw, lang)
                   return (
                     <div
                       key={kw.id}
@@ -1991,7 +1994,7 @@ export default function MarketInsightPanel({
                           type="button"
                           className={`mi-icon-action ${isStarred ? "is-starred" : ""}`}
                           onClick={(e) => void handleToggleBookmark(kw, e)}
-                          title={isStarred ? "Saved" : "Save idea"}
+                          title={isStarred ? t.savedLabel : t.saveBtn}
                         >
                           {isStarred ? "★" : "☆"}
                         </button>
@@ -2010,43 +2013,26 @@ export default function MarketInsightPanel({
                         <button
                           type="button"
                           className="mi-web-link-btn"
-                          title={`Open "${kw.keyword}" website inside StockStudio Pro`}
+                          title={t.openWebsite}
                           onClick={(e) => openKeywordWebsite(kw, undefined, e)}
                         >
                           <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                             <circle cx="12" cy="12" r="9" />
                             <path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 0 0 18M12 3a15 15 0 0 1 0 18" />
                           </svg>
-                          <span>Web</span>
+                          <span>{t.webBtn}</span>
                         </button>
-                        {tool ? (
-                          <button
-                            type="button"
-                            className="mi-tool-launch-pill"
-                            title={`Copy "${kw.keyword}" and open ${tool.name}`}
-                            onClick={(e) =>
-                              void handleOneClickBuildInTool(
-                                tool.id,
-                                kw.keyword,
-                                e
-                              )
-                            }
-                          >
-                            {tool.name} ↗
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="mi-icon-action"
-                            title="Copy keyword"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void copyText(kw.keyword, `Copied "${kw.keyword}"`)
-                            }}
-                          >
-                            ⧉
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          className="mi-icon-action"
+                          title={t.copyKeywordTitle}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void copyText(kw.keyword, t.copiedToast(kw.keyword))
+                          }}
+                        >
+                          ⧉
+                        </button>
                       </div>
                     </div>
                   )
@@ -2057,7 +2043,7 @@ export default function MarketInsightPanel({
             <section className="mi-panel-card">
               <div className="mi-panel-header">
                 <h3 style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <MiIcon name="gem" size={14} /> Low-Competition Hidden Gems
+                  <MiIcon name="gem" size={14} /> {t.lowCompGemsTitle}
                 </h3>
                 {dashboard.overview.hidden_gem_count > 0 && (
                   <button
@@ -2065,16 +2051,14 @@ export default function MarketInsightPanel({
                     className="mi-text-link"
                     onClick={() => jumpToPreset("hidden_gem")}
                   >
-                    Filter Hidden Gems →
+                    {t.filterHiddenGems}
                   </button>
                 )}
               </div>
 
               {dashboard.top_hidden_gems.length === 0 ? (
                 <p style={{ fontSize: 12.5, margin: "8px 0" }}>
-                  No explicit Hidden Gem tags in this batch—use the &ldquo;Top
-                  Ready-to-Build Ideas&rdquo; list on the left to pick high-upside
-                  niches!
+                  {t.noExplicitGemsNote}
                 </p>
               ) : (
                 <div className="mi-compact-list">
@@ -2082,7 +2066,6 @@ export default function MarketInsightPanel({
                     const isStarred = bookmarkKeySet.has(
                       `${dashboard.category_id}::${kw.id}`
                     )
-                    const tool = resolveStudioTool(kw.recommended_tool_id)
                     return (
                       <div
                         key={kw.id}
@@ -2107,42 +2090,25 @@ export default function MarketInsightPanel({
                           <button
                             type="button"
                             className="mi-web-link-btn"
-                            title={`Open "${kw.keyword}" website inside StockStudio Pro`}
+                            title={t.openWebsite}
                             onClick={(e) => openKeywordWebsite(kw, undefined, e)}
                           >
                             <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                               <circle cx="12" cy="12" r="9" />
                               <path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 0 0 18M12 3a15 15 0 0 1 0 18" />
                             </svg>
-                            <span>Web</span>
+                            <span>{t.webBtn}</span>
                           </button>
-                          {tool ? (
-                            <button
-                              type="button"
-                              className="mi-tool-launch-pill"
-                              title={`Copy "${kw.keyword}" and open ${tool.name}`}
-                              onClick={(e) =>
-                                void handleOneClickBuildInTool(
-                                  tool.id,
-                                  kw.keyword,
-                                  e
-                                )
-                              }
-                            >
-                              Open in {tool.name} ↗
-                            </button>
-                          ) : (
-                            <span className="mi-signal-badge is-gem">
-                              Hidden Gem
-                            </span>
-                          )}
+                          <span className="mi-signal-badge is-gem">
+                            {t.hiddenGemLabel}
+                          </span>
                           <button
                             type="button"
                             className="mi-icon-action"
-                            title="Copy keyword"
+                            title={t.copyKeywordTitle}
                             onClick={(e) => {
                               e.stopPropagation()
-                              void copyText(kw.keyword, `Copied "${kw.keyword}"`)
+                              void copyText(kw.keyword, t.copiedToast(kw.keyword))
                             }}
                           >
                             ⧉
@@ -2156,7 +2122,8 @@ export default function MarketInsightPanel({
             </section>
           </div>
         </>
-      )}
+        )
+      })()}
 
       {/* ===================================================================
           SUB-TAB 2: ACTION KEYWORDS (ZERO-INTERPRETATION TABLE + DRAWER)
@@ -2167,17 +2134,20 @@ export default function MarketInsightPanel({
           <div className="mi-quick-presets" role="group" aria-label="Quick filters">
             {(
               [
-                { id: "all", label: "All Ideas" },
-                { id: "build_now", icon: "flame", label: "Build Now" },
-                { id: "forecast_3m", icon: "calendar", label: "3-Month Forecast" },
-                { id: "hidden_gem", icon: "gem", label: "Hidden Gems" },
+                { id: "all", label: t.presetAll },
+                { id: "build_now", icon: "flame", label: t.presetBuildNow },
+                { id: "forecast_3m", icon: "calendar", label: t.presetForecast3m },
+                { id: "hidden_gem", icon: "gem", label: t.presetHiddenGems },
                 ...(multiWaveCount > 0
-                  ? [{ id: "multi_wave" as QuickPresetId, icon: "check" as MiIconName, label: "Multi-Wave (2x+)" }]
+                  ? [
+                      {
+                        id: "multi_wave" as QuickPresetId,
+                        icon: "check" as MiIconName,
+                        label: t.presetMultiWave,
+                      },
+                    ]
                   : []),
-                { id: "tool_background", icon: "image", label: "For Background" },
-                { id: "tool_mascot", icon: "sparkles", label: "For Mascot" },
-                { id: "tool_pattern", icon: "grid", label: "For Pattern" },
-                { id: "saved", icon: "star", label: `Saved (${categoryBookmarksCount})` },
+                { id: "saved", icon: "star", label: t.presetSaved(categoryBookmarksCount) },
               ] as Array<{ id: QuickPresetId; icon?: MiIconName; label: string }>
             ).map((preset) => (
               <button
@@ -2198,7 +2168,7 @@ export default function MarketInsightPanel({
                 {preset.icon && <MiIcon name={preset.icon} size={12} />}
                 <span>
                   {preset.id === "forecast_3m" && peakMonthFilter
-                    ? `Forecast: ${peakMonthFilter.label}`
+                    ? `${t.forecastFilterPrefix}: ${peakMonthFilter.label}`
                     : preset.label}
                 </span>
               </button>
@@ -2207,13 +2177,12 @@ export default function MarketInsightPanel({
               <button
                 type="button"
                 className="mi-preset-pill"
-                title="Show all 3 forecast months"
                 onClick={() => {
                   setPeakMonthFilter(null)
                   setPage(1)
                 }}
               >
-                ✕ Clear {peakMonthFilter.label}
+                {t.clearFilter(peakMonthFilter.label)}
               </button>
             )}
           </div>
@@ -2228,7 +2197,7 @@ export default function MarketInsightPanel({
                   setSearch(e.target.value)
                   setPage(1)
                 }}
-                placeholder={`Search ${dashboard.category_name} ideas...`}
+                placeholder={t.searchPlaceholder(dashboard.category_name)}
               />
               {search && (
                 <button
@@ -2251,12 +2220,12 @@ export default function MarketInsightPanel({
                 setTopicFilter(e.target.value)
                 setPage(1)
               }}
-              aria-label="Filter by Topic Cluster"
+              aria-label={t.allTopicThemes}
             >
-              <option value="all">All Topic Themes</option>
-              {dashboard.topics.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name} ({t.keyword_count})
+              <option value="all">{t.allTopicThemes}</option>
+              {dashboard.topics.map((tp) => (
+                <option key={tp.id} value={tp.id}>
+                  {localizeTopicName(tp.id, tp.name, lang)} ({tp.keyword_count})
                 </option>
               ))}
             </select>
@@ -2270,10 +2239,10 @@ export default function MarketInsightPanel({
               }}
               aria-label="Sort order"
             >
-              <option value="opportunity_desc">Best Opportunity First</option>
-              <option value="traffic_desc">Highest Search Traffic</option>
-              <option value="confidence_desc">Most Validated</option>
-              <option value="keyword_asc">Alphabetical (A–Z)</option>
+              <option value="opportunity_desc">{t.sortBestOpportunity}</option>
+              <option value="traffic_desc">{t.sortHighestTraffic}</option>
+              <option value="confidence_desc">{t.sortMostValidated}</option>
+              <option value="keyword_asc">{t.sortAlpha}</option>
             </select>
 
             <label
@@ -2293,7 +2262,7 @@ export default function MarketInsightPanel({
                   setPage(1)
                 }}
               />
-              Hide IP Risks
+              {t.hideIpRisks}
             </label>
           </div>
 
@@ -2308,27 +2277,25 @@ export default function MarketInsightPanel({
                   <thead>
                     <tr>
                       <th style={{ width: 38 }}>★</th>
-                      <th>Keyword Idea</th>
-                      <th>Website</th>
-                      <th>Recommendation</th>
-                      <th>Recommended Tool</th>
-                      <th>Theme</th>
-                      <th>Signal</th>
-                      <th style={{ width: 44 }}>Copy</th>
+                      <th>{t.colKeywordIdea}</th>
+                      <th>{t.colWebsite}</th>
+                      <th>{t.colRecommendation}</th>
+                      <th>{t.colTheme}</th>
+                      <th>{t.colSignal}</th>
+                      <th style={{ width: 44 }}>{t.colCopy}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {kwLoading && !kwResponse ? (
                       <tr>
-                        <td colSpan={8} style={{ textAlign: "center", padding: 28 }}>
-                          Loading ideas...
+                        <td colSpan={7} style={{ textAlign: "center", padding: 28 }}>
+                          {t.loadingIdeas}
                         </td>
                       </tr>
                     ) : !kwResponse || kwResponse.items.length === 0 ? (
                       <tr>
-                        <td colSpan={8} style={{ textAlign: "center", padding: 28 }}>
-                          No keywords match this filter. Try switching back to &ldquo;All
-                          Ideas&rdquo;.
+                        <td colSpan={7} style={{ textAlign: "center", padding: 28 }}>
+                          {t.noKeywordMatch}
                         </td>
                       </tr>
                     ) : (
@@ -2337,8 +2304,7 @@ export default function MarketInsightPanel({
                           `${dashboard.category_id}::${kw.id}`
                         )
                         const isSelected = selectedKeyword?.id === kw.id
-                        const verdict = getVerdictPresentation(kw)
-                        const tool = resolveStudioTool(kw.recommended_tool_id)
+                        const verdict = getVerdictPresentation(kw, lang)
 
                         return (
                           <tr
@@ -2353,7 +2319,7 @@ export default function MarketInsightPanel({
                                   isStarred ? "is-starred" : ""
                                 }`}
                                 onClick={(e) => void handleToggleBookmark(kw, e)}
-                                title={isStarred ? "Remove star" : "Save keyword"}
+                                title={isStarred ? t.savedLabel : t.saveBtn}
                               >
                                 {isStarred ? "★" : "☆"}
                               </button>
@@ -2378,7 +2344,7 @@ export default function MarketInsightPanel({
                                 {(kw.batch_appearances ?? 1) >= 2 && (
                                   <span
                                     className="mi-wave-pill"
-                                    title={`Verified across ${kw.batch_appearances} dataset uploads`}
+                                    title={t.verifiedWavesPill(kw.batch_appearances ?? 1)}
                                   >
                                     ✓ {kw.batch_appearances}x
                                   </span>
@@ -2397,7 +2363,7 @@ export default function MarketInsightPanel({
                                   <button
                                     type="button"
                                     className="mi-web-link-btn"
-                                    title={`Open inside StockStudio Pro: ${urls.primaryUrl}`}
+                                    title={urls.primaryUrl}
                                     onClick={(e) =>
                                       openKeywordWebsite(kw, undefined, e)
                                     }
@@ -2416,7 +2382,7 @@ export default function MarketInsightPanel({
                                       <circle cx="12" cy="12" r="9" />
                                       <path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 0 0 18M12 3a15 15 0 0 1 0 18" />
                                     </svg>
-                                    <span>{urls.csvUrl ? "Open Link" : "Open Web"}</span>
+                                    <span>{urls.csvUrl ? t.openLinkBtn : t.openWebBtn}</span>
                                   </button>
                                 )
                               })()}
@@ -2428,57 +2394,22 @@ export default function MarketInsightPanel({
                               </span>
                             </td>
 
-                            <td>
-                              {tool ? (
-                                <button
-                                  type="button"
-                                  className="mi-tool-launch-pill"
-                                  title={`Copy "${kw.keyword}" & open ${tool.name} in Asset Creator`}
-                                  onClick={(e) =>
-                                    void handleOneClickBuildInTool(
-                                      tool.id,
-                                      kw.keyword,
-                                      e
-                                    )
-                                  }
-                                >
-                                  {tool.name} ↗
-                                </button>
-                              ) : kw.trademark_risk ? (
-                                <span style={{ fontSize: 11, color: "var(--ss-text-muted)" }}>
-                                  —
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="mi-tool-muted-pill"
-                                  title="Open Mastering Vector Optimizer"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    onOpenMasteringTool("converter")
-                                  }}
-                                >
-                                  Mastering ↗
-                                </button>
-                              )}
-                            </td>
-
                             <td style={{ fontSize: 12 }}>
-                              {kw.topic_name.split(",")[0]}
+                              {localizeTopicName(kw.topic_id, kw.topic_name, lang).split(",")[0]}
                             </td>
 
                             <td>
                               {kw.provider_classification === "Hidden Gem" ? (
                                 <span className="mi-signal-badge is-gem">
-                                  Hidden Gem
+                                  {t.hiddenGemLabel}
                                 </span>
                               ) : kw.traffic_value !== null ? (
                                 <span className="mi-signal-badge is-neutral">
-                                  {kw.traffic_value.toLocaleString()} searches
+                                  {t.searchesUnit(kw.traffic_value.toLocaleString())}
                                 </span>
                               ) : (
                                 <span className="mi-signal-badge is-neutral">
-                                  Verified
+                                  {t.verifiedSignal}
                                 </span>
                               )}
                             </td>
@@ -2487,13 +2418,10 @@ export default function MarketInsightPanel({
                               <button
                                 type="button"
                                 className="mi-icon-action"
-                                title="1-Click Copy Keyword"
+                                title={t.copyKeywordTitle}
                                 onClick={(e) => {
                                   e.stopPropagation()
-                                  void copyText(
-                                    kw.keyword,
-                                    `Copied "${kw.keyword}"`
-                                  )
+                                  void copyText(kw.keyword, t.copiedToast(kw.keyword))
                                 }}
                               >
                                 ⧉
@@ -2510,14 +2438,14 @@ export default function MarketInsightPanel({
               {kwResponse && kwResponse.total_filtered > 0 && (
                 <div className="mi-pagination">
                   <span>
-                    Showing{" "}
-                    {((kwResponse.page - 1) * kwResponse.page_size + 1).toLocaleString()}
-                    –
-                    {Math.min(
-                      kwResponse.page * kwResponse.page_size,
-                      kwResponse.total_filtered
-                    ).toLocaleString()}{" "}
-                    of {kwResponse.total_filtered.toLocaleString()} ideas
+                    {t.paginationSummary(
+                      ((kwResponse.page - 1) * kwResponse.page_size + 1).toLocaleString(),
+                      Math.min(
+                        kwResponse.page * kwResponse.page_size,
+                        kwResponse.total_filtered
+                      ).toLocaleString(),
+                      kwResponse.total_filtered.toLocaleString()
+                    )}
                   </span>
 
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -2527,10 +2455,10 @@ export default function MarketInsightPanel({
                       disabled={kwResponse.page <= 1}
                       onClick={() => setPage((p) => Math.max(1, p - 1))}
                     >
-                      ‹ Prev
+                      {t.prevPage}
                     </button>
                     <span>
-                      Page {kwResponse.page} / {kwResponse.total_pages}
+                      {t.pageLabel(kwResponse.page, kwResponse.total_pages)}
                     </span>
                     <button
                       type="button"
@@ -2540,7 +2468,7 @@ export default function MarketInsightPanel({
                         setPage((p) => Math.min(kwResponse.total_pages, p + 1))
                       }
                     >
-                      Next ›
+                      {t.nextPage}
                     </button>
                   </div>
                 </div>
@@ -2555,10 +2483,15 @@ export default function MarketInsightPanel({
                 aria-label="Actionable keyword brief"
               >
                 {(() => {
-                  const verdict = getVerdictPresentation(selectedKeyword)
-                  const tool = resolveStudioTool(selectedKeyword.recommended_tool_id)
+                  const verdict = getVerdictPresentation(selectedKeyword, lang)
                   const isSaved = bookmarkKeySet.has(
                     `${dashboard.category_id}::${selectedKeyword.id}`
+                  )
+                  const brief = localizeKeywordBrief(
+                    selectedKeyword,
+                    dashboard.agency_name,
+                    dashboard.category_name,
+                    lang
                   )
                   return (
                     <>
@@ -2577,7 +2510,7 @@ export default function MarketInsightPanel({
                             </span>
                             {(selectedKeyword.batch_appearances ?? 1) >= 2 && (
                               <span className="mi-wave-pill">
-                                ✓ Verified {selectedKeyword.batch_appearances}x Waves
+                                {t.verifiedWavesPill(selectedKeyword.batch_appearances ?? 1)}
                               </span>
                             )}
                           </div>
@@ -2590,7 +2523,7 @@ export default function MarketInsightPanel({
                           type="button"
                           className="mi-icon-action"
                           onClick={() => setSelectedKeyword(null)}
-                          title="Close brief"
+                          title={t.closeBriefTitle}
                         >
                           ✕
                         </button>
@@ -2608,27 +2541,24 @@ export default function MarketInsightPanel({
                             <div className="mi-source-url-head">
                               <span>
                                 {urls.csvUrl
-                                  ? "CSV Source Link"
-                                  : `${dashboard.agency_name} Search Link`}
+                                  ? t.csvSourceLink
+                                  : t.agencySearchLink(dashboard.agency_name)}
                               </span>
                               <button
                                 type="button"
                                 className="mi-text-link"
                                 onClick={() =>
-                                  void copyText(
-                                    urls.primaryUrl,
-                                    "Copied source URL"
-                                  )
+                                  void copyText(urls.primaryUrl, t.copiedUrlToast)
                                 }
                               >
-                                Copy URL
+                                {t.copyUrl}
                               </button>
                             </div>
                             <button
                               type="button"
                               className="mi-source-url-text"
                               onClick={() => openKeywordWebsite(selectedKeyword)}
-                              title="Click to open inside StockStudio Pro Browser (URL can be edited on top)"
+                              title={urls.primaryUrl}
                             >
                               {urls.primaryUrl}
                             </button>
@@ -2638,7 +2568,7 @@ export default function MarketInsightPanel({
                                 className="mi-open-browser-btn"
                                 onClick={() => openKeywordWebsite(selectedKeyword)}
                               >
-                                {urls.csvUrl ? "Open CSV Link" : "Open Website"}
+                                {urls.csvUrl ? t.openCsvLink : t.openWebsite}
                               </button>
                               {urls.hasDistinctCsvUrl && (
                                 <button
@@ -2647,61 +2577,14 @@ export default function MarketInsightPanel({
                                   onClick={() =>
                                     openKeywordWebsite(selectedKeyword, "search")
                                   }
-                                  title={`Open full ${dashboard.agency_name} search results`}
                                 >
-                                  Search All
+                                  {t.searchAll}
                                 </button>
                               )}
                             </div>
                           </div>
                         )
                       })()}
-
-                      {/* Recommended Asset Creator Tool Box */}
-                      {!selectedKeyword.trademark_risk && (
-                        <div className="mi-tool-cta-box">
-                          <div
-                            style={{
-                              fontSize: 10.5,
-                              fontWeight: 700,
-                              textTransform: "uppercase",
-                              letterSpacing: "0.08em",
-                              color: "var(--ss-orange)",
-                            }}
-                          >
-                            {tool
-                              ? `Recommended Tool: ${tool.name} (Asset Creator)`
-                              : "Recommended Workflow: Custom + Mastering"}
-                          </div>
-                          {selectedKeyword.recommended_tool_reason && (
-                            <p>{selectedKeyword.recommended_tool_reason}</p>
-                          )}
-                          {tool ? (
-                            <button
-                              type="button"
-                              className="primary"
-                              style={{ height: 36, fontSize: 12.5 }}
-                              onClick={() =>
-                                void handleOneClickBuildInTool(
-                                  tool.id,
-                                  selectedKeyword.keyword
-                                )
-                              }
-                            >
-                              Copy &amp; Open in {tool.name} →
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="secondary"
-                              style={{ height: 34, fontSize: 12 }}
-                              onClick={() => onOpenMasteringTool("converter")}
-                            >
-                              Open Mastering Vector Optimizer →
-                            </button>
-                          )}
-                        </div>
-                      )}
 
                       <div className="mi-detail-actions">
                         <button
@@ -2710,11 +2593,11 @@ export default function MarketInsightPanel({
                           onClick={() =>
                             void copyText(
                               selectedKeyword.keyword,
-                              `Copied "${selectedKeyword.keyword}"`
+                              t.copiedToast(selectedKeyword.keyword)
                             )
                           }
                         >
-                          ⧉ Copy Keyword
+                          {t.copyKeywordBtn}
                         </button>
 
                         {selectedKeyword.related_keywords.length > 0 && (
@@ -2728,14 +2611,15 @@ export default function MarketInsightPanel({
                               ].join(", ")
                               void copyText(
                                 clusterText,
-                                `Copied ${
+                                t.copiedClusterToast(
                                   selectedKeyword.related_keywords.length + 1
-                                } cluster keywords`
+                                )
                               )
                             }}
                           >
-                            ⧉ Copy Cluster (
-                            {selectedKeyword.related_keywords.length + 1})
+                            {t.copyClusterBtn(
+                              selectedKeyword.related_keywords.length + 1
+                            )}
                           </button>
                         )}
 
@@ -2744,44 +2628,43 @@ export default function MarketInsightPanel({
                           className={`mi-mini-btn ${isSaved ? "is-starred" : ""}`}
                           onClick={() => void handleToggleBookmark(selectedKeyword)}
                         >
-                          {isSaved ? "★ Saved" : "☆ Save"}
+                          {isSaved ? t.savedLabel : t.saveBtn}
                         </button>
                       </div>
 
-                      {selectedKeyword.risk_note && (
+                      {brief.riskNote && (
                         <div className="mi-risk-box">
-                          <strong>Timing / Safety Note:</strong>{" "}
-                          {selectedKeyword.risk_note}
+                          <strong>{t.timingSafetyNote}</strong> {brief.riskNote}
                         </div>
                       )}
 
                       <div className="mi-detail-section">
-                        <h4>Why It Works</h4>
-                        <p>{selectedKeyword.why_it_matters}</p>
+                        <h4>{t.whyItWorks}</h4>
+                        <p>{brief.whyItMatters}</p>
                       </div>
 
                       <div className="mi-detail-section">
-                        <h4>Ready-to-Make Variations</h4>
+                        <h4>{t.readyToMakeVariations}</h4>
                         <ul className="mi-angle-list">
-                          {selectedKeyword.creative_angles.map((angle, i) => (
+                          {brief.creativeAngles.map((angle, i) => (
                             <li key={i}>{angle}</li>
                           ))}
                         </ul>
                       </div>
 
                       <div className="mi-detail-section">
-                        <h4>Target Deliverable</h4>
+                        <h4>{t.targetDeliverable}</h4>
                         <p>
                           <strong style={{ color: "var(--ss-text-primary)" }}>
-                            {selectedKeyword.recommended_asset_type}
+                            {brief.recommendedAssetType}
                           </strong>{" "}
-                          — {selectedKeyword.buyer_use_case}
+                          — {brief.buyerUseCase}
                         </p>
                       </div>
 
                       {selectedKeyword.related_keywords.length > 0 && (
                         <div className="mi-detail-section">
-                          <h4>Related Keywords (Click to Copy)</h4>
+                          <h4>{t.relatedKeywordsHead}</h4>
                           <div className="mi-chip-wrap">
                             {selectedKeyword.related_keywords.map((rel) => (
                               <button
@@ -2789,7 +2672,7 @@ export default function MarketInsightPanel({
                                 type="button"
                                 className="mi-kw-chip"
                                 onClick={() =>
-                                  void copyText(rel, `Copied "${rel}"`)
+                                  void copyText(rel, t.copiedToast(rel))
                                 }
                               >
                                 {rel}
@@ -2802,21 +2685,21 @@ export default function MarketInsightPanel({
                       {/* Subtle Data Transparency Footer */}
                       <div className="mi-metric-trio">
                         <div className="mi-metric-box">
-                          <small>Provider Signal</small>
+                          <small>{t.metricProviderSignal}</small>
                           <strong>
                             {selectedKeyword.traffic_value !== null
                               ? `${selectedKeyword.traffic_value.toLocaleString()}`
-                              : selectedKeyword.traffic_raw ?? "Verified"}
+                              : selectedKeyword.traffic_raw ?? t.verifiedSignal}
                           </strong>
                         </div>
                         <div className="mi-metric-box">
-                          <small>Opportunity</small>
+                          <small>{t.metricOpportunity}</small>
                           <strong style={{ color: "var(--ss-orange)" }}>
                             {selectedKeyword.opportunity_score} / 100
                           </strong>
                         </div>
                         <div className="mi-metric-box">
-                          <small>Validation</small>
+                          <small>{t.metricValidation}</small>
                           <strong>
                             {selectedKeyword.batch_appearances ?? 1}x (
                             {selectedKeyword.confidence_score}%)
@@ -2839,9 +2722,9 @@ export default function MarketInsightPanel({
         <>
           <section className="mi-panel-card">
             <div className="mi-panel-header">
-              <h3>Topic Playbook &amp; Recommended Asset Creator Tools</h3>
+              <h3>{t.playbookTitle}</h3>
               <span style={{ fontSize: 11.5, color: "var(--ss-text-muted)" }}>
-                Pick a theme below to launch its matching tool or browse ideas
+                {t.playbookSub}
               </span>
             </div>
 
@@ -2855,55 +2738,34 @@ export default function MarketInsightPanel({
                       100
                   )
                 )
-                const tool = resolveStudioTool(topic.recommended_tool_id)
+                const topicLabel = localizeTopicName(topic.id, topic.name, lang)
+                const topicDir = localizeTopicDirection(
+                  topic.id,
+                  topic.creative_direction,
+                  lang
+                )
 
                 return (
                   <article key={topic.id} className="mi-topic-card">
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "flex-start",
-                        justifyContent: "space-between",
-                        gap: 8,
-                      }}
-                    >
-                      <div>
-                        <h4
-                          style={{
-                            margin: 0,
-                            fontSize: 14,
-                            color: "var(--ss-text-primary)",
-                          }}
-                        >
-                          {topic.name}
-                        </h4>
-                        <div
-                          style={{
-                            fontSize: 11.5,
-                            color: "var(--ss-text-muted)",
-                            marginTop: 2,
-                          }}
-                        >
-                          {topic.keyword_count} ideas · {topic.hidden_gem_count}{" "}
-                          Hidden Gems
-                        </div>
+                    <div>
+                      <h4
+                        style={{
+                          margin: 0,
+                          fontSize: 14,
+                          color: "var(--ss-text-primary)",
+                        }}
+                      >
+                        {topicLabel}
+                      </h4>
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          color: "var(--ss-text-muted)",
+                          marginTop: 2,
+                        }}
+                      >
+                        {t.topicIdeasMeta(topic.keyword_count, topic.hidden_gem_count)}
                       </div>
-
-                      {tool && (
-                        <button
-                          type="button"
-                          className="mi-tool-launch-pill"
-                          onClick={() =>
-                            void handleOneClickBuildInTool(
-                              tool.id,
-                              topic.top_keywords[0] || topic.name
-                            )
-                          }
-                          title={`Open ${tool.name} in Asset Creator`}
-                        >
-                          {tool.name} ↗
-                        </button>
-                      )}
                     </div>
 
                     <div className="mi-topic-bar" aria-hidden="true">
@@ -2918,7 +2780,7 @@ export default function MarketInsightPanel({
                         color: "var(--ss-text-secondary)",
                       }}
                     >
-                      {topic.creative_direction}
+                      {topicDir}
                     </p>
 
                     <div className="mi-chip-wrap">
@@ -2927,8 +2789,8 @@ export default function MarketInsightPanel({
                           key={kw}
                           type="button"
                           className="mi-kw-chip"
-                          onClick={() => void copyText(kw, `Copied "${kw}"`)}
-                          title="Click to copy keyword"
+                          onClick={() => void copyText(kw, t.copiedToast(kw))}
+                          title={t.copyKeywordTitle}
                         >
                           {kw}
                         </button>
@@ -2951,12 +2813,12 @@ export default function MarketInsightPanel({
                           if (topic.top_keywords.length > 0) {
                             void copyText(
                               topic.top_keywords.join(", "),
-                              `Copied ${topic.top_keywords.length} cluster keywords`
+                              t.copiedClusterToast(topic.top_keywords.length)
                             )
                           }
                         }}
                       >
-                        ⧉ Copy Top Tags
+                        {t.copyTopTags}
                       </button>
 
                       <button
@@ -2964,7 +2826,7 @@ export default function MarketInsightPanel({
                         className="mi-text-link"
                         onClick={() => jumpToPreset("all", topic.id)}
                       >
-                        Browse {topic.keyword_count} Ideas →
+                        {t.browseIdeas(topic.keyword_count)}
                       </button>
                     </div>
                   </article>
@@ -2976,18 +2838,18 @@ export default function MarketInsightPanel({
           {bookmarks.length > 0 && (
             <section className="mi-panel-card">
               <div className="mi-panel-header">
-                <h3>★ All Saved Ideas Across Agencies ({bookmarks.length})</h3>
+                <h3>{t.allSavedAcrossAgencies(bookmarks.length)}</h3>
                 <button
                   type="button"
                   className="mi-mini-btn"
                   onClick={() =>
                     void copyText(
                       bookmarks.map((b) => b.keyword).join(", "),
-                      `Copied all ${bookmarks.length} saved keywords`
+                      t.copiedAllSavedToast(bookmarks.length)
                     )
                   }
                 >
-                  ⧉ Copy All Saved
+                  {t.copyAllSaved}
                 </button>
               </div>
               <div className="mi-chip-wrap">
@@ -2999,7 +2861,7 @@ export default function MarketInsightPanel({
                     onClick={() =>
                       void copyText(
                         bm.keyword,
-                        `Copied "${bm.keyword}" (${bm.agency_name} · ${bm.category_name})`
+                        t.copiedToast(bm.keyword)
                       )
                     }
                   >
