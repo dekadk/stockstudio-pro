@@ -81,6 +81,12 @@ export function buildMotionSkillPrompt(input: BuildMotionSkillPromptInput): stri
 - \`api.ctx\` (CanvasRenderingContext2D — cleared automatically before each frame)
 - \`api.camera2d.apply({ zoom, panX, panY, shake, rotation })\` & \`api.camera2d.restore()\`
 - \`api.refImage\` / \`api.refImages[i]\` (uploaded HTMLImageElement assets)
+- **Semantic Multi-Track Layers (\`api.layer\`) — REQUIRED for interactive drag, trim & Z-order:**
+  • Wrap each logical visual group in \`api.layer(id, { label, kind }, (ctx) => { ... })\` where \`kind\` is \`"background" | "hero" | "fx" | "text"\`:
+    1. \`api.layer("bg", { label: "Background", kind: "background" }, (ctx) => { if (!api.transparentBg) { /* backdrop */ } })\`
+    2. \`api.layer("hero", { label: "Hero Graphic", kind: "hero" }, (ctx) => { /* ALL sub-parts of one cohesive object (e.g. every rose forming 1 heart wreath) stay inside ONE api.layer — NEVER call api.layer inside a for-loop! */ })\`
+    3. \`api.layer("fx", { label: "Ambient Particles & Light", kind: "fx" }, (ctx) => { /* sparkles, petals, dust, light rays */ })\`
+    4. \`api.layer("title-1", { label: 'Title: "..."', kind: "text" }, (ctx) => { /* put each independent headline/text line in its own "text" layer so users can drag, trim, or move it behind/in front of hero graphics on the timeline! */ })\`
 - \`api.fx\` 2D High-Detail Helpers:
   • \`api.fx.drawImageCover(ctx, img, x, y, w, h, { zoom, panX, panY, alpha })\`
   • \`api.fx.drawImageContain(ctx, img, cx, cy, maxW, maxH, { rotation, alpha, flipX })\`
@@ -92,6 +98,14 @@ export function buildMotionSkillPrompt(input: BuildMotionSkillPromptInput): stri
 - Best for: living 2.5D footage, landscapes/skies/water/clouds, pixel-art worlds (via quantized GLSL shader + Bayer dither), photorealistic 3D products, glass/caustics, & volumetric particle scenes.
 - Global \`THREE\` & \`api.THREE\` are pre-loaded (NO external \`import\` URLs). \`api.scene.environment\` is PRE-LOADED with a 4-light Studio HDRI PMREM map so \`MeshPhysicalMaterial\` / \`MeshStandardMaterial\` render realistic reflections immediately!
 - Define \`export function setup(api)\` returning state \`{ ... }\` (read via \`api.state\` in \`renderAt\`). Host calls \`renderer.render(scene, camera)\` after \`renderAt(t, api)\`.
+- **Semantic Multi-Track Layers (\`api.layer\`) in \`setup(api)\` — REQUIRED for interactive 3D Timeline:**
+  • \`const stageGroup = api.layer("stage", { label: "Stage & Pedestal", kind: "background" });\`
+  • \`const heroGroup = api.layer("hero", { label: "Main 3D Object", kind: "hero" });\`
+  • \`const fxGroup = api.layer("fx", { label: "Floating Particles", kind: "fx" });\`
+  • Each call creates & mounts a \`THREE.Group\` on \`api.scene\` and registers a draggable, trimmable, Z-reorderable Timeline track.
+  • Add ALL sub-meshes of one cohesive 3D object into its single \`heroGroup.add(...)\` (use 2–3 separate \`hero\` groups only for genuinely distinct objects; NEVER call \`api.layer\` inside a clone/particle \`for\`-loop!).
+  • Keep \`THREE.Light\` objects directly on \`api.scene.add(...)\` so lighting illuminates every layer pass.
+  • \`api.fx.createFullscreenShader\` and \`api.fx.createLivingArtworkPlane\` auto-register their own Timeline track — do NOT re-parent their \`.mesh\` into another \`api.layer\` group.
 - \`api.fx\` 3D & GLSL Shader Power-Toolkit:
   • \`const bg = api.fx.createFullscreenShader({ fragmentShader, uniforms, depthBackground: true })\` — mounts a clip-space WebGL2 shader quad with pre-injected GLSL functions (\`ssHash21(p)\`, \`ssNoise2(p)\`, 6-octave \`ssFbm(p)\`, \`ssDomainWarp(p, uPhase, q, r)\`, \`ssCoverUv(vUv, uRefAspect0, uAspect)\`, \`ssAcesFilm(rgb)\`, \`ssBayer4(gl_FragCoord.xy)\`) AND pre-declared uniforms (\`uTime, uProgress, uPhase, uResolution, uAspect, uRefTex0..3, uRefAspect0..3, uHasRef0..3, varying vec2 vUv\`). Call \`bg.update(api, { myUniform: val })\` inside \`renderAt\`! You can ALSO place 3D meshes, lights, & particle systems in front of this background shader!
   • \`const layer = api.fx.createLivingArtworkPlane(texIndex, { height, z, windStrength, sunPos, sunIntensity })\` — turns \`api.refTextures[texIndex]\` into a 2.5D living mesh; call \`layer.update(api, { wind, sunIntensity })\` in \`renderAt\`.`
@@ -193,6 +207,7 @@ SHARED \`api\` CONTRACT IN \`renderAt(t, api)\`:
 - Alpha: \`api.transparentBg\` (${input.config.transparentBg}) — when \`true\`, DO NOT paint a solid full-frame background so transparent alpha is preserved for .MOV ProRes 4444 Alpha / .GIF!
 - Interactive Controls: Define \`export const params = [...]\` with 4 to 6 live user controls (\`{ key, label, type: "color" | "number" | "text" | "boolean", default, min?, max?, step? }\`) and read them via \`api.params.<key>\`.
 - Procedural Math & Easing: \`api.math\` provides \`clamp, lerp, smoothstep, remap, easeOutCubic, easeInOutCubic, easeOutQuint, easeInOutQuint, easeOutBack, spring, noise2D, noise3D, fbm3D\`.
+- Semantic Timeline Layers: \`api.layer(id, { label, kind }, drawFn?)\` registers editable multi-track layers (\`kind\`: \`"background" | "hero" | "fx" | "text"\`). In 2D it wraps drawing calls; in 3D it returns a mounted \`THREE.Group\`.
 ${refSection}
 
 COMMERCIAL ART DIRECTION & QUALITY RULES (verified by Motion Check):
@@ -202,6 +217,10 @@ COMMERCIAL ART DIRECTION & QUALITY RULES (verified by Motion Check):
 2. Pure deterministic function of \`t\` / \`api.progress\`: NEVER use \`requestAnimationFrame\`, \`setInterval\`, \`Date.now()\`, or unseeded \`Math.random()\` inside \`renderAt\`!
 3. Expressive Motion & Secondary Overlap: Layer anticipation, follow-through, gentle camera drift, and ambient particle/light motion so no interval freezes dead or moves linearly.
 4. Resolution-Independent Scaling: Scale all geometry, strokes, and typography proportionally to \`Math.min(api.width, api.height)\` for crisp 1080p & 4K export.
+5. SEMANTIC MULTI-TRACK TIMELINE LAYERS (STRICT 3–7 TRACKS):
+   - Organize every scene into **3 to 7 clean, human-readable \`api.layer(...)\` tracks** using \`kind: "background" | "hero" | "fx" | "text"\`.
+   - Group all sub-components of a composite object into **1 cohesive layer** (so dragging moves the whole object together, never a single tiny petal, brick, or bar), while keeping independent headlines, foreground FX/particles, and distinct hero objects on separate tracks.
+   - Never call \`api.layer(...)\` inside a loop. When revising existing code, preserve existing \`api.layer\` IDs for unchanged elements so non-destructive timeline edits stay intact.
 ${loopRule}
 ${errorBlock}${checkBlock}${notesBlock}${existingCodeBlock}
 

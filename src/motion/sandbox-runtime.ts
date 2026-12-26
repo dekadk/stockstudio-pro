@@ -2384,34 +2384,56 @@ function buildApiObject(t: number, scaleFactor = 1): Record<string, unknown> {
     math: MATH_HELPERS,
     fx: buildFxToolkit(clampedT, progress),
     camera2d: buildCamera2dHelper(ctx2d, clampedT),
-    layer(
-      rawId: string,
-      labelOrFn?:
-        | string
-        | ((ctx: CanvasRenderingContext2D) => void)
-        | { label?: string; kind?: MotionLayerKind; locked?: boolean },
-      maybeFnOrOpts?:
-        | ((ctx: CanvasRenderingContext2D) => void)
-        | { label?: string; kind?: MotionLayerKind; locked?: boolean }
-    ) {
+    layer(rawId: string, ...rest: unknown[]) {
       const cleanId = sanitizeLayerId(rawId)
       let opts: { label?: string; kind?: MotionLayerKind; locked?: boolean } = {}
-      let drawFn: ((ctx: CanvasRenderingContext2D) => void) | null = null
+      let drawFn: ((target: unknown) => void) | null = null
 
-      if (typeof labelOrFn === "string") {
-        opts.label = labelOrFn
-        if (typeof maybeFnOrOpts === "function") drawFn = maybeFnOrOpts
-        else if (maybeFnOrOpts && typeof maybeFnOrOpts === "object") opts = { ...opts, ...maybeFnOrOpts }
-      } else if (typeof labelOrFn === "function") {
-        drawFn = labelOrFn
-        if (maybeFnOrOpts && typeof maybeFnOrOpts === "object") opts = maybeFnOrOpts
-      } else if (labelOrFn && typeof labelOrFn === "object") {
-        opts = labelOrFn
-        if (typeof maybeFnOrOpts === "function") drawFn = maybeFnOrOpts
+      const isLayerKind = (val: unknown): val is MotionLayerKind =>
+        val === "background" || val === "hero" || val === "text" || val === "fx"
+
+      for (const arg of rest) {
+        if (typeof arg === "function") {
+          drawFn = arg as (target: unknown) => void
+        } else if (typeof arg === "string") {
+          if (opts.label && !opts.kind && isLayerKind(arg)) {
+            opts.kind = arg
+          } else if (!opts.label) {
+            opts.label = arg
+          }
+        } else if (arg && typeof arg === "object") {
+          const rec = arg as {
+            label?: unknown
+            kind?: unknown
+            locked?: unknown
+          }
+          if (typeof rec.label === "string" && rec.label.trim()) {
+            opts.label = rec.label
+          }
+          if (isLayerKind(rec.kind)) {
+            opts.kind = rec.kind
+          }
+          if (typeof rec.locked === "boolean") {
+            opts.locked = rec.locked
+          }
+        }
       }
 
       const label = (opts.label || rawId || cleanId).trim()
-      const kind: MotionLayerKind = opts.kind || "hero"
+      const inferKind = (): MotionLayerKind => {
+        const probe = `${cleanId} ${label}`
+        if (/^(bg|background|backdrop|sky|floor|stage|ground|paper)\b/i.test(probe)) {
+          return "background"
+        }
+        if (/\b(text|title|headline|subtitle|caption|word|quote|greeting|syntax)\b/i.test(probe)) {
+          return "text"
+        }
+        if (/\b(fx|particle|sparkle|bokeh|dust|petal|ray|beam|scanline|portal|spotlight|glow|ring)\b/i.test(probe)) {
+          return "fx"
+        }
+        return "hero"
+      }
+      const kind: MotionLayerKind = opts.kind || inferKind()
       const lockedByDefault = Boolean(opts.locked ?? kind === "background")
 
       if (activeDimension === "3d") {
@@ -2432,6 +2454,9 @@ function buildApiObject(t: number, scaleFactor = 1): Record<string, unknown> {
         } satisfies SsLayerMeta3d
         if (glScene) glScene.add(group)
         explicit3dLayers.set(cleanId, { group, label, kind, lockedByDefault })
+        if (drawFn) {
+          drawFn(group)
+        }
         return group
       }
 

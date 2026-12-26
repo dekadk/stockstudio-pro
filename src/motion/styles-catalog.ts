@@ -24,41 +24,59 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
       id: "motion-preview-auto",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress, tau } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, tau, layer, transparentBg } = api;
   const cx = width * 0.5, cy = height * 0.5, u = Math.min(width, height);
   const ph = progress * tau;
-  const grad = ctx.createRadialGradient(cx, cy, u * 0.04, cx, cy, u * 0.72);
-  grad.addColorStop(0, "#232834");
-  grad.addColorStop(1, "#101216");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, width, height);
-  for (let i = 0; i < 4; i++) {
-    const r = u * (0.15 + i * 0.072);
+  const pulse = 1 + Math.sin(ph * 2) * 0.065;
+
+  layer("bg", { label: "Background", kind: "background" }, (ctx) => {
+    if (transparentBg) return;
+    const grad = ctx.createRadialGradient(cx, cy, u * 0.04, cx, cy, u * 0.72);
+    grad.addColorStop(0, "#232834");
+    grad.addColorStop(1, "#101216");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+  });
+
+  layer("orbital-rings", { label: "Orbital Rings", kind: "fx" }, (ctx) => {
+    for (let i = 0; i < 4; i++) {
+      const r = u * (0.15 + i * 0.072);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(ph * (i % 2 === 0 ? 1 : -1) + i * 0.65);
+      ctx.strokeStyle = i % 2 === 0 ? "rgba(254,147,0,0.6)" : "rgba(56,189,248,0.45)";
+      ctx.lineWidth = u * 0.009;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 1.32);
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
+
+  layer("hero-pill", { label: "Brand Capsule", kind: "hero" }, (ctx) => {
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(ph * (i % 2 === 0 ? 1 : -1) + i * 0.65);
-    ctx.strokeStyle = i % 2 === 0 ? "rgba(254,147,0,0.6)" : "rgba(56,189,248,0.45)";
-    ctx.lineWidth = u * 0.009;
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = "#FE9300";
     ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 1.32);
-    ctx.stroke();
+    ctx.roundRect(-u * 0.14, -u * 0.068, u * 0.28, u * 0.136, u * 0.068);
+    ctx.fill();
     ctx.restore();
-  }
-  const pulse = 1 + Math.sin(ph * 2) * 0.065;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(pulse, pulse);
-  ctx.fillStyle = "#FE9300";
-  ctx.beginPath();
-  ctx.roundRect(-u * 0.14, -u * 0.068, u * 0.28, u * 0.136, u * 0.068);
-  ctx.fill();
-  ctx.fillStyle = "#111316";
-  ctx.font = \`800 \${Math.round(u * 0.052)}px Inter, Segoe UI, sans-serif\`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("AUTO", 0, 1);
-  ctx.restore();
+  });
+
+  layer("title-auto", { label: 'Text: "AUTO"', kind: "text" }, (ctx) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(pulse, pulse);
+    ctx.fillStyle = "#111316";
+    ctx.font = \`800 \${Math.round(u * 0.052)}px Inter, Segoe UI, sans-serif\`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("AUTO", 0, 1);
+    ctx.restore();
+  });
 }`,
     },
   },
@@ -80,8 +98,9 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
       id: "motion-preview-admorph",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress, tau, math } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, tau, math, layer, transparentBg } = api;
   const cx = width * 0.5, cy = height * 0.5, u = Math.min(width, height);
   const cycle = (progress * 2) % 1;
   const secondHalf = progress >= 0.5;
@@ -90,10 +109,7 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
   const accA = secondHalf ? "#E05A37" : "#FE9300";
   const accB = secondHalf ? "#FE9300" : "#E05A37";
 
-  ctx.fillStyle = bgA;
-  ctx.fillRect(0, 0, width, height);
-
-  const drawScene = (fg, accent, darkText, ph) => {
+  const drawHero = (ctx, accent, darkText, ph) => {
     const bob = Math.sin(ph) * u * 0.025;
     const sz = u * 0.28;
     ctx.fillStyle = "rgba(0,0,0,0.22)";
@@ -110,19 +126,30 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
     ctx.fill();
   };
 
-  drawScene(bgA, accA, !secondHalf, progress * tau);
+  layer("bg", { label: "Color Field Backdrop", kind: "background" }, (ctx) => {
+    if (transparentBg) return;
+    ctx.fillStyle = bgA;
+    ctx.fillRect(0, 0, width, height);
+  });
+
+  layer("hero-shape", { label: "Brand Morph Shape", kind: "hero" }, (ctx) => {
+    drawHero(ctx, accA, !secondHalf, progress * tau);
+  });
 
   const portalT = math.easeInOutQuint(math.clamp((cycle - 0.52) / 0.44, 0, 1));
-  if (portalT > 0.001) {
+  layer("portal-reveal", { label: "Portal Reveal Cut", kind: "fx" }, (ctx) => {
+    if (portalT <= 0.001) return;
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, portalT * Math.hypot(width, height) * 0.6, 0, tau);
     ctx.clip();
-    ctx.fillStyle = bgB;
-    ctx.fillRect(0, 0, width, height);
-    drawScene(bgB, accB, secondHalf, progress * tau + 1.2);
+    if (!transparentBg) {
+      ctx.fillStyle = bgB;
+      ctx.fillRect(0, 0, width, height);
+    }
+    drawHero(ctx, accB, secondHalf, progress * tau + 1.2);
     ctx.restore();
-  }
+  });
 }`,
     },
   },
@@ -143,37 +170,55 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
       id: "motion-preview-kinetic",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress, tau, math } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, tau, math, layer, transparentBg } = api;
   const u = Math.min(width, height);
-  ctx.fillStyle = "#101319";
-  ctx.fillRect(0, 0, width, height);
   const inT = math.easeOutQuint(math.clamp(progress * 3.4, 0, 1));
   const outT = math.easeInOutCubic(math.clamp((progress - 0.8) / 0.2, 0, 1));
   const env = inT * (1 - outT);
   const x0 = width * 0.12, y0 = height * 0.34;
 
-  ctx.fillStyle = "#FE9300";
-  ctx.fillRect(x0, y0, u * 0.022, u * 0.28 * env);
+  layer("bg", { label: "Studio Backdrop", kind: "background" }, (ctx) => {
+    if (transparentBg) return;
+    ctx.fillStyle = "#101319";
+    ctx.fillRect(0, 0, width, height);
+  });
 
-  const words = ["KINETIC", "STUDIO"];
-  words.forEach((w, idx) => {
-    const wEnv = math.easeOutQuint(math.clamp((progress - idx * 0.07) * 3.6, 0, 1)) * (1 - outT);
-    const wy = y0 + idx * u * 0.135;
+  layer("accent-rules", { label: "Kinetic Rules & Bar", kind: "fx" }, (ctx) => {
+    ctx.fillStyle = "#FE9300";
+    ctx.fillRect(x0, y0, u * 0.022, u * 0.28 * env);
+    ctx.fillStyle = "rgba(255,255,255,0.12)";
+    ctx.fillRect(x0, height * 0.74, width * 0.76, u * 0.014);
+    ctx.fillStyle = "#38BDF8";
+    ctx.fillRect(x0, height * 0.74, width * 0.76 * (0.2 + 0.75 * (0.5 + 0.5 * Math.sin(progress * tau))), u * 0.014);
+  });
+
+  layer("word-kinetic", { label: 'Text: "KINETIC"', kind: "text" }, (ctx) => {
+    const wEnv = math.easeOutQuint(math.clamp(progress * 3.6, 0, 1)) * (1 - outT);
+    const wy = y0;
     ctx.save();
     ctx.beginPath();
     ctx.rect(x0 + u * 0.045, wy - u * 0.02, width * 0.76, u * 0.14);
     ctx.clip();
-    ctx.fillStyle = idx === 0 ? "#FFFFFF" : "#FE9300";
+    ctx.fillStyle = "#FFFFFF";
     ctx.font = \`800 \${Math.round(u * 0.115)}px Inter, Segoe UI, sans-serif\`;
-    ctx.fillText(w, x0 + u * 0.05, wy + u * 0.105 + (1 - wEnv) * u * 0.13);
+    ctx.fillText("KINETIC", x0 + u * 0.05, wy + u * 0.105 + (1 - wEnv) * u * 0.13);
     ctx.restore();
   });
 
-  ctx.fillStyle = "rgba(255,255,255,0.12)";
-  ctx.fillRect(x0, height * 0.74, width * 0.76, u * 0.014);
-  ctx.fillStyle = "#38BDF8";
-  ctx.fillRect(x0, height * 0.74, width * 0.76 * (0.2 + 0.75 * (0.5 + 0.5 * Math.sin(progress * tau))), u * 0.014);
+  layer("word-studio", { label: 'Text: "STUDIO"', kind: "text" }, (ctx) => {
+    const wEnv = math.easeOutQuint(math.clamp((progress - 0.07) * 3.6, 0, 1)) * (1 - outT);
+    const wy = y0 + u * 0.135;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0 + u * 0.045, wy - u * 0.02, width * 0.76, u * 0.14);
+    ctx.clip();
+    ctx.fillStyle = "#FE9300";
+    ctx.font = \`800 \${Math.round(u * 0.115)}px Inter, Segoe UI, sans-serif\`;
+    ctx.fillText("STUDIO", x0 + u * 0.05, wy + u * 0.105 + (1 - wEnv) * u * 0.13);
+    ctx.restore();
+  });
 }`,
     },
   },
@@ -194,7 +239,8 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
       id: "motion-preview-glsl",
       dimension: "3d",
       defaultConfig: { durationSec: 6, fps: 30, transparentBg: false },
-      starterCode: `export function setup(api) {
+      starterCode: `export const dimension = "3d";
+export function setup(api) {
   const THREE = api.THREE;
   const uniforms = {
     uPhase: { value: 0 },
@@ -228,9 +274,13 @@ export const MOTION_STYLES: MotionStyleDefinition[] = [
       }
     \`
   });
+  const bgGroup = api.layer("liquid-caustics", { label: "Liquid Glass Shader", kind: "background" });
+  if (bgGroup && bgGroup.userData && bgGroup.userData.__ssLayer) {
+    bgGroup.userData.__ssLayer.isClipSpace = true;
+  }
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
   quad.frustumCulled = false;
-  api.scene.add(quad);
+  (bgGroup || api.scene).add(quad);
   return { uniforms };
 }
 export function renderAt(t, api) {
@@ -256,40 +306,52 @@ export function renderAt(t, api) {
       id: "motion-preview-particles",
       dimension: "2d",
       defaultConfig: { durationSec: 6, fps: 30, transparentBg: false },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress, tau } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, tau, layer, transparentBg } = api;
   const ph = progress * tau, u = Math.min(width, height);
-  const bg = ctx.createLinearGradient(0, 0, width, height);
-  bg.addColorStop(0, "#070B14");
-  bg.addColorStop(1, "#151026");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, width, height);
 
-  ctx.globalCompositeOperation = "lighter";
-  for (let s = 0; s < 6; s++) {
-    ctx.beginPath();
-    for (let x = 0; x <= width; x += 10) {
-      const nx = x / width;
-      const y = height * (0.26 + s * 0.09) +
-        Math.sin(nx * 5.2 + ph + s * 0.7) * u * 0.085 +
-        Math.cos(nx * 9.0 - ph * 2 + s) * u * 0.03;
-      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  layer("bg", { label: "Deep Space Backdrop", kind: "background" }, (ctx) => {
+    if (transparentBg) return;
+    const bg = ctx.createLinearGradient(0, 0, width, height);
+    bg.addColorStop(0, "#070B14");
+    bg.addColorStop(1, "#151026");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+  });
+
+  layer("silk-ribbons", { label: "Curl Flow Ribbons", kind: "hero" }, (ctx) => {
+    ctx.globalCompositeOperation = "lighter";
+    for (let s = 0; s < 6; s++) {
+      ctx.beginPath();
+      for (let x = 0; x <= width; x += 10) {
+        const nx = x / width;
+        const y = height * (0.26 + s * 0.09) +
+          Math.sin(nx * 5.2 + ph + s * 0.7) * u * 0.085 +
+          Math.cos(nx * 9.0 - ph * 2 + s) * u * 0.03;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = s % 2 === 0 ? "rgba(56,189,248,0.38)" : "rgba(254,147,0,0.36)";
+      ctx.lineWidth = u * 0.012;
+      ctx.stroke();
     }
-    ctx.strokeStyle = s % 2 === 0 ? "rgba(56,189,248,0.38)" : "rgba(254,147,0,0.36)";
-    ctx.lineWidth = u * 0.012;
-    ctx.stroke();
-  }
-  for (let i = 0; i < 36; i++) {
-    const seed = i * 19.31;
-    const x = ((Math.sin(seed) * 0.5 + 0.5 + progress) % 1) * width;
-    const y = (0.15 + 0.7 * (Math.cos(seed * 1.7) * 0.5 + 0.5)) * height + Math.sin(ph * 2 + seed) * u * 0.04;
-    const r = u * (0.008 + (i % 4) * 0.006);
-    ctx.fillStyle = i % 3 === 0 ? "rgba(254,147,0,0.55)" : "rgba(125,211,252,0.45)";
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, tau);
-    ctx.fill();
-  }
-  ctx.globalCompositeOperation = "source-over";
+    ctx.globalCompositeOperation = "source-over";
+  });
+
+  layer("bokeh-particles", { label: "Bokeh Particles", kind: "fx" }, (ctx) => {
+    ctx.globalCompositeOperation = "lighter";
+    for (let i = 0; i < 36; i++) {
+      const seed = i * 19.31;
+      const x = ((Math.sin(seed) * 0.5 + 0.5 + progress) % 1) * width;
+      const y = (0.15 + 0.7 * (Math.cos(seed * 1.7) * 0.5 + 0.5)) * height + Math.sin(ph * 2 + seed) * u * 0.04;
+      const r = u * (0.008 + (i % 4) * 0.006);
+      ctx.fillStyle = i % 3 === 0 ? "rgba(254,147,0,0.55)" : "rgba(125,211,252,0.45)";
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, tau);
+      ctx.fill();
+    }
+    ctx.globalCompositeOperation = "source-over";
+  });
 }`,
     },
   },
@@ -311,7 +373,8 @@ export function renderAt(t, api) {
       id: "motion-preview-cinema3d",
       dimension: "3d",
       defaultConfig: { durationSec: 6, fps: 30, transparentBg: false },
-      starterCode: `export function setup(api) {
+      starterCode: `export const dimension = "3d";
+export function setup(api) {
   const THREE = api.THREE;
   api.scene.background = new THREE.Color("#14171F");
   api.scene.add(new THREE.AmbientLight("#94A3B8", 0.9));
@@ -323,18 +386,22 @@ export function renderAt(t, api) {
   warm.position.set(3, -1.5, 2.5);
   api.scene.add(key, rim, warm);
 
+  const stageGroup = api.layer("stage-pedestal", { label: "Studio Pedestal", kind: "background" });
   const ped = new THREE.Mesh(
     new THREE.CylinderGeometry(1.7, 1.85, 0.35, 64),
     new THREE.MeshPhysicalMaterial({ color: "#1F2430", roughness: 0.35, metalness: 0.4, clearcoat: 0.5 })
   );
   ped.position.y = -1.15;
+  (stageGroup || api.scene).add(ped);
 
+  const heroGroup = api.layer("golden-knot", { label: "Golden Torus Sculpture", kind: "hero" });
   const knot = new THREE.Mesh(
     new THREE.TorusKnotGeometry(0.78, 0.25, 140, 28),
     new THREE.MeshPhysicalMaterial({ color: "#F59E0B", roughness: 0.18, metalness: 0.78, clearcoat: 1.0 })
   );
   knot.position.y = 0.2;
-  api.scene.add(ped, knot);
+  (heroGroup || api.scene).add(knot);
+
   api.camera.fov = 38;
   api.camera.updateProjectionMatrix();
   return { knot };
@@ -366,27 +433,12 @@ export function renderAt(t, api) {
       id: "motion-preview-25d",
       dimension: "2d",
       defaultConfig: { durationSec: 6, fps: 30, transparentBg: false },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress, tau } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, tau, layer, transparentBg } = api;
   const ph = progress * tau, camX = Math.sin(ph) * width * 0.08;
-  const sky = ctx.createLinearGradient(0, 0, 0, height);
-  sky.addColorStop(0, "#1A2438");
-  sky.addColorStop(0.65, "#33415C");
-  sky.addColorStop(1, "#F59E0B");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, width, height);
 
-  ctx.fillStyle = "#FDE68A";
-  ctx.beginPath();
-  ctx.arc(width * 0.5 - camX * 0.15, height * 0.36, Math.min(width, height) * 0.13, 0, tau);
-  ctx.fill();
-
-  const layers = [
-    { factor: 0.3, yBase: 0.56, amp: 0.09, freq: 3.2, col: "#26324A" },
-    { factor: 0.65, yBase: 0.68, amp: 0.08, freq: 4.1, col: "#1B2335" },
-    { factor: 1.15, yBase: 0.8, amp: 0.07, freq: 5.0, col: "#0F141F" }
-  ];
-  layers.forEach((L, idx) => {
+  const drawRidge = (ctx, L, idx) => {
     ctx.fillStyle = L.col;
     ctx.beginPath();
     ctx.moveTo(0, height);
@@ -398,6 +450,32 @@ export function renderAt(t, api) {
     ctx.lineTo(width, height);
     ctx.closePath();
     ctx.fill();
+  };
+
+  layer("sky", { label: "Sunset Sky", kind: "background" }, (ctx) => {
+    if (transparentBg) return;
+    const sky = ctx.createLinearGradient(0, 0, 0, height);
+    sky.addColorStop(0, "#1A2438");
+    sky.addColorStop(0.65, "#33415C");
+    sky.addColorStop(1, "#F59E0B");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, height);
+  });
+
+  layer("sun-disc", { label: "Golden Sun", kind: "fx" }, (ctx) => {
+    ctx.fillStyle = "#FDE68A";
+    ctx.beginPath();
+    ctx.arc(width * 0.5 - camX * 0.15, height * 0.36, Math.min(width, height) * 0.13, 0, tau);
+    ctx.fill();
+  });
+
+  layer("far-mountains", { label: "Distant Ridge", kind: "hero" }, (ctx) => {
+    drawRidge(ctx, { factor: 0.3, yBase: 0.56, amp: 0.09, freq: 3.2, col: "#26324A" }, 0);
+    drawRidge(ctx, { factor: 0.65, yBase: 0.68, amp: 0.08, freq: 4.1, col: "#1B2335" }, 1);
+  });
+
+  layer("near-mountains", { label: "Foreground Ridge", kind: "hero" }, (ctx) => {
+    drawRidge(ctx, { factor: 1.15, yBase: 0.8, amp: 0.07, freq: 5.0, col: "#0F141F" }, 2);
   });
 }`,
     },
@@ -419,15 +497,14 @@ export function renderAt(t, api) {
       id: "motion-preview-iso",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress, tau } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, tau, layer, transparentBg } = api;
   const ph = progress * tau, u = Math.min(width, height);
-  ctx.fillStyle = "#12151C";
-  ctx.fillRect(0, 0, width, height);
-
   const tw = u * 0.095, th = tw * 0.52;
   const cx = width * 0.5, cy = height * 0.44;
-  const drawIsoBox = (gx, gy, hVal, accent) => {
+
+  const drawIsoBox = (ctx, gx, gy, hVal, accent) => {
     const sx = cx + (gx - gy) * tw;
     const sy = cy + (gx + gy) * th - hVal;
     const bh = u * 0.16 + hVal;
@@ -442,13 +519,33 @@ export function renderAt(t, api) {
     ctx.fillStyle = accent ? "#B86200" : "#1F2430"; ctx.fill();
   };
 
-  for (let gx = -2; gx <= 2; gx++) {
-    for (let gy = -2; gy <= 2; gy++) {
-      const dist = Math.hypot(gx, gy);
-      const lift = (Math.sin(ph - dist * 0.85) * 0.5 + 0.5) * u * 0.12;
-      drawIsoBox(gx, gy, lift, dist < 1.1);
+  layer("bg", { label: "Isometric Stage", kind: "background" }, (ctx) => {
+    if (transparentBg) return;
+    ctx.fillStyle = "#12151C";
+    ctx.fillRect(0, 0, width, height);
+  });
+
+  layer("iso-outer", { label: "Outer Voxel Grid", kind: "hero" }, (ctx) => {
+    for (let gx = -2; gx <= 2; gx++) {
+      for (let gy = -2; gy <= 2; gy++) {
+        const dist = Math.hypot(gx, gy);
+        if (dist < 1.1) continue;
+        const lift = (Math.sin(ph - dist * 0.85) * 0.5 + 0.5) * u * 0.12;
+        drawIsoBox(ctx, gx, gy, lift, false);
+      }
     }
-  }
+  });
+
+  layer("iso-core", { label: "Accent Core Blocks", kind: "fx" }, (ctx) => {
+    for (let gx = -2; gx <= 2; gx++) {
+      for (let gy = -2; gy <= 2; gy++) {
+        const dist = Math.hypot(gx, gy);
+        if (dist >= 1.1) continue;
+        const lift = (Math.sin(ph - dist * 0.85) * 0.5 + 0.5) * u * 0.12;
+        drawIsoBox(ctx, gx, gy, lift, true);
+      }
+    }
+  });
 }`,
     },
   },
@@ -469,45 +566,53 @@ export function renderAt(t, api) {
       id: "motion-preview-dataviz",
       dimension: "2d",
       defaultConfig: { durationSec: 6, fps: 30, transparentBg: false },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress, tau } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, tau, layer, transparentBg } = api;
   const ph = progress * tau, u = Math.min(width, height);
-  ctx.fillStyle = "#0D1117";
-  ctx.fillRect(0, 0, width, height);
-
-  ctx.strokeStyle = "rgba(255,255,255,0.06)";
-  ctx.lineWidth = 1;
-  const step = u * 0.12;
-  for (let x = 0; x < width; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke(); }
-  for (let y = 0; y < height; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
-
   const cx = width * 0.28, cy = height * 0.5, r = u * 0.22;
-  ctx.strokeStyle = "#38BDF8";
-  ctx.lineWidth = u * 0.012;
-  ctx.beginPath(); ctx.arc(cx, cy, r, 0, tau); ctx.stroke();
-
   const px = cx + Math.cos(ph) * r, py = cy + Math.sin(ph) * r;
-  ctx.strokeStyle = "#FE9300";
-  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.stroke();
-
   const waveX0 = width * 0.52, waveW = width * 0.38;
-  ctx.strokeStyle = "#00D395";
-  ctx.beginPath();
-  for (let i = 0; i <= 60; i++) {
-    const f = i / 60;
-    const wx = waveX0 + f * waveW;
-    const wy = cy + Math.sin(ph - f * tau) * r;
-    if (i === 0) ctx.moveTo(wx, wy); else ctx.lineTo(wx, wy);
-  }
-  ctx.stroke();
 
-  ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = "rgba(254,147,0,0.55)";
-  ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(waveX0, py); ctx.stroke();
-  ctx.setLineDash([]);
+  layer("grid-bg", { label: "Coordinate Grid", kind: "background" }, (ctx) => {
+    if (!transparentBg) {
+      ctx.fillStyle = "#0D1117";
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    ctx.lineWidth = 1;
+    const step = u * 0.12;
+    for (let x = 0; x < width; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke(); }
+    for (let y = 0; y < height; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
+  });
 
-  ctx.fillStyle = "#FE9300";
-  ctx.beginPath(); ctx.arc(px, py, u * 0.025, 0, tau); ctx.fill();
+  layer("unit-circle", { label: "Unit Circle & Vector", kind: "hero" }, (ctx) => {
+    ctx.strokeStyle = "#38BDF8";
+    ctx.lineWidth = u * 0.012;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, tau); ctx.stroke();
+    ctx.strokeStyle = "#FE9300";
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(px, py); ctx.stroke();
+    ctx.fillStyle = "#FE9300";
+    ctx.beginPath(); ctx.arc(px, py, u * 0.025, 0, tau); ctx.fill();
+  });
+
+  layer("harmonic-wave", { label: "Sine Wave Projection", kind: "fx" }, (ctx) => {
+    ctx.strokeStyle = "#00D395";
+    ctx.lineWidth = u * 0.012;
+    ctx.beginPath();
+    for (let i = 0; i <= 60; i++) {
+      const f = i / 60;
+      const wx = waveX0 + f * waveW;
+      const wy = cy + Math.sin(ph - f * tau) * r;
+      if (i === 0) ctx.moveTo(wx, wy); else ctx.lineTo(wx, wy);
+    }
+    ctx.stroke();
+
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = "rgba(254,147,0,0.55)";
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(waveX0, py); ctx.stroke();
+    ctx.setLineDash([]);
+  });
 }`,
     },
   },
@@ -528,39 +633,49 @@ export function renderAt(t, api) {
       id: "motion-preview-bento",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress, tau } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, tau, layer, transparentBg } = api;
   const ph = progress * tau, u = Math.min(width, height);
-  ctx.fillStyle = "#0E1015";
-  ctx.fillRect(0, 0, width, height);
-
   const cw = width * 0.72, ch = height * 0.62;
   const x0 = (width - cw) * 0.5, y0 = (height - ch) * 0.5, rad = u * 0.05;
 
-  ctx.fillStyle = "#171B22";
-  ctx.strokeStyle = "rgba(255,255,255,0.1)";
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.roundRect(x0, y0, cw, ch, rad); ctx.fill(); ctx.stroke();
+  layer("bg", { label: "SaaS Dark Backdrop", kind: "background" }, (ctx) => {
+    if (transparentBg) return;
+    ctx.fillStyle = "#0E1015";
+    ctx.fillRect(0, 0, width, height);
+  });
 
-  const bx = x0 + cw * (0.5 + 0.5 * Math.cos(ph));
-  const by = y0 + ch * (0.5 + 0.5 * Math.sin(ph));
-  const glow = ctx.createRadialGradient(bx, by, 2, bx, by, u * 0.25);
-  glow.addColorStop(0, "rgba(254,147,0,0.85)");
-  glow.addColorStop(1, "rgba(254,147,0,0)");
-  ctx.strokeStyle = glow;
-  ctx.lineWidth = 3.5;
-  ctx.beginPath(); ctx.roundRect(x0, y0, cw, ch, rad); ctx.stroke();
+  layer("bento-card", { label: "Frosted Bento Card", kind: "hero" }, (ctx) => {
+    ctx.fillStyle = "#171B22";
+    ctx.strokeStyle = "rgba(255,255,255,0.1)";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(x0, y0, cw, ch, rad); ctx.fill(); ctx.stroke();
+  });
 
-  for (let i = 0; i < 5; i++) {
-    const bw = cw * 0.11;
-    const bxBar = x0 + cw * 0.12 + i * (bw + cw * 0.055);
-    const hFrac = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(ph + i * 0.8));
-    const bhBar = ch * 0.55 * hFrac;
-    ctx.fillStyle = i === 3 ? "#FE9300" : "#2B3240";
-    ctx.beginPath();
-    ctx.roundRect(bxBar, y0 + ch * 0.82 - bhBar, bw, bhBar, 4);
-    ctx.fill();
-  }
+  layer("metric-bars", { label: "Live Metric Bars", kind: "hero" }, (ctx) => {
+    for (let i = 0; i < 5; i++) {
+      const bw = cw * 0.11;
+      const bxBar = x0 + cw * 0.12 + i * (bw + cw * 0.055);
+      const hFrac = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(ph + i * 0.8));
+      const bhBar = ch * 0.55 * hFrac;
+      ctx.fillStyle = i === 3 ? "#FE9300" : "#2B3240";
+      ctx.beginPath();
+      ctx.roundRect(bxBar, y0 + ch * 0.82 - bhBar, bw, bhBar, 4);
+      ctx.fill();
+    }
+  });
+
+  layer("border-beam", { label: "Perimeter Laser Beam", kind: "fx" }, (ctx) => {
+    const bx = x0 + cw * (0.5 + 0.5 * Math.cos(ph));
+    const by = y0 + ch * (0.5 + 0.5 * Math.sin(ph));
+    const glow = ctx.createRadialGradient(bx, by, 2, bx, by, u * 0.25);
+    glow.addColorStop(0, "rgba(254,147,0,0.85)");
+    glow.addColorStop(1, "rgba(254,147,0,0)");
+    ctx.strokeStyle = glow;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.roundRect(x0, y0, cw, ch, rad); ctx.stroke();
+  });
 }`,
     },
   },
@@ -581,41 +696,53 @@ export function renderAt(t, api) {
       id: "motion-preview-riso",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress, tau } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, tau, layer, transparentBg } = api;
   const u = Math.min(width, height);
   const steppedT = Math.floor(progress * 24) / 24;
   const ph = steppedT * tau;
-
-  ctx.fillStyle = "#F4EDE0";
-  ctx.fillRect(0, 0, width, height);
-
-  ctx.fillStyle = "rgba(25,35,60,0.07)";
-  for (let x = 12; x < width; x += 18) {
-    for (let y = 12; y < height; y += 18) {
-      ctx.beginPath(); ctx.arc(x, y, 1.3, 0, tau); ctx.fill();
-    }
-  }
-
   const cx = width * 0.5, cy = height * 0.5;
-  ctx.save();
-  ctx.globalCompositeOperation = "multiply";
 
-  ctx.fillStyle = "#2563EB";
-  ctx.beginPath();
-  ctx.arc(cx - u * 0.08 + Math.cos(ph) * u * 0.04, cy, u * 0.23, 0, tau);
-  ctx.fill();
+  layer("paper-stock", { label: "Paper & Halftone Grain", kind: "background" }, (ctx) => {
+    if (!transparentBg) {
+      ctx.fillStyle = "#F4EDE0";
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.fillStyle = "rgba(25,35,60,0.07)";
+    for (let x = 12; x < width; x += 18) {
+      for (let y = 12; y < height; y += 18) {
+        ctx.beginPath(); ctx.arc(x, y, 1.3, 0, tau); ctx.fill();
+      }
+    }
+  });
 
-  ctx.fillStyle = "#F43F5E";
-  ctx.beginPath();
-  ctx.arc(cx + u * 0.08 - Math.cos(ph) * u * 0.04, cy + Math.sin(ph) * u * 0.03, u * 0.23, 0, tau);
-  ctx.fill();
+  layer("riso-circles", { label: "Overprint Spot Circles", kind: "hero" }, (ctx) => {
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    ctx.globalAlpha = 0.88;
+    ctx.fillStyle = "#2563EB";
+    ctx.beginPath();
+    ctx.arc(cx - u * 0.08 + Math.cos(ph) * u * 0.04, cy, u * 0.23, 0, tau);
+    ctx.fill();
 
-  ctx.fillStyle = "#F59E0B";
-  ctx.beginPath();
-  ctx.roundRect(cx - u * 0.16, cy + u * 0.12, u * 0.32, u * 0.12, 6);
-  ctx.fill();
-  ctx.restore();
+    ctx.fillStyle = "#F43F5E";
+    ctx.beginPath();
+    ctx.arc(cx + u * 0.08 - Math.cos(ph) * u * 0.04, cy + Math.sin(ph) * u * 0.03, u * 0.23, 0, tau);
+    ctx.fill();
+    ctx.restore();
+  });
+
+  layer("mustard-stamp", { label: "Mustard Collage Block", kind: "fx" }, (ctx) => {
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    ctx.globalAlpha = 0.88;
+    ctx.fillStyle = "#F59E0B";
+    ctx.beginPath();
+    ctx.roundRect(cx - u * 0.16, cy + u * 0.12, u * 0.32, u * 0.12, 6);
+    ctx.fill();
+    ctx.restore();
+  });
 }`,
     },
   },
@@ -635,45 +762,56 @@ export function renderAt(t, api) {
       id: "motion-preview-codedeck",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, layer, transparentBg } = api;
   const u = Math.min(width, height);
-  ctx.fillStyle = "#0B0E14";
-  ctx.fillRect(0, 0, width, height);
-
   const wx = width * 0.12, wy = height * 0.16, ww = width * 0.76, wh = height * 0.68;
-  ctx.fillStyle = "#151922";
-  ctx.strokeStyle = "#2A303E";
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.roundRect(wx, wy, ww, wh, u * 0.04); ctx.fill(); ctx.stroke();
-
-  ["#EF4444", "#F59E0B", "#10B981"].forEach((c, i) => {
-    ctx.fillStyle = c;
-    ctx.beginPath(); ctx.arc(wx + u * 0.06 + i * u * 0.045, wy + u * 0.06, u * 0.015, 0, Math.PI * 2); ctx.fill();
-  });
-
   const activeRow = Math.floor(progress * 4) % 4;
   const rowY0 = wy + u * 0.15, rowH = u * 0.105;
-  ctx.fillStyle = "rgba(254,147,0,0.14)";
-  ctx.fillRect(wx + 4, rowY0 + activeRow * rowH - u * 0.02, ww - 8, rowH * 0.85);
 
-  const lines = [
-    [["#C084FC", 0.16], ["#38BDF8", 0.28], ["#E5E7EB", 0.14]],
-    [["#94A3B8", 0.08], ["#FE9300", 0.24], ["#00D395", 0.22]],
-    [["#94A3B8", 0.08], ["#38BDF8", 0.18], ["#F472B6", 0.26]],
-    [["#C084FC", 0.14], ["#00D395", 0.2]]
-  ];
-  lines.forEach((segs, r) => {
-    let cx = wx + u * 0.06;
-    const cy = rowY0 + r * rowH;
-    segs.forEach(([col, wFrac]) => {
-      ctx.fillStyle = col;
-      ctx.globalAlpha = r === activeRow ? 1 : 0.45;
-      ctx.beginPath(); ctx.roundRect(cx, cy, ww * wFrac, u * 0.036, 4); ctx.fill();
-      cx += ww * wFrac + u * 0.03;
+  layer("bg", { label: "Terminal Backdrop", kind: "background" }, (ctx) => {
+    if (transparentBg) return;
+    ctx.fillStyle = "#0B0E14";
+    ctx.fillRect(0, 0, width, height);
+  });
+
+  layer("window-frame", { label: "Code Window Frame", kind: "hero" }, (ctx) => {
+    ctx.fillStyle = "#151922";
+    ctx.strokeStyle = "#2A303E";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(wx, wy, ww, wh, u * 0.04); ctx.fill(); ctx.stroke();
+
+    ["#EF4444", "#F59E0B", "#10B981"].forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.beginPath(); ctx.arc(wx + u * 0.06 + i * u * 0.045, wy + u * 0.06, u * 0.015, 0, Math.PI * 2); ctx.fill();
     });
   });
-  ctx.globalAlpha = 1;
+
+  layer("focus-bar", { label: "Active Line Spotlight", kind: "fx" }, (ctx) => {
+    ctx.fillStyle = "rgba(254,147,0,0.14)";
+    ctx.fillRect(wx + 4, rowY0 + activeRow * rowH - u * 0.02, ww - 8, rowH * 0.85);
+  });
+
+  layer("code-lines", { label: "Syntax Code Tokens", kind: "text" }, (ctx) => {
+    const lines = [
+      [["#C084FC", 0.16], ["#38BDF8", 0.28], ["#E5E7EB", 0.14]],
+      [["#94A3B8", 0.08], ["#FE9300", 0.24], ["#00D395", 0.22]],
+      [["#94A3B8", 0.08], ["#38BDF8", 0.18], ["#F472B6", 0.26]],
+      [["#C084FC", 0.14], ["#00D395", 0.2]]
+    ];
+    lines.forEach((segs, r) => {
+      let cx = wx + u * 0.06;
+      const cy = rowY0 + r * rowH;
+      segs.forEach(([col, wFrac]) => {
+        ctx.fillStyle = col;
+        ctx.globalAlpha = r === activeRow ? 1 : 0.45;
+        ctx.beginPath(); ctx.roundRect(cx, cy, ww * wFrac, u * 0.036, 4); ctx.fill();
+        cx += ww * wFrac + u * 0.03;
+      });
+    });
+    ctx.globalAlpha = 1;
+  });
 }`,
     },
   },
@@ -694,30 +832,36 @@ export function renderAt(t, api) {
       id: "motion-preview-pixel",
       dimension: "2d",
       defaultConfig: { durationSec: 4, fps: 30, transparentBg: false },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress, tau } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, tau, layer, transparentBg } = api;
   const ph = progress * tau;
   const pxSize = Math.max(4, Math.floor(Math.min(width, height) / 36));
   const cols = Math.ceil(width / pxSize), rows = Math.ceil(height / pxSize);
 
-  ctx.fillStyle = "#181425";
-  ctx.fillRect(0, 0, width, height);
+  layer("bg", { label: "Retro Pixel Backdrop", kind: "background" }, (ctx) => {
+    if (transparentBg) return;
+    ctx.fillStyle = "#181425";
+    ctx.fillRect(0, 0, width, height);
+  });
 
-  const cx = Math.floor(cols * 0.5), cy = Math.floor(rows * 0.52);
-  for (let layer = 0; layer < 9; layer++) {
-    const rad = layer < 2 || layer > 6 ? 4 : 6;
-    const yOff = cy + 4 - layer + Math.round(Math.sin(ph) * 1.5);
-    for (let dx = -rad; dx <= rad; dx++) {
-      for (let dy = -rad; dy <= rad; dy++) {
-        const rx = dx * Math.cos(ph) - dy * Math.sin(ph);
-        const ry = dx * Math.sin(ph) + dy * Math.cos(ph);
-        if (Math.abs(rx) + Math.abs(ry) <= rad) {
-          ctx.fillStyle = layer >= 7 ? "#FFE066" : layer >= 4 ? "#FE9300" : "#B45309";
-          ctx.fillRect((cx + dx) * pxSize, (yOff + Math.round(dy * 0.5)) * pxSize, pxSize, pxSize);
+  layer("sprite-stack", { label: "2.5D Stacked Voxel Gem", kind: "hero" }, (ctx) => {
+    const cx = Math.floor(cols * 0.5), cy = Math.floor(rows * 0.52);
+    for (let layerIdx = 0; layerIdx < 9; layerIdx++) {
+      const rad = layerIdx < 2 || layerIdx > 6 ? 4 : 6;
+      const yOff = cy + 4 - layerIdx + Math.round(Math.sin(ph) * 1.5);
+      for (let dx = -rad; dx <= rad; dx++) {
+        for (let dy = -rad; dy <= rad; dy++) {
+          const rx = dx * Math.cos(ph) - dy * Math.sin(ph);
+          const ry = dx * Math.sin(ph) + dy * Math.cos(ph);
+          if (Math.abs(rx) + Math.abs(ry) <= rad) {
+            ctx.fillStyle = layerIdx >= 7 ? "#FFE066" : layerIdx >= 4 ? "#FE9300" : "#B45309";
+            ctx.fillRect((cx + dx) * pxSize, (yOff + Math.round(dy * 0.5)) * pxSize, pxSize, pxSize);
+          }
         }
       }
     }
-  }
+  });
 }`,
     },
   },
@@ -737,35 +881,43 @@ export function renderAt(t, api) {
       id: "motion-preview-crt",
       dimension: "2d",
       defaultConfig: { durationSec: 5, fps: 30, transparentBg: false },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress, tau } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, tau, layer, transparentBg } = api;
   const ph = progress * tau, u = Math.min(width, height);
-  ctx.fillStyle = "#060D0A";
-  ctx.fillRect(0, 0, width, height);
 
-  const drawWave = (offX, col) => {
-    ctx.strokeStyle = col;
-    ctx.lineWidth = u * 0.014;
-    ctx.beginPath();
-    for (let x = 0; x <= width; x += 6) {
-      const nx = (x / width) * 2 - 1;
-      const env = Math.exp(-nx * nx * 2.5);
-      const y = height * 0.5 + Math.sin(nx * 10 - ph * 2) * height * 0.24 * env;
-      if (x === 0) ctx.moveTo(x + offX, y); else ctx.lineTo(x + offX, y);
+  layer("bg", { label: "CRT Phosphor Backing", kind: "background" }, (ctx) => {
+    if (transparentBg) return;
+    ctx.fillStyle = "#060D0A";
+    ctx.fillRect(0, 0, width, height);
+  });
+
+  layer("rgb-beam", { label: "Chromatic Wave Beam", kind: "hero" }, (ctx) => {
+    const drawWave = (offX, col) => {
+      ctx.strokeStyle = col;
+      ctx.lineWidth = u * 0.014;
+      ctx.beginPath();
+      for (let x = 0; x <= width; x += 6) {
+        const nx = (x / width) * 2 - 1;
+        const env = Math.exp(-nx * nx * 2.5);
+        const y = height * 0.5 + Math.sin(nx * 10 - ph * 2) * height * 0.24 * env;
+        if (x === 0) ctx.moveTo(x + offX, y); else ctx.lineTo(x + offX, y);
+      }
+      ctx.stroke();
+    };
+    ctx.globalCompositeOperation = "lighter";
+    drawWave(-2.5, "rgba(255,60,80,0.45)");
+    drawWave(0, "rgba(0,235,155,0.92)");
+    drawWave(2.5, "rgba(56,189,248,0.45)");
+    ctx.globalCompositeOperation = "source-over";
+  });
+
+  layer("scanlines", { label: "CRT Scanlines", kind: "fx" }, (ctx) => {
+    ctx.fillStyle = "rgba(0,0,0,0.32)";
+    for (let y = 0; y < height; y += 4) {
+      ctx.fillRect(0, y, width, 2);
     }
-    ctx.stroke();
-  };
-
-  ctx.globalCompositeOperation = "lighter";
-  drawWave(-2.5, "rgba(255,60,80,0.45)");
-  drawWave(0, "rgba(0,235,155,0.92)");
-  drawWave(2.5, "rgba(56,189,248,0.45)");
-  ctx.globalCompositeOperation = "source-over";
-
-  ctx.fillStyle = "rgba(0,0,0,0.32)";
-  for (let y = 0; y < height; y += 4) {
-    ctx.fillRect(0, y, width, 2);
-  }
+  });
 }`,
     },
   },
@@ -786,30 +938,35 @@ export function renderAt(t, api) {
       id: "motion-preview-alphaloop",
       dimension: "2d",
       defaultConfig: { durationSec: 4, fps: 30, transparentBg: true },
-      starterCode: `export function renderAt(t, api) {
-  const { ctx, width, height, progress, tau } = api;
+      starterCode: `export const dimension = "2d";
+export function renderAt(t, api) {
+  const { width, height, progress, tau, layer } = api;
   const cx = width * 0.5, cy = height * 0.5, u = Math.min(width, height);
   const ph = progress * tau;
 
-  for (let i = 0; i < 8; i++) {
-    const a = ph + (i / 8) * tau;
-    const dist = u * (0.24 + 0.05 * Math.sin(ph * 2 + i));
-    ctx.fillStyle = i % 2 === 0 ? "#FE9300" : "#00D395";
-    ctx.beginPath();
-    ctx.arc(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, u * 0.026, 0, tau);
-    ctx.fill();
-  }
+  layer("orbit-ring", { label: "Harmonic Orbit Dots", kind: "fx" }, (ctx) => {
+    for (let i = 0; i < 8; i++) {
+      const a = ph + (i / 8) * tau;
+      const dist = u * (0.24 + 0.05 * Math.sin(ph * 2 + i));
+      ctx.fillStyle = i % 2 === 0 ? "#FE9300" : "#00D395";
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * dist, cy + Math.sin(a) * dist, u * 0.026, 0, tau);
+      ctx.fill();
+    }
+  });
 
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(-ph * 0.5);
-  ctx.strokeStyle = "#38BDF8";
-  ctx.lineWidth = u * 0.018;
-  const s = u * 0.22;
-  ctx.beginPath();
-  ctx.roundRect(-s * 0.5, -s * 0.5, s, s, s * 0.28);
-  ctx.stroke();
-  ctx.restore();
+  layer("core-emblem", { label: "Rotating Squircle Emblem", kind: "hero" }, (ctx) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-ph * 0.5);
+    ctx.strokeStyle = "#38BDF8";
+    ctx.lineWidth = u * 0.018;
+    const s = u * 0.22;
+    ctx.beginPath();
+    ctx.roundRect(-s * 0.5, -s * 0.5, s, s, s * 0.28);
+    ctx.stroke();
+    ctx.restore();
+  });
 }`,
     },
   },

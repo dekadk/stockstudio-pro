@@ -115,6 +115,52 @@ const PREVIEW_MATH = {
   fbm3D,
 }
 
+function createPreviewLayerFn(
+  dimension: "2d" | "3d",
+  getCtx2d: () => CanvasRenderingContext2D | null,
+  getThree: () => ThreeModule | null,
+  getScene: () => import("three").Scene | null
+) {
+  const groups3d = new Map<string, import("three").Group>()
+  return (rawId: string, ...rest: unknown[]) => {
+    const cleanId = String(rawId || "layer").trim().toLowerCase() || "layer"
+    let drawFn: ((target: unknown) => void) | null = null
+    for (const arg of rest) {
+      if (typeof arg === "function") {
+        drawFn = arg as (target: unknown) => void
+      }
+    }
+
+    if (dimension === "3d") {
+      const THREE = getThree()
+      const scene = getScene()
+      if (!THREE || !scene) return null
+      const existing = groups3d.get(cleanId)
+      if (existing) {
+        if (existing.parent !== scene) scene.add(existing)
+        return existing
+      }
+      const group = new THREE.Group()
+      group.name = cleanId
+      scene.add(group)
+      groups3d.set(cleanId, group)
+      if (drawFn) drawFn(group)
+      return group
+    }
+
+    const ctx2d = getCtx2d()
+    if (ctx2d && drawFn) {
+      ctx2d.save()
+      try {
+        drawFn(ctx2d)
+      } finally {
+        ctx2d.restore()
+      }
+    }
+    return null
+  }
+}
+
 async function compilePresetModule(
   spec: MotionPreviewableSpec,
   threeMod: ThreeModule | null
@@ -219,6 +265,13 @@ export function startDirectHoverPreview(
         glCamera.lookAt(0, 0, 0)
       }
 
+      const previewLayerFn = createPreviewLayerFn(
+        spec.dimension,
+        () => ctx2d,
+        () => THREE,
+        () => glScene
+      )
+
       const makeApi = (t: number, stateVal: unknown) => {
         const clampedT = ((t % duration) + duration) % duration
         const effectiveParams = paramOverrides
@@ -237,6 +290,7 @@ export function startDirectHoverPreview(
           transparentBg,
           params: effectiveParams,
           math: PREVIEW_MATH,
+          layer: previewLayerFn,
           ctx: ctx2d,
           canvas,
           THREE,
@@ -390,6 +444,13 @@ export function captureRealPresetPoster(
             ? { ...compiled.params, ...paramOverrides }
             : compiled.params
 
+          const previewLayerFn = createPreviewLayerFn(
+            spec.dimension,
+            () => ctx2d,
+            () => THREE,
+            () => glScene
+          )
+
           const makeApi = (t: number, stateVal: unknown) => ({
             t,
             progress: t / duration,
@@ -403,6 +464,7 @@ export function captureRealPresetPoster(
             transparentBg,
             params: effectiveParams,
             math: PREVIEW_MATH,
+            layer: previewLayerFn,
             ctx: ctx2d,
             canvas,
             THREE,
