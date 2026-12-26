@@ -7,20 +7,21 @@
 // =============================================================================
 
 import * as THREE from "three"
-import type {
-  MotionCheckFinding,
-  MotionCheckReport,
-  MotionDimension,
-  MotionLayerBoundsNorm,
-  MotionLayerDescriptor,
-  MotionLayerKind,
-  MotionLayerOverride,
-  MotionLayerOverridesMap,
-  MotionParamControl,
-  MotionParamValues,
-  MotionRefAsset,
-  ParentToSandboxMessage,
-  SandboxToParentMessage,
+import {
+  resolveBottomToTopLayerOrder,
+  type MotionCheckFinding,
+  type MotionCheckReport,
+  type MotionDimension,
+  type MotionLayerBoundsNorm,
+  type MotionLayerDescriptor,
+  type MotionLayerKind,
+  type MotionLayerOverride,
+  type MotionLayerOverridesMap,
+  type MotionParamControl,
+  type MotionParamValues,
+  type MotionRefAsset,
+  type ParentToSandboxMessage,
+  type SandboxToParentMessage,
 } from "./types"
 
 // Scrub any Tauri IPC globals before any dynamic scene module runs
@@ -317,13 +318,94 @@ function mergeWithKnownSceneLayers(
 }
 
 let layerOverrides: MotionLayerOverridesMap = {}
+let layerOrder: string[] = []
 let latestLayerDescriptors: MotionLayerDescriptor[] = []
 let lastLayersReportMs = 0
 let inInternalPostFx = false
+let inCompositorBlit = false
 let currentExplicit2dLayerId: string | null = null
 let currentRenderTimeSec = 0
 let currentRenderSafeDur = 6
 let currentScaleFactor = 1
+
+const offscreen2dPool = new Map<
+  string,
+  { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }
+>()
+const active2dCompositorOrder: string[] = []
+let postFx2dDirty = false
+
+function is2dCompositorActive(): boolean {
+  return activeDimension === "2d" && layerOrder.length > 0
+}
+
+function getOffscreen2dLayerCtx(layerId: string): CanvasRenderingContext2D {
+  let entry = offscreen2dPool.get(layerId)
+  if (!entry) {
+    const canvas = document.createElement("canvas")
+    canvas.width = stageCanvas.width
+    canvas.height = stageCanvas.height
+    const ctx = canvas.getContext("2d", { alpha: true })!
+    entry = { canvas, ctx }
+    offscreen2dPool.set(layerId, entry)
+  } else if (
+    entry.canvas.width !== stageCanvas.width ||
+    entry.canvas.height !== stageCanvas.height
+  ) {
+    entry.canvas.width = stageCanvas.width
+    entry.canvas.height = stageCanvas.height
+  }
+
+  if (layerId === "__postfx__") {
+    if (!postFx2dDirty) {
+      entry.ctx.save()
+      entry.ctx.setTransform(1, 0, 0, 1, 0, 0)
+      entry.ctx.clearRect(0, 0, entry.canvas.width, entry.canvas.height)
+      entry.ctx.restore()
+      postFx2dDirty = true
+    }
+  } else if (!active2dCompositorOrder.includes(layerId)) {
+    entry.ctx.save()
+    entry.ctx.setTransform(1, 0, 0, 1, 0, 0)
+    entry.ctx.clearRect(0, 0, entry.canvas.width, entry.canvas.height)
+    entry.ctx.restore()
+    active2dCompositorOrder.push(layerId)
+  }
+
+  return entry.ctx
+}
+
+function sync2dDrawState(
+  src: CanvasRenderingContext2D,
+  dst: CanvasRenderingContext2D,
+  alphaMul: number,
+  dxPx: number,
+  dyPx: number
+) {
+  const m = src.getTransform()
+  dst.setTransform(m.a, m.b, m.c, m.d, m.e + dxPx, m.f + dyPx)
+  dst.globalAlpha = clamp(src.globalAlpha * alphaMul, 0, 1)
+  dst.globalCompositeOperation = src.globalCompositeOperation
+  dst.fillStyle = src.fillStyle
+  dst.strokeStyle = src.strokeStyle
+  dst.lineWidth = src.lineWidth
+  dst.lineCap = src.lineCap
+  dst.lineJoin = src.lineJoin
+  dst.miterLimit = src.miterLimit
+  dst.lineDashOffset = src.lineDashOffset
+  dst.setLineDash(src.getLineDash())
+  dst.shadowColor = src.shadowColor
+  dst.shadowBlur = src.shadowBlur
+  dst.shadowOffsetX = src.shadowOffsetX
+  dst.shadowOffsetY = src.shadowOffsetY
+  dst.font = src.font
+  dst.textAlign = src.textAlign
+  dst.textBaseline = src.textBaseline
+  dst.direction = src.direction
+  dst.filter = src.filter
+  dst.imageSmoothingEnabled = src.imageSmoothingEnabled
+  dst.imageSmoothingQuality = src.imageSmoothingQuality
+}
 
 const explicit3dLayers = new Map<
   string,
@@ -491,7 +573,12 @@ function rectToNormBounds(
 }
 
 function instrument2dContext(ctx: CanvasRenderingContext2D) {
+  const origSave = ctx.save.bind(ctx)
+  const origRestore = ctx.restore.bind(ctx)
+  const origClip = ctx.clip.bind(ctx)
+  const origClearRect = ctx.clearRect.bind(ctx)
   const origBeginPath = ctx.beginPath.bind(ctx)
+  const origClosePath = ctx.closePath.bind(ctx)
   const origMoveTo = ctx.moveTo.bind(ctx)
   const origLineTo = ctx.lineTo.bind(ctx)
   const origQuadraticCurveTo = ctx.quadraticCurveTo.bind(ctx)
@@ -500,6 +587,7 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
   const origRoundRect =
     typeof ctx.roundRect === "function" ? ctx.roundRect.bind(ctx) : null
   const origArc = ctx.arc.bind(ctx)
+  const origArcTo = ctx.arcTo.bind(ctx)
   const origEllipse = ctx.ellipse.bind(ctx)
   const origFill = ctx.fill.bind(ctx)
   const origStroke = ctx.stroke.bind(ctx)
@@ -508,6 +596,132 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
   const origDrawImage = ctx.drawImage.bind(ctx)
   const origFillText = ctx.fillText.bind(ctx)
   const origStrokeText = ctx.strokeText.bind(ctx)
+
+  type PathOp = (target: CanvasRenderingContext2D, dxPx: number, dyPx: number) => void
+  type ClipEntry =
+    | { kind: "ops"; ops: PathOp[]; rule?: CanvasFillRule }
+    | { kind: "path2d"; path: Path2D; matrix: DOMMatrix; rule?: CanvasFillRule }
+
+  let pathOps: PathOp[] = []
+  let clipStack: ClipEntry[][] = [[]]
+
+  const pushPathOp = (
+    fn: (target: CanvasRenderingContext2D) => void
+  ) => {
+    const m = ctx.getTransform()
+    pathOps.push((target, dxPx, dyPx) => {
+      target.setTransform(m.a, m.b, m.c, m.d, m.e + dxPx, m.f + dyPx)
+      fn(target)
+    })
+  }
+
+  const applyClipStack = (
+    target: CanvasRenderingContext2D,
+    dxPx: number,
+    dyPx: number
+  ) => {
+    const activeClips = clipStack[clipStack.length - 1]
+    if (!activeClips || activeClips.length === 0) return
+    for (const c of activeClips) {
+      if (c.kind === "path2d") {
+        target.setTransform(
+          c.matrix.a,
+          c.matrix.b,
+          c.matrix.c,
+          c.matrix.d,
+          c.matrix.e + dxPx,
+          c.matrix.f + dyPx
+        )
+        if (c.rule) target.clip(c.path, c.rule)
+        else target.clip(c.path)
+      } else {
+        target.beginPath()
+        for (const op of c.ops) op(target, dxPx, dyPx)
+        if (c.rule) target.clip(c.rule)
+        else target.clip()
+      }
+    }
+  }
+
+  const runOnLayerCanvas = (
+    layerId: string,
+    alphaMul: number,
+    dxPx: number,
+    dyPx: number,
+    drawOnTarget: (target: CanvasRenderingContext2D) => void
+  ) => {
+    const lctx = getOffscreen2dLayerCtx(layerId)
+    lctx.save()
+    try {
+      applyClipStack(lctx, dxPx, dyPx)
+      sync2dDrawState(ctx, lctx, alphaMul, dxPx, dyPx)
+      drawOnTarget(lctx)
+    } finally {
+      lctx.restore()
+    }
+  }
+
+  ctx.save = () => {
+    const top = clipStack[clipStack.length - 1] || []
+    clipStack.push(top.slice())
+    origSave()
+  }
+
+  ctx.restore = () => {
+    if (clipStack.length > 1) clipStack.pop()
+    origRestore()
+  }
+
+  ctx.clip = ((...args: unknown[]) => {
+    if (clipStack.length === 0) clipStack.push([])
+    const currentClips = clipStack[clipStack.length - 1]
+    if (args[0] instanceof Path2D) {
+      currentClips.push({
+        kind: "path2d",
+        path: args[0],
+        matrix: ctx.getTransform(),
+        rule: args[1] as CanvasFillRule | undefined,
+      })
+    } else if (pathOps.length > 0) {
+      currentClips.push({
+        kind: "ops",
+        ops: pathOps.slice(),
+        rule: args[0] as CanvasFillRule | undefined,
+      })
+    }
+    return (origClip as (...a: unknown[]) => void)(...args)
+  }) as CanvasRenderingContext2D["clip"]
+
+  ctx.clearRect = (x: number, y: number, w: number, h: number) => {
+    if (inCompositorBlit || !is2dCompositorActive()) {
+      origClearRect(x, y, w, h)
+      return
+    }
+    if (currentExplicit2dLayerId) {
+      runOnLayerCanvas(currentExplicit2dLayerId, 1, 0, 0, (t) =>
+        t.clearRect(x, y, w, h)
+      )
+    } else if (w >= canvasWidth * 0.85 && h >= canvasHeight * 0.85) {
+      for (const id of active2dCompositorOrder) {
+        const entry = offscreen2dPool.get(id)
+        if (!entry) continue
+        entry.ctx.save()
+        entry.ctx.setTransform(1, 0, 0, 1, 0, 0)
+        entry.ctx.clearRect(0, 0, entry.canvas.width, entry.canvas.height)
+        entry.ctx.restore()
+      }
+      if (postFx2dDirty) {
+        const pfx = offscreen2dPool.get("__postfx__")
+        if (pfx) {
+          pfx.ctx.save()
+          pfx.ctx.setTransform(1, 0, 0, 1, 0, 0)
+          pfx.ctx.clearRect(0, 0, pfx.canvas.width, pfx.canvas.height)
+          pfx.ctx.restore()
+        }
+      }
+    }
+    origClearRect(x, y, w, h)
+  }
 
   const pathBox = {
     minX: Infinity,
@@ -523,6 +737,7 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
     pathBox.maxX = -Infinity
     pathBox.maxY = -Infinity
     pathBox.empty = true
+    pathOps = []
   }
 
   const addPathPoint = (px: number, py: number) => {
@@ -545,12 +760,20 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
     addPathPoint(x + w, y + h)
   }
 
-  const withScreenOffset = (layerId: string, drawCall: () => void): boolean => {
+  const withScreenOffset = (
+    layerId: string,
+    drawCall: () => void,
+    drawOnLayer?: (target: CanvasRenderingContext2D) => void
+  ): boolean => {
     const ov = layerOverrides[layerId]
     const alpha = computeLayerTimeAlpha(currentRenderTimeSec, currentRenderSafeDur, ov)
     if (alpha <= 0.001) return false
     const dxPx = (ov?.dxNorm ?? 0) * canvasWidth * currentScaleFactor
     const dyPx = (ov?.dyNorm ?? 0) * canvasHeight * currentScaleFactor
+    if (is2dCompositorActive() && drawOnLayer) {
+      runOnLayerCanvas(layerId, alpha, dxPx, dyPx, drawOnLayer)
+      return true
+    }
     if (dxPx === 0 && dyPx === 0 && alpha >= 0.999) {
       drawCall()
       return true
@@ -585,10 +808,19 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
 
   const handleBoxDraw = (
     rawBounds: { minX: number; minY: number; maxX: number; maxY: number },
-    drawCall: () => void
+    drawCall: () => void,
+    drawOnLayer?: (target: CanvasRenderingContext2D) => void
   ) => {
-    if (inInternalPostFx) {
+    if (inCompositorBlit) {
       drawCall()
+      return
+    }
+    if (inInternalPostFx) {
+      if (is2dCompositorActive() && drawOnLayer) {
+        runOnLayerCanvas("__postfx__", 1, 0, 0, drawOnLayer)
+      } else {
+        drawCall()
+      }
       return
     }
     if (currentExplicit2dLayerId) {
@@ -597,7 +829,12 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
         const sb = shiftNormBounds(currentExplicit2dLayerId, rawBounds)
         expandFrame2dLayerBounds(entry, sb.minX, sb.minY, sb.maxX, sb.maxY)
       }
-      drawCall()
+      if (is2dCompositorActive() && drawOnLayer) {
+        // Explicit api.layer already applied CTM offset & alpha on ctx2d
+        runOnLayerCanvas(currentExplicit2dLayerId, 1, 0, 0, drawOnLayer)
+      } else {
+        drawCall()
+      }
       return
     }
 
@@ -617,19 +854,23 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
         layerOverrides["auto-bg-2d"]
       )
       if (alpha > 0.001) {
-        const prevAlpha = ctx.globalAlpha
-        ctx.globalAlpha = prevAlpha * alpha
-        try {
-          drawCall()
-        } finally {
-          ctx.globalAlpha = prevAlpha
+        if (is2dCompositorActive() && drawOnLayer) {
+          runOnLayerCanvas("auto-bg-2d", alpha, 0, 0, drawOnLayer)
+        } else {
+          const prevAlpha = ctx.globalAlpha
+          ctx.globalAlpha = prevAlpha * alpha
+          try {
+            drawCall()
+          } finally {
+            ctx.globalAlpha = prevAlpha
+          }
         }
       }
       return
     }
 
     const entry = ensureFrame2dLayer("auto-fg-2d", "Main Graphic", "hero", false)
-    if (withScreenOffset("auto-fg-2d", drawCall)) {
+    if (withScreenOffset("auto-fg-2d", drawCall, drawOnLayer)) {
       const sb = shiftNormBounds("auto-fg-2d", rawBounds)
       expandFrame2dLayerBounds(entry, sb.minX, sb.minY, sb.maxX, sb.maxY)
     }
@@ -639,82 +880,159 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
     resetPathBox()
     origBeginPath()
   }
+  ctx.closePath = () => {
+    pushPathOp((t) => t.closePath())
+    origClosePath()
+  }
   ctx.moveTo = (x, y) => {
     addPathPoint(x, y)
+    pushPathOp((t) => t.moveTo(x, y))
     origMoveTo(x, y)
   }
   ctx.lineTo = (x, y) => {
     addPathPoint(x, y)
+    pushPathOp((t) => t.lineTo(x, y))
     origLineTo(x, y)
   }
   ctx.quadraticCurveTo = (cpx, cpy, x, y) => {
     addPathPoint(cpx, cpy)
     addPathPoint(x, y)
+    pushPathOp((t) => t.quadraticCurveTo(cpx, cpy, x, y))
     origQuadraticCurveTo(cpx, cpy, x, y)
   }
   ctx.bezierCurveTo = (cp1x, cp1y, cp2x, cp2y, x, y) => {
     addPathPoint(cp1x, cp1y)
     addPathPoint(cp2x, cp2y)
     addPathPoint(x, y)
+    pushPathOp((t) => t.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y))
     origBezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y)
   }
   ctx.rect = (x, y, w, h) => {
     addPathRect(x, y, w, h)
+    pushPathOp((t) => t.rect(x, y, w, h))
     origRect(x, y, w, h)
   }
   if (origRoundRect) {
     ctx.roundRect = ((x: number, y: number, w: number, h: number, radii?: number | DOMPointInit | Iterable<number | DOMPointInit>) => {
       addPathRect(x, y, w, h)
+      pushPathOp((t) => {
+        if (typeof t.roundRect === "function") {
+          t.roundRect(x, y, w, h, radii as number)
+        } else {
+          t.rect(x, y, w, h)
+        }
+      })
       return origRoundRect(x, y, w, h, radii as number)
     }) as CanvasRenderingContext2D["roundRect"]
   }
   ctx.arc = (x, y, r, sa, ea, ccw) => {
     addPathRect(x - r, y - r, r * 2, r * 2)
+    pushPathOp((t) => t.arc(x, y, r, sa, ea, ccw))
     origArc(x, y, r, sa, ea, ccw)
+  }
+  ctx.arcTo = (x1, y1, x2, y2, radius) => {
+    addPathPoint(x1, y1)
+    addPathPoint(x2, y2)
+    pushPathOp((t) => t.arcTo(x1, y1, x2, y2, radius))
+    origArcTo(x1, y1, x2, y2, radius)
   }
   ctx.ellipse = (x, y, rx, ry, rot, sa, ea, ccw) => {
     const rad = Math.max(rx, ry)
     addPathRect(x - rad, y - rad, rad * 2, rad * 2)
+    pushPathOp((t) => t.ellipse(x, y, rx, ry, rot, sa, ea, ccw))
     origEllipse(x, y, rx, ry, rot, sa, ea, ccw)
   }
 
+  const replayOpsAndInvoke = (
+    target: CanvasRenderingContext2D,
+    method: "fill" | "stroke",
+    args: unknown[],
+    dxPx: number,
+    dyPx: number
+  ) => {
+    if (args[0] instanceof Path2D) {
+      ;(target[method] as (...a: unknown[]) => void)(...args)
+      return
+    }
+    const savedTransform = target.getTransform()
+    target.beginPath()
+    for (const op of pathOps) op(target, dxPx, dyPx)
+    target.setTransform(savedTransform)
+    ;(target[method] as (...a: unknown[]) => void)(...args)
+  }
+
   ctx.fill = ((...args: unknown[]) => {
-    if (pathBox.empty) {
+    const isPath2d = args[0] instanceof Path2D
+    if (!isPath2d && pathBox.empty) {
       return (origFill as (...a: unknown[]) => void)(...args)
     }
-    const snapshot = {
-      minX: pathBox.minX,
-      minY: pathBox.minY,
-      maxX: pathBox.maxX,
-      maxY: pathBox.maxY,
+    const snapshot = isPath2d
+      ? { minX: 0.05, minY: 0.05, maxX: 0.95, maxY: 0.95 }
+      : {
+          minX: pathBox.minX,
+          minY: pathBox.minY,
+          maxX: pathBox.maxX,
+          maxY: pathBox.maxY,
+        }
+    const drawOnTarget = (t: CanvasRenderingContext2D) => {
+      const m = ctx.getTransform()
+      const tm = t.getTransform()
+      replayOpsAndInvoke(t, "fill", args, tm.e - m.e, tm.f - m.f)
     }
-    handleBoxDraw(snapshot, () => (origFill as (...a: unknown[]) => void)(...args))
+    handleBoxDraw(
+      snapshot,
+      () => (origFill as (...a: unknown[]) => void)(...args),
+      drawOnTarget
+    )
   }) as CanvasRenderingContext2D["fill"]
 
   ctx.stroke = ((...args: unknown[]) => {
-    if (pathBox.empty) {
+    const isPath2d = args[0] instanceof Path2D
+    if (!isPath2d && pathBox.empty) {
       return (origStroke as (...a: unknown[]) => void)(...args)
     }
-    const snapshot = {
-      minX: pathBox.minX,
-      minY: pathBox.minY,
-      maxX: pathBox.maxX,
-      maxY: pathBox.maxY,
+    const snapshot = isPath2d
+      ? { minX: 0.05, minY: 0.05, maxX: 0.95, maxY: 0.95 }
+      : {
+          minX: pathBox.minX,
+          minY: pathBox.minY,
+          maxX: pathBox.maxX,
+          maxY: pathBox.maxY,
+        }
+    const drawOnTarget = (t: CanvasRenderingContext2D) => {
+      const m = ctx.getTransform()
+      const tm = t.getTransform()
+      replayOpsAndInvoke(t, "stroke", args, tm.e - m.e, tm.f - m.f)
     }
-    handleBoxDraw(snapshot, () => (origStroke as (...a: unknown[]) => void)(...args))
+    handleBoxDraw(
+      snapshot,
+      () => (origStroke as (...a: unknown[]) => void)(...args),
+      drawOnTarget
+    )
   }) as CanvasRenderingContext2D["stroke"]
 
   ctx.fillRect = (x, y, w, h) => {
     const b = rectToNormBounds(ctx.getTransform(), x, y, w, h)
-    handleBoxDraw(b, () => origFillRect(x, y, w, h))
+    handleBoxDraw(
+      b,
+      () => origFillRect(x, y, w, h),
+      (t) => t.fillRect(x, y, w, h)
+    )
   }
 
   ctx.strokeRect = (x, y, w, h) => {
     const b = rectToNormBounds(ctx.getTransform(), x, y, w, h)
-    handleBoxDraw(b, () => origStrokeRect(x, y, w, h))
+    handleBoxDraw(
+      b,
+      () => origStrokeRect(x, y, w, h),
+      (t) => t.strokeRect(x, y, w, h)
+    )
   }
 
   ctx.drawImage = ((...args: unknown[]) => {
+    if (inCompositorBlit) {
+      return (origDrawImage as (...a: unknown[]) => void)(...args)
+    }
     let dx = 0
     let dy = 0
     let dw = canvasWidth
@@ -737,7 +1055,11 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
       dh = Number(args[8]) || 0
     }
     const b = rectToNormBounds(ctx.getTransform(), dx, dy, dw, dh)
-    handleBoxDraw(b, () => (origDrawImage as (...a: unknown[]) => void)(...args))
+    handleBoxDraw(
+      b,
+      () => (origDrawImage as (...a: unknown[]) => void)(...args),
+      (t) => (t.drawImage as (...a: unknown[]) => void)(...args)
+    )
   }) as CanvasRenderingContext2D["drawImage"]
 
   const measureTextBounds = (text: string, x: number, y: number) => {
@@ -760,10 +1082,19 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
     text: string,
     x: number,
     y: number,
-    drawCall: () => void
+    drawCall: () => void,
+    drawOnLayer: (target: CanvasRenderingContext2D) => void
   ) => {
-    if (inInternalPostFx) {
+    if (inCompositorBlit) {
       drawCall()
+      return
+    }
+    if (inInternalPostFx) {
+      if (is2dCompositorActive()) {
+        runOnLayerCanvas("__postfx__", 1, 0, 0, drawOnLayer)
+      } else {
+        drawCall()
+      }
       return
     }
     const cleanText = String(text ?? "").trim()
@@ -778,7 +1109,11 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
         const sb = shiftNormBounds(currentExplicit2dLayerId, rawBounds)
         expandFrame2dLayerBounds(entry, sb.minX, sb.minY, sb.maxX, sb.maxY)
       }
-      drawCall()
+      if (is2dCompositorActive()) {
+        runOnLayerCanvas(currentExplicit2dLayerId, 1, 0, 0, drawOnLayer)
+      } else {
+        drawCall()
+      }
       return
     }
 
@@ -794,7 +1129,7 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
     }
     const label = `Text: "${cleanText.slice(0, 20)}"`
     const entry = ensureFrame2dLayer(layerId, label, "text", false)
-    if (withScreenOffset(layerId, drawCall)) {
+    if (withScreenOffset(layerId, drawCall, drawOnLayer)) {
       const sb = shiftNormBounds(layerId, rawBounds)
       expandFrame2dLayerBounds(entry, sb.minX, sb.minY, sb.maxX, sb.maxY)
       lastTextBounds = {
@@ -815,14 +1150,34 @@ function instrument2dContext(ctx: CanvasRenderingContext2D) {
   }
 
   ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
-    handleTextDraw(text, x, y, () =>
-      maxWidth !== undefined ? origFillText(text, x, y, maxWidth) : origFillText(text, x, y)
+    handleTextDraw(
+      text,
+      x,
+      y,
+      () =>
+        maxWidth !== undefined
+          ? origFillText(text, x, y, maxWidth)
+          : origFillText(text, x, y),
+      (t) =>
+        maxWidth !== undefined
+          ? t.fillText(text, x, y, maxWidth)
+          : t.fillText(text, x, y)
     )
   }
 
   ctx.strokeText = (text: string, x: number, y: number, maxWidth?: number) => {
-    handleTextDraw(text, x, y, () =>
-      maxWidth !== undefined ? origStrokeText(text, x, y, maxWidth) : origStrokeText(text, x, y)
+    handleTextDraw(
+      text,
+      x,
+      y,
+      () =>
+        maxWidth !== undefined
+          ? origStrokeText(text, x, y, maxWidth)
+          : origStrokeText(text, x, y),
+      (t) =>
+        maxWidth !== undefined
+          ? t.strokeText(text, x, y, maxWidth)
+          : t.strokeText(text, x, y)
     )
   }
 }
@@ -882,8 +1237,23 @@ function classifyAuto3dObject(
 function apply3dLayersAndCollectBounds(
   tSec: number,
   safeDur: number
-): { descriptors: MotionLayerDescriptor[]; restore: () => void } {
+): {
+  descriptors: MotionLayerDescriptor[]
+  buckets: Array<{
+    id: string
+    kind: MotionLayerKind
+    objects: THREE.Object3D[]
+    active: boolean
+  }>
+  restore: () => void
+} {
   const descriptors: MotionLayerDescriptor[] = []
+  const outBuckets: Array<{
+    id: string
+    kind: MotionLayerKind
+    objects: THREE.Object3D[]
+    active: boolean
+  }> = []
   const saved: Array<{
     obj: THREE.Object3D
     pos: THREE.Vector3
@@ -892,7 +1262,7 @@ function apply3dLayersAndCollectBounds(
   }> = []
 
   if (!glScene || !glCamera) {
-    return { descriptors, restore: () => {} }
+    return { descriptors, buckets: outBuckets, restore: () => {} }
   }
 
   glScene.updateMatrixWorld(true)
@@ -1059,6 +1429,12 @@ function apply3dLayersAndCollectBounds(
       for (const obj of bucket.objects) {
         obj.visible = false
       }
+      outBuckets.push({
+        id: bucket.id,
+        kind: bucket.kind,
+        objects: bucket.objects,
+        active: false,
+      })
       descriptors.push({
         id: bucket.id,
         label: bucket.label,
@@ -1068,6 +1444,13 @@ function apply3dLayersAndCollectBounds(
       })
       continue
     }
+
+    outBuckets.push({
+      id: bucket.id,
+      kind: bucket.kind,
+      objects: bucket.objects,
+      active: true,
+    })
 
     if (alpha < 0.999) {
       const sFactor = 0.92 + 0.08 * easeOutCubic(alpha)
@@ -1170,6 +1553,7 @@ function apply3dLayersAndCollectBounds(
 
   return {
     descriptors,
+    buckets: outBuckets,
     restore: () => {
       for (const s of saved) {
         s.obj.position.copy(s.pos)
@@ -2099,21 +2483,63 @@ function renderSingleFrame(timeSec: number, scaleFactor = 1): boolean {
     currentScaleFactor = scaleFactor
     frame2dLayersOrder.length = 0
     frame2dLayersMeta.clear()
+    active2dCompositorOrder.length = 0
+    postFx2dDirty = false
     autoTextCounter = 0
     lastTextKey = ""
     lastTextLayerId = ""
     lastTextBounds = null
     currentExplicit2dLayerId = null
     inInternalPostFx = false
+    inCompositorBlit = false
 
     const api = buildApiObject(timeSec, scaleFactor)
     if (activeDimension === "2d" && ctx2d) {
+      const useCompositor = is2dCompositorActive()
       ctx2d.save()
       ctx2d.setTransform(scaleFactor, 0, 0, scaleFactor, 0, 0)
+      inCompositorBlit = true
       ctx2d.clearRect(0, 0, canvasWidth, canvasHeight)
+      inCompositorBlit = false
       activeModule.renderAt(api.t as number, api)
       ctx2d.restore()
       latestLayerDescriptors = mergeWithKnownSceneLayers(buildDescriptorsFromFrame2d())
+
+      if (useCompositor) {
+        const orderedBottomToTop = resolveBottomToTopLayerOrder(
+          latestLayerDescriptors,
+          layerOrder
+        )
+        const blitted = new Set<string>()
+        inCompositorBlit = true
+        ctx2d.save()
+        try {
+          ctx2d.setTransform(1, 0, 0, 1, 0, 0)
+          ctx2d.globalAlpha = 1
+          ctx2d.globalCompositeOperation = "source-over"
+          ctx2d.clearRect(0, 0, stageCanvas.width, stageCanvas.height)
+          for (const desc of orderedBottomToTop) {
+            if (!active2dCompositorOrder.includes(desc.id)) continue
+            const layerBuf = offscreen2dPool.get(desc.id)
+            if (layerBuf) {
+              ctx2d.drawImage(layerBuf.canvas, 0, 0)
+              blitted.add(desc.id)
+            }
+          }
+          for (const id of active2dCompositorOrder) {
+            if (blitted.has(id)) continue
+            const layerBuf = offscreen2dPool.get(id)
+            if (layerBuf) ctx2d.drawImage(layerBuf.canvas, 0, 0)
+          }
+          if (postFx2dDirty) {
+            const pfx = offscreen2dPool.get("__postfx__")
+            if (pfx) ctx2d.drawImage(pfx.canvas, 0, 0)
+          }
+        } finally {
+          ctx2d.restore()
+          inCompositorBlit = false
+        }
+      }
     } else if (activeDimension === "3d" && glRenderer && glScene && glCamera) {
       if (transparentBg) {
         glScene.background = null
@@ -2123,7 +2549,47 @@ function renderSingleFrame(timeSec: number, scaleFactor = 1): boolean {
       const layerPass = apply3dLayersAndCollectBounds(api.t as number, safeDur)
       latestLayerDescriptors = mergeWithKnownSceneLayers(layerPass.descriptors)
       try {
-        glRenderer.render(glScene, glCamera)
+        if (layerOrder.length > 0 && layerPass.buckets.length > 1) {
+          const orderedBuckets = resolveBottomToTopLayerOrder(
+            layerPass.buckets,
+            layerOrder
+          )
+          const activeBuckets = orderedBuckets.filter(
+            (b) => b.active && b.objects.length > 0
+          )
+          const prevAutoClear = glRenderer.autoClear
+          const savedSceneBg = glScene.background
+          const prePassVis = new Map<THREE.Object3D, boolean>()
+          for (const b of layerPass.buckets) {
+            for (const obj of b.objects) prePassVis.set(obj, obj.visible)
+          }
+
+          glRenderer.autoClear = false
+          glRenderer.clear(true, true, true)
+          try {
+            if (activeBuckets.length === 0) {
+              glRenderer.render(glScene, glCamera)
+            } else {
+              for (let p = 0; p < activeBuckets.length; p++) {
+                const targetBucket = activeBuckets[p]
+                glScene.background = p === 0 ? savedSceneBg : null
+                for (const b of layerPass.buckets) {
+                  const isTarget = b === targetBucket
+                  for (const obj of b.objects) {
+                    obj.visible = isTarget ? (prePassVis.get(obj) ?? true) : false
+                  }
+                }
+                if (p > 0) glRenderer.clearDepth()
+                glRenderer.render(glScene, glCamera)
+              }
+            }
+          } finally {
+            glScene.background = savedSceneBg
+            glRenderer.autoClear = prevAutoClear
+          }
+        } else {
+          glRenderer.render(glScene, glCamera)
+        }
       } finally {
         layerPass.restore()
       }
@@ -3167,6 +3633,7 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
   knownSceneLayersMeta.clear()
   latestLayerDescriptors = []
   layerOverrides = msg.layerOverrides ? { ...msg.layerOverrides } : {}
+  layerOrder = Array.isArray(msg.layerOrder) ? [...msg.layerOrder] : []
   ctx2d = null
   userState = undefined
   activeModule = null
@@ -3382,6 +3849,9 @@ window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>)
       if (msg.layerOverrides) {
         layerOverrides = msg.layerOverrides
       }
+      if (Array.isArray(msg.layerOrder)) {
+        layerOrder = [...msg.layerOrder]
+      }
       transparentBg = msg.transparentBg
       durationSec = Math.max(0.5, msg.durationSec)
       fps = Math.max(1, msg.fps)
@@ -3397,6 +3867,9 @@ window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>)
 
     case "MOTION_UPDATE_LAYERS":
       layerOverrides = msg.layerOverrides || {}
+      if (Array.isArray(msg.layerOrder)) {
+        layerOrder = [...msg.layerOrder]
+      }
       renderSingleFrame(currentTimeSec)
       postToParent({
         type: "MOTION_LAYERS_SNAPSHOT",

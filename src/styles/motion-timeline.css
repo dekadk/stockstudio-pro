@@ -1,0 +1,589 @@
+/* =============================================================================
+   StockStudio Pro — Motion Studio Multi-Track Layer Timeline
+   Dedicated stylesheet imported directly by MotionStudioPanel.tsx so Vite HMR
+   always applies fresh rules with zero stale module cache.
+   Flat-matte dark craft aligned with StockStudio Pro (#14171C / #FE9300).
+   ============================================================================= */
+
+.ms2-timeline-collapsed-bar {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: #14171c;
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ms2-nle-expand-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #1d2129;
+  color: #d6d9e0;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.ms2-nle-expand-btn:hover {
+  border-color: rgba(254, 147, 0, 0.45);
+  background: rgba(254, 147, 0, 0.08);
+  color: #fe9300;
+}
+
+.ms2-nle-timeline {
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: #111316;
+  padding: 6px 8px 8px;
+  user-select: none;
+  flex: none;
+}
+
+/* Explicit reset so WebView2 / preflight never renders stiff native grey rectangles */
+.ms2-nle-timeline button {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  font-family: inherit;
+  margin: 0;
+}
+
+.ms2-nle-board {
+  position: relative;
+  border-radius: 10px;
+  background: #171a20;
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  overflow: hidden;
+}
+
+.ms2-nle-top-row {
+  display: grid;
+  grid-template-columns: 126px minmax(0, 1fr);
+  height: 30px;
+  background: #14171c;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.065);
+}
+
+.ms2-nle-corner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  border-right: 1px solid rgba(255, 255, 255, 0.065);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #8f98a6;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ms2-nle-ruler {
+  position: relative;
+  margin-left: 12px;
+  margin-right: 14px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.ms2-nle-active-range-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(254, 147, 0, 0.45) 0%, #fe9300 100%);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.ms2-nle-subtick {
+  position: absolute;
+  bottom: 2px;
+  width: 1px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+}
+
+.ms2-nle-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.ms2-nle-tick.is-start {
+  transform: translateX(0);
+  align-items: flex-start;
+}
+
+.ms2-nle-tick.is-end {
+  transform: translateX(-100%);
+  align-items: flex-end;
+}
+
+.ms2-nle-tick-label {
+  font-size: 10px;
+  font-weight: 500;
+  color: #848d9b;
+  line-height: 1.2;
+  margin-bottom: 3px;
+  white-space: nowrap;
+}
+
+.ms2-nle-tick-mark {
+  width: 1px;
+  height: 7px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.ms2-nle-timeline button.ms2-nle-note-tick {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid #111316;
+  background: #fe9300;
+  color: #111316;
+  font-size: 9px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 6;
+}
+
+.ms2-nle-tracks-scroll {
+  position: relative;
+  max-height: 168px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 0;
+}
+
+.ms2-nle-empty {
+  padding: 18px 14px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #7c828e;
+}
+
+.ms2-nle-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 126px minmax(0, 1fr);
+  height: 46px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.ms2-nle-row:last-of-type {
+  border-bottom: 0;
+}
+
+.ms2-nle-row.is-selected {
+  background: rgba(254, 147, 0, 0.045);
+}
+
+.ms2-nle-row.is-reorder-source {
+  z-index: 9;
+}
+
+/* Smooth Flat-Matte Track Header — zero boxy button rectangles */
+.ms2-nle-track-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 0 7px 0 8px;
+  border-right: 1px solid rgba(255, 255, 255, 0.065);
+  background: #14171c;
+}
+
+.ms2-nle-timeline button.ms2-nle-track-slot {
+  height: 26px;
+  min-width: 44px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #949ba8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: grab;
+  touch-action: none;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease,
+    transform 120ms ease;
+}
+
+.ms2-nle-timeline button.ms2-nle-track-slot:hover {
+  background: rgba(255, 255, 255, 0.055);
+  color: #eceff4;
+}
+
+.ms2-nle-timeline button.ms2-nle-track-slot.is-selected {
+  background: rgba(254, 147, 0, 0.13);
+  border-color: rgba(254, 147, 0, 0.22);
+  color: #fe9300;
+}
+
+.ms2-nle-timeline button.ms2-nle-track-slot.is-locked {
+  cursor: pointer;
+}
+
+.ms2-nle-timeline button.ms2-nle-track-slot.is-dragging {
+  cursor: grabbing;
+  background: rgba(254, 147, 0, 0.18);
+  border-color: rgba(254, 147, 0, 0.34);
+  color: #fe9300;
+  transform: scale(0.98);
+}
+
+.ms2-nle-track-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.9;
+  transition: opacity 140ms ease;
+}
+
+.ms2-nle-track-slot.kind-text .ms2-nle-track-icon {
+  color: #e8b054;
+}
+
+.ms2-nle-track-slot.kind-fx .ms2-nle-track-icon {
+  color: #a195f0;
+}
+
+.ms2-nle-track-slot.kind-hero .ms2-nle-track-icon {
+  color: #6bbcb0;
+}
+
+.ms2-nle-track-slot.kind-background .ms2-nle-track-icon {
+  color: #7d9299;
+}
+
+.ms2-nle-track-slot.is-selected .ms2-nle-track-icon,
+.ms2-nle-track-slot.is-dragging .ms2-nle-track-icon {
+  color: #fe9300;
+}
+
+.ms2-nle-track-num {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1;
+}
+
+.ms2-nle-timeline button.ms2-nle-icon-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #7f8896;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+.ms2-nle-timeline button.ms2-nle-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #eef0f4;
+}
+
+.ms2-nle-timeline button.ms2-nle-icon-btn.is-active-lock {
+  color: #f5b942;
+  background: rgba(245, 185, 66, 0.13);
+}
+
+.ms2-nle-timeline button.ms2-nle-icon-btn.is-active-hide {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.13);
+}
+
+.ms2-nle-track-lane {
+  position: relative;
+  margin-left: 12px;
+  margin-right: 14px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+}
+
+/* Vertical Track Drop Indicator Line */
+.ms2-nle-drop-indicator {
+  position: absolute;
+  left: 8px;
+  right: 14px;
+  height: 2px;
+  transform: translateY(-1px);
+  border-radius: 999px;
+  background: #fe9300;
+  box-shadow: 0 0 8px rgba(254, 147, 0, 0.55);
+  pointer-events: none;
+  z-index: 14;
+}
+
+.ms2-nle-drop-indicator::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #fe9300;
+  border: 1.5px solid #111316;
+}
+
+.ms2-nle-drop-tag {
+  position: absolute;
+  left: 124px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fe9300;
+  color: #111316;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+/* Two-Tone Filmora-Inspired Clip Card */
+.ms2-nle-clip {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 7px;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  background: #1d2128;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  box-sizing: border-box;
+  transition: border-color 130ms ease, filter 130ms ease, opacity 130ms ease,
+    box-shadow 130ms ease;
+}
+
+.ms2-nle-clip.is-selected {
+  border-color: rgba(254, 147, 0, 0.85);
+  box-shadow: 0 0 0 1px rgba(254, 147, 0, 0.35);
+}
+
+.ms2-nle-clip.is-hidden {
+  opacity: 0.28;
+  filter: grayscale(0.75);
+}
+
+.ms2-nle-clip.is-locked {
+  opacity: 0.76;
+}
+
+.ms2-nle-clip.is-dragging {
+  z-index: 6;
+  border-color: #ffaa33;
+  box-shadow: 0 0 0 1px #ffaa33, 0 6px 16px rgba(0, 0, 0, 0.52);
+}
+
+.ms2-nle-clip.is-reordering {
+  z-index: 12;
+  opacity: 0.92;
+  border-color: #fe9300;
+  box-shadow: 0 0 0 1.5px rgba(254, 147, 0, 0.75), 0 10px 24px rgba(0, 0, 0, 0.62);
+  transform: translateY(var(--ms2-drag-dy, 0px));
+  pointer-events: none;
+}
+
+.ms2-clip-handle {
+  width: 7px;
+  flex: none;
+  cursor: ew-resize;
+  position: relative;
+  background: rgba(0, 0, 0, 0.22);
+  transition: background-color 120ms ease;
+  z-index: 2;
+}
+
+.ms2-clip-handle::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 2px;
+  height: 12px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.38);
+}
+
+.ms2-clip-handle:hover,
+.ms2-nle-clip.is-dragging .ms2-clip-handle {
+  background: #fe9300;
+}
+
+.ms2-clip-handle:hover::after,
+.ms2-nle-clip.is-dragging .ms2-clip-handle::after {
+  background: #111316;
+}
+
+.ms2-clip-inner {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  cursor: grab;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.ms2-nle-clip.is-locked .ms2-clip-inner {
+  cursor: default;
+}
+
+.ms2-nle-clip.is-dragging .ms2-clip-inner {
+  cursor: grabbing;
+}
+
+.ms2-clip-top {
+  flex: 1;
+  min-height: 22px;
+  padding: 0 7px;
+  background: #1f242c;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.ms2-clip-type-badge {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.09);
+  color: #e5e9f0;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.ms2-nle-clip.kind-text .ms2-clip-type-badge {
+  background: rgba(245, 158, 11, 0.18);
+  color: #f6c065;
+}
+
+.ms2-nle-clip.kind-fx .ms2-clip-type-badge {
+  background: rgba(124, 110, 230, 0.22);
+  color: #c2b8ff;
+}
+
+.ms2-nle-clip.kind-hero .ms2-clip-type-badge {
+  background: rgba(75, 163, 149, 0.22);
+  color: #8ee0d2;
+}
+
+.ms2-clip-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #f3f4f6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms2-clip-time {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #fe9300;
+  background: rgba(17, 19, 22, 0.78);
+  padding: 1px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+  flex: none;
+}
+
+.ms2-clip-accent-band {
+  height: 13px;
+  flex: none;
+  background: linear-gradient(180deg, #4ba395 0%, #378175 100%);
+}
+
+.ms2-nle-clip.kind-text .ms2-clip-accent-band {
+  background: linear-gradient(180deg, #e89b2d 0%, #a96312 100%);
+}
+
+.ms2-nle-clip.kind-fx .ms2-clip-accent-band {
+  background: linear-gradient(180deg, #7c6ee6 0%, #584ab8 100%);
+}
+
+.ms2-nle-clip.kind-background .ms2-clip-accent-band {
+  background: linear-gradient(180deg, #3e7d73 0%, #2b5c54 100%);
+}
+
+/* Playhead Overlay aligned to right column (126px header + 12px margin = 138px) */
+.ms2-nle-playhead-rail {
+  position: absolute;
+  left: 138px;
+  right: 14px;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.ms2-nle-playhead-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  transform: translateX(-0.75px);
+  background: #ff5d3a;
+  box-shadow: 0 0 6px rgba(255, 93, 58, 0.42);
+}
+
+.ms2-nle-playhead-cap {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 10px;
+  height: 11px;
+  border-radius: 2px 2px 5px 5px;
+  background: #ff5d3a;
+  border: 1px solid #111316;
+}

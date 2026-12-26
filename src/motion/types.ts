@@ -42,6 +42,77 @@ export interface MotionLayerOverride {
 
 export type MotionLayerOverridesMap = Record<string, MotionLayerOverride>
 
+const DEFAULT_LAYER_KIND_RANK: Record<MotionLayerKind, number> = {
+  background: 0,
+  hero: 1,
+  fx: 2,
+  text: 3,
+}
+
+/**
+ * Deterministic bottom-to-top layer Z-order resolver shared by both the
+ * multi-track Timeline UI and the 2D/3D sandbox compositor.
+ * - Index 0 = bottom Track 1 (rendered first / behind)
+ * - Last index = top Track N (rendered last / in front)
+ */
+export function resolveBottomToTopLayerOrder<
+  T extends { id: string; kind: MotionLayerKind }
+>(layers: T[], customBottomToTop?: string[]): T[] {
+  if (layers.length <= 1) return [...layers]
+
+  const naturalSorted = layers
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => {
+      const rankDiff =
+        DEFAULT_LAYER_KIND_RANK[a.item.kind] -
+        DEFAULT_LAYER_KIND_RANK[b.item.kind]
+      if (rankDiff !== 0) return rankDiff
+      return a.idx - b.idx
+    })
+    .map((e) => e.item)
+
+  if (!customBottomToTop || customBottomToTop.length === 0) {
+    return naturalSorted
+  }
+
+  const byId = new Map<string, T>()
+  for (const l of layers) byId.set(l.id, l)
+
+  const seen = new Set<string>()
+  const result: T[] = []
+  for (const id of customBottomToTop) {
+    if (seen.has(id)) continue
+    const item = byId.get(id)
+    if (item) {
+      result.push(item)
+      seen.add(id)
+    }
+  }
+
+  // Insert any newly discovered layer not yet in customBottomToTop at its default kind slot
+  for (const extra of naturalSorted) {
+    if (seen.has(extra.id)) continue
+    seen.add(extra.id)
+    const extraRank = DEFAULT_LAYER_KIND_RANK[extra.kind]
+    if (extra.kind === "background") {
+      result.unshift(extra)
+    } else if (extra.kind === "text") {
+      result.push(extra)
+    } else {
+      let insertAt = result.length
+      for (let i = 0; i < result.length; i++) {
+        if (DEFAULT_LAYER_KIND_RANK[result[i].kind] > extraRank) {
+          insertAt = i
+          break
+        }
+      }
+      result.splice(insertAt, 0, extra)
+    }
+  }
+
+  return result
+}
+
 export type MotionParamControl =
   | {
       key: string
@@ -175,6 +246,7 @@ export interface MotionCutVersion {
   code: string
   paramValues: MotionParamValues
   layerOverrides?: MotionLayerOverridesMap
+  layerOrder?: string[]
   checkReport: MotionCheckReport | null
 }
 
@@ -214,6 +286,7 @@ export type ParentToSandboxMessage =
       transparentBg: boolean
       params: MotionParamValues
       layerOverrides?: MotionLayerOverridesMap
+      layerOrder?: string[]
       referenceImageDataUrl: string | null
       referenceAssets?: MotionRefAsset[]
       autoRunCheck?: boolean
@@ -222,6 +295,7 @@ export type ParentToSandboxMessage =
       type: "MOTION_UPDATE_PARAMS"
       params: MotionParamValues
       layerOverrides?: MotionLayerOverridesMap
+      layerOrder?: string[]
       transparentBg: boolean
       durationSec: number
       fps: number
@@ -230,6 +304,7 @@ export type ParentToSandboxMessage =
   | {
       type: "MOTION_UPDATE_LAYERS"
       layerOverrides: MotionLayerOverridesMap
+      layerOrder?: string[]
     }
   | {
       type: "MOTION_SEEK"

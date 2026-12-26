@@ -14,6 +14,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import "../styles/motion-studio.css"
+import "../styles/motion-timeline.css"
 import { invoke } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import {
@@ -55,6 +56,7 @@ import {
   MotionRefAssetMode,
   MotionResolutionId,
   ParentToSandboxMessage,
+  resolveBottomToTopLayerOrder,
   resolveCanvasDimensions,
   SandboxToParentMessage,
 } from "../motion/types"
@@ -285,6 +287,17 @@ export default function MotionStudioPanel({
   const [layerOverrides, setLayerOverrides] = useState<MotionLayerOverridesMap>(
     () => initial.layerOverrides || {}
   )
+  const [layerOrder, setLayerOrder] = useState<string[]>(
+    () => initial.layerOrder || []
+  )
+  const layerOrderRef = useRef<string[]>(layerOrder)
+  const latestOverridesRef = useRef<MotionLayerOverridesMap>(layerOverrides)
+  useEffect(() => {
+    layerOrderRef.current = layerOrder
+  }, [layerOrder])
+  useEffect(() => {
+    latestOverridesRef.current = layerOverrides
+  }, [layerOverrides])
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
   const [hoveredLayerId, setHoveredLayerId] = useState<string | null>(null)
   const [isDraggingLayer, setIsDraggingLayer] = useState(false)
@@ -296,19 +309,33 @@ export default function MotionStudioPanel({
     origDy: number
   } | null>(null)
   const rafLayerSyncRef = useRef<number | null>(null)
-  const pendingLayerOverridesRef = useRef<MotionLayerOverridesMap | null>(null)
+  const pendingLayerSyncRef = useRef<{
+    layerOverrides: MotionLayerOverridesMap
+    layerOrder: string[]
+  } | null>(null)
   const [timelineCollapsed, setTimelineCollapsed] = useState(false)
   const rulerLaneRef = useRef<HTMLDivElement | null>(null)
+  const tracksScrollRef = useRef<HTMLDivElement | null>(null)
   const scrubbingRulerRef = useRef(false)
   const clipDragRef = useRef<{
-    mode: "trim-in" | "trim-out" | "move"
+    mode: "trim-in" | "trim-out" | "move" | "reorder-track"
     layerId: string
+    sourceIdx: number
     startClientX: number
+    startClientY: number
     laneWidth: number
     origIn: number
     origOut: number
+    verticalDragActive: boolean
+    previewBottomToTop: string[] | null
   } | null>(null)
   const [activeClipDragId, setActiveClipDragId] = useState<string | null>(null)
+  const [clipDragOffsetY, setClipDragOffsetY] = useState(0)
+  const [isReorderingTrack, setIsReorderingTrack] = useState(false)
+  const [dropIndicator, setDropIndicator] = useState<{
+    topPx: number
+    targetTrackNum: number
+  } | null>(null)
 
   // Frame Annotator (`pin` | `box` | `pencil`)
   const [annotatorTool, setAnnotatorTool] = useState<MotionAnnotationTool>(
@@ -430,6 +457,7 @@ export default function MotionStudioPanel({
       activeCode,
       paramValues,
       layerOverrides,
+      layerOrder,
       refAssets,
       refAssetMode,
       outputDir,
@@ -452,6 +480,7 @@ export default function MotionStudioPanel({
     activeCode,
     paramValues,
     layerOverrides,
+    layerOrder,
     refAssets,
     refAssetMode,
     outputDir,
@@ -509,6 +538,7 @@ export default function MotionStudioPanel({
       setParamValues({})
       setDiscoveredLayers([])
       setLayerOverrides({})
+      setLayerOrder([])
       setSelectedLayerId(null)
       setHoveredLayerId(null)
       setRevisionNotes([])
@@ -532,6 +562,7 @@ export default function MotionStudioPanel({
           code: newCode,
           paramValues: {},
           layerOverrides: {},
+          layerOrder: [],
           checkReport: null,
         }
         setActiveVersionId(newVer.id)
@@ -551,6 +582,7 @@ export default function MotionStudioPanel({
     setActiveCode(ver.code)
     setParamValues(ver.paramValues)
     setLayerOverrides(ver.layerOverrides || {})
+    setLayerOrder(ver.layerOrder || [])
     setSelectedLayerId(null)
     setHoveredLayerId(null)
     setCheckReport(ver.checkReport)
@@ -637,6 +669,7 @@ export default function MotionStudioPanel({
       transparentBg: config.transparentBg,
       params: paramValues,
       layerOverrides,
+      layerOrder,
       referenceImageDataUrl: refAssets[0]?.dataUrl ?? null,
       referenceAssets: refAssets,
       autoRunCheck: shouldAutoCheck,
@@ -669,6 +702,7 @@ export default function MotionStudioPanel({
       transparentBg: config.transparentBg,
       params: compareVersion.paramValues,
       layerOverrides: compareVersion.layerOverrides || {},
+      layerOrder: compareVersion.layerOrder || [],
       referenceImageDataUrl: refAssets[0]?.dataUrl ?? null,
       referenceAssets: refAssets,
     })
@@ -692,6 +726,7 @@ export default function MotionStudioPanel({
       type: "MOTION_UPDATE_PARAMS",
       params: paramValues,
       layerOverrides,
+      layerOrder,
       transparentBg: config.transparentBg,
       durationSec: config.durationSec,
       fps: config.fps,
@@ -700,7 +735,9 @@ export default function MotionStudioPanel({
     if (activeVersionId) {
       setVersions((prev) =>
         prev.map((v) =>
-          v.id === activeVersionId ? { ...v, paramValues, layerOverrides } : v
+          v.id === activeVersionId
+            ? { ...v, paramValues, layerOverrides, layerOrder }
+            : v
         )
       )
     }
@@ -710,6 +747,7 @@ export default function MotionStudioPanel({
     activeVersionId,
     paramValues,
     layerOverrides,
+    layerOrder,
     config.transparentBg,
     config.durationSec,
     config.fps,
@@ -915,6 +953,7 @@ export default function MotionStudioPanel({
     setParamValues({})
     setDiscoveredLayers([])
     setLayerOverrides({})
+    setLayerOrder([])
     setSelectedLayerId(null)
     setHoveredLayerId(null)
     setRevisionNotes([])
@@ -946,17 +985,15 @@ export default function MotionStudioPanel({
     [layerOverrides]
   )
 
-  const orderedTimelineTracks = useMemo(() => {
-    const priority: Record<MotionLayerDescriptor["kind"], number> = {
-      text: 0,
-      fx: 1,
-      hero: 2,
-      background: 3,
-    }
-    return [...discoveredLayers].sort(
-      (a, b) => priority[a.kind] - priority[b.kind]
-    )
-  }, [discoveredLayers])
+  const orderedBottomToTop = useMemo(
+    () => resolveBottomToTopLayerOrder(discoveredLayers, layerOrder),
+    [discoveredLayers, layerOrder]
+  )
+
+  const orderedTimelineTracks = useMemo(
+    () => [...orderedBottomToTop].reverse(),
+    [orderedBottomToTop]
+  )
 
   const getLayerTiming = useCallback(
     (
@@ -1001,7 +1038,11 @@ export default function MotionStudioPanel({
         const next: MotionLayerOverridesMap = { ...prev }
         if (Object.keys(cur).length === 0) delete next[layer.id]
         else next[layer.id] = cur
-        postToSandbox({ type: "MOTION_UPDATE_LAYERS", layerOverrides: next })
+        postToSandbox({
+          type: "MOTION_UPDATE_LAYERS",
+          layerOverrides: next,
+          layerOrder: layerOrderRef.current,
+        })
         return next
       })
       if (!nextVisible && hoveredLayerId === layer.id) {
@@ -1021,7 +1062,11 @@ export default function MotionStudioPanel({
         const next: MotionLayerOverridesMap = { ...prev }
         if (Object.keys(cur).length === 0) delete next[layer.id]
         else next[layer.id] = cur
-        postToSandbox({ type: "MOTION_UPDATE_LAYERS", layerOverrides: next })
+        postToSandbox({
+          type: "MOTION_UPDATE_LAYERS",
+          layerOverrides: next,
+          layerOrder: layerOrderRef.current,
+        })
         return next
       })
       if (nextLocked && selectedLayerId === layer.id) {
@@ -1040,7 +1085,11 @@ export default function MotionStudioPanel({
         const next: MotionLayerOverridesMap = { ...prev }
         if (Object.keys(cur).length === 0) delete next[layerId]
         else next[layerId] = cur
-        postToSandbox({ type: "MOTION_UPDATE_LAYERS", layerOverrides: next })
+        postToSandbox({
+          type: "MOTION_UPDATE_LAYERS",
+          layerOverrides: next,
+          layerOrder: layerOrderRef.current,
+        })
         return next
       })
       showToast("Durasi layer dikembalikan ke penuh.")
@@ -1079,9 +1128,109 @@ export default function MotionStudioPanel({
     scrubbingRulerRef.current = false
   }
 
+  const computeTrackDropTarget = useCallback(
+    (
+      clientY: number,
+      sourceIdx: number
+    ): {
+      insertIdx: number
+      topPx: number
+      targetTrackNum: number
+      nextBottomToTop: string[]
+      changed: boolean
+    } | null => {
+      const scrollEl = tracksScrollRef.current
+      if (!scrollEl) return null
+      const rows = Array.from(
+        scrollEl.querySelectorAll<HTMLElement>(".ms2-nle-row")
+      )
+      if (rows.length <= 1) return null
+
+      let insertIdx = rows.length
+      for (let i = 0; i < rows.length; i++) {
+        const rect = rows[i].getBoundingClientRect()
+        if (clientY < rect.top + rect.height * 0.5) {
+          insertIdx = i
+          break
+        }
+      }
+
+      // Smart guard: keep locked Background pinned at bottom Track 1 so dragged
+      // content lands right ABOVE Background (Track 2) instead of disappearing behind it.
+      const bottomLayer = orderedTimelineTracks[orderedTimelineTracks.length - 1]
+      if (
+        bottomLayer &&
+        bottomLayer.kind === "background" &&
+        isLayerLocked(bottomLayer) &&
+        sourceIdx !== orderedTimelineTracks.length - 1
+      ) {
+        insertIdx = Math.min(insertIdx, orderedTimelineTracks.length - 1)
+      }
+
+      const containerRect = scrollEl.getBoundingClientRect()
+      let topPx: number
+      if (insertIdx <= 0) {
+        topPx = rows[0].getBoundingClientRect().top - containerRect.top + scrollEl.scrollTop
+      } else if (insertIdx >= rows.length) {
+        topPx =
+          rows[rows.length - 1].getBoundingClientRect().bottom -
+          containerRect.top +
+          scrollEl.scrollTop
+      } else {
+        topPx =
+          rows[insertIdx].getBoundingClientRect().top - containerRect.top + scrollEl.scrollTop
+      }
+
+      const ids = orderedTimelineTracks.map((l) => l.id)
+      const [moved] = ids.splice(sourceIdx, 1)
+      const adjustedInsert = insertIdx > sourceIdx ? insertIdx - 1 : insertIdx
+      ids.splice(adjustedInsert, 0, moved)
+
+      const nextBottomToTop = [...ids].reverse()
+      const origTopToBottom = orderedTimelineTracks.map((l) => l.id)
+      const changed = ids.some((id, i) => id !== origTopToBottom[i])
+      const targetTrackNum = orderedTimelineTracks.length - adjustedInsert
+
+      return { insertIdx, topPx, targetTrackNum, nextBottomToTop, changed }
+    },
+    [isLayerLocked, orderedTimelineTracks]
+  )
+
+  const handleTrackSlotPointerDown = (
+    ev: React.PointerEvent<HTMLButtonElement>,
+    layer: MotionLayerDescriptor,
+    sourceIdx: number
+  ) => {
+    ev.stopPropagation()
+    const locked = isLayerLocked(layer)
+    if (locked) {
+      setAnnotatorTool("none")
+      return
+    }
+    const { inSec, outSec } = getLayerTiming(layer)
+    ev.currentTarget.setPointerCapture(ev.pointerId)
+    clipDragRef.current = {
+      mode: "reorder-track",
+      layerId: layer.id,
+      sourceIdx,
+      startClientX: ev.clientX,
+      startClientY: ev.clientY,
+      laneWidth: 1,
+      origIn: inSec,
+      origOut: outSec,
+      verticalDragActive: false,
+      previewBottomToTop: null,
+    }
+    setActiveClipDragId(layer.id)
+    setClipDragOffsetY(0)
+    setIsReorderingTrack(false)
+    setDropIndicator(null)
+  }
+
   const handleClipPointerDown = (
     ev: React.PointerEvent<HTMLDivElement>,
     layer: MotionLayerDescriptor,
+    sourceIdx: number,
     mode: "trim-in" | "trim-out" | "move"
   ) => {
     if (isLayerLocked(layer)) return
@@ -1098,18 +1247,56 @@ export default function MotionStudioPanel({
     clipDragRef.current = {
       mode,
       layerId: layer.id,
+      sourceIdx,
       startClientX: ev.clientX,
+      startClientY: ev.clientY,
       laneWidth,
       origIn: inSec,
       origOut: outSec,
+      verticalDragActive: false,
+      previewBottomToTop: null,
     }
     setActiveClipDragId(layer.id)
+    setClipDragOffsetY(0)
+    setIsReorderingTrack(false)
+    setDropIndicator(null)
   }
 
-  const handleClipPointerMove = (ev: React.PointerEvent<HTMLDivElement>) => {
+  const handleClipPointerMove = (
+    ev: React.PointerEvent<HTMLDivElement | HTMLButtonElement>
+  ) => {
     const drag = clipDragRef.current
     if (!drag) return
     ev.stopPropagation()
+
+    // Vertical drag-to-reorder across layer tracks
+    if (drag.mode === "move" || drag.mode === "reorder-track") {
+      const dy = ev.clientY - drag.startClientY
+      if (!drag.verticalDragActive && Math.abs(dy) > 10) {
+        drag.verticalDragActive = true
+        setIsReorderingTrack(true)
+        setSelectedLayerId(drag.layerId)
+        setAnnotatorTool("none")
+      }
+      if (drag.verticalDragActive) {
+        setClipDragOffsetY(dy)
+        const drop = computeTrackDropTarget(ev.clientY, drag.sourceIdx)
+        if (drop) {
+          drag.previewBottomToTop = drop.changed ? drop.nextBottomToTop : null
+          setDropIndicator(
+            drop.changed
+              ? { topPx: drop.topPx, targetTrackNum: drop.targetTrackNum }
+              : null
+          )
+          scheduleLayerSyncToSandbox(
+            latestOverridesRef.current,
+            drop.changed ? drop.nextBottomToTop : layerOrderRef.current
+          )
+        }
+      }
+      if (drag.mode === "reorder-track") return
+    }
+
     const dur = Math.max(0.5, config.durationSec)
     const minSpan = Math.min(dur, Math.max(0.2, 2 / config.fps))
     const dt = ((ev.clientX - drag.startClientX) / Math.max(1, drag.laneWidth)) * dur
@@ -1118,6 +1305,10 @@ export default function MotionStudioPanel({
       if (Math.abs(val - dur) < 0.07) return dur
       if (Math.abs(val - currentTime) < 0.07) return currentTime
       return Math.round(val * config.fps) / config.fps
+    }
+
+    if (drag.mode === "move" && drag.verticalDragActive) {
+      return
     }
 
     let nextIn = drag.origIn
@@ -1130,6 +1321,7 @@ export default function MotionStudioPanel({
       nextOut = Math.min(dur, Math.max(nextIn + minSpan, snap(drag.origOut + dt)))
     } else {
       const span = drag.origOut - drag.origIn
+      if (span >= dur - 0.005) return
       const rawIn = Math.max(0, Math.min(dur - span, drag.origIn + dt))
       nextIn = Math.round(rawIn * config.fps) / config.fps
       nextOut = Math.min(dur, nextIn + span)
@@ -1147,19 +1339,49 @@ export default function MotionStudioPanel({
       const next: MotionLayerOverridesMap = { ...prev }
       if (Object.keys(cur).length === 0) delete next[drag.layerId]
       else next[drag.layerId] = cur
-      scheduleLayerSyncToSandbox(next)
+      scheduleLayerSyncToSandbox(next, layerOrderRef.current)
       return next
     })
   }
 
-  const handleClipPointerUp = (ev: React.PointerEvent<HTMLDivElement>) => {
-    if (!clipDragRef.current) return
+  const handleClipPointerUp = (
+    ev: React.PointerEvent<HTMLDivElement | HTMLButtonElement>
+  ) => {
+    const drag = clipDragRef.current
+    if (!drag) return
     ev.stopPropagation()
     try {
       ev.currentTarget.releasePointerCapture(ev.pointerId)
     } catch {}
+
+    if (drag.verticalDragActive) {
+      if (drag.previewBottomToTop) {
+        const committedOrder = drag.previewBottomToTop
+        setLayerOrder(committedOrder)
+        layerOrderRef.current = committedOrder
+        postToSandbox({
+          type: "MOTION_UPDATE_LAYERS",
+          layerOverrides: latestOverridesRef.current,
+          layerOrder: committedOrder,
+        })
+        showToast("Urutan layer track diperbarui.")
+      } else {
+        postToSandbox({
+          type: "MOTION_UPDATE_LAYERS",
+          layerOverrides: latestOverridesRef.current,
+          layerOrder: layerOrderRef.current,
+        })
+      }
+    } else if (drag.mode === "reorder-track") {
+      setAnnotatorTool("none")
+      setSelectedLayerId((prev) => (prev === drag.layerId ? null : drag.layerId))
+    }
+
     clipDragRef.current = null
     setActiveClipDragId(null)
+    setClipDragOffsetY(0)
+    setIsReorderingTrack(false)
+    setDropIndicator(null)
   }
 
   const rulerMajorTicks = useMemo(() => {
@@ -1195,17 +1417,21 @@ export default function MotionStudioPanel({
   }
 
   const scheduleLayerSyncToSandbox = useCallback(
-    (nextOverrides: MotionLayerOverridesMap) => {
-      pendingLayerOverridesRef.current = nextOverrides
+    (nextOverrides: MotionLayerOverridesMap, nextOrder?: string[]) => {
+      pendingLayerSyncRef.current = {
+        layerOverrides: nextOverrides,
+        layerOrder: nextOrder ?? layerOrderRef.current,
+      }
       if (rafLayerSyncRef.current !== null) return
       rafLayerSyncRef.current = window.requestAnimationFrame(() => {
         rafLayerSyncRef.current = null
-        const payload = pendingLayerOverridesRef.current
-        pendingLayerOverridesRef.current = null
+        const payload = pendingLayerSyncRef.current
+        pendingLayerSyncRef.current = null
         if (payload) {
           postToSandbox({
             type: "MOTION_UPDATE_LAYERS",
-            layerOverrides: payload,
+            layerOverrides: payload.layerOverrides,
+            layerOrder: payload.layerOrder,
           })
         }
       })
@@ -1232,7 +1458,11 @@ export default function MotionStudioPanel({
             else next[key] = cur
           }
         }
-        postToSandbox({ type: "MOTION_UPDATE_LAYERS", layerOverrides: next })
+        postToSandbox({
+          type: "MOTION_UPDATE_LAYERS",
+          layerOverrides: next,
+          layerOrder: layerOrderRef.current,
+        })
         return next
       })
       showToast(layerId ? "Layer position reset." : "All layer positions reset.")
@@ -1266,17 +1496,19 @@ export default function MotionStudioPanel({
         )
       })
       if (candidates.length === 0) return null
+      const stackRank = new Map<string, number>()
+      orderedTimelineTracks.forEach((l, i) => stackRank.set(l.id, i))
       candidates.sort((a, b) => {
-        const aIsText = a.kind === "text" ? 0 : 1
-        const bIsText = b.kind === "text" ? 0 : 1
-        if (aIsText !== bIsText) return aIsText - bIsText
+        const rankA = stackRank.get(a.id) ?? 999
+        const rankB = stackRank.get(b.id) ?? 999
+        if (rankA !== rankB) return rankA - rankB
         const areaA = (a.boundsNorm?.w ?? 1) * (a.boundsNorm?.h ?? 1)
         const areaB = (b.boundsNorm?.w ?? 1) * (b.boundsNorm?.h ?? 1)
         return areaA - areaB
       })
       return candidates[0]
     },
-    [discoveredLayers, isLayerLocked, layerOverrides]
+    [discoveredLayers, isLayerLocked, layerOverrides, orderedTimelineTracks]
   )
 
   const selectedLayerObj = useMemo(
@@ -2868,7 +3100,18 @@ export default function MotionStudioPanel({
                       </div>
 
                       {/* Track Rows Body */}
-                      <div className="ms2-nle-tracks-scroll">
+                      <div ref={tracksScrollRef} className="ms2-nle-tracks-scroll">
+                        {dropIndicator && (
+                          <div
+                            className="ms2-nle-drop-indicator"
+                            style={{ top: `${dropIndicator.topPx}px` }}
+                            aria-hidden="true"
+                          >
+                            <span className="ms2-nle-drop-tag">
+                              Track {dropIndicator.targetTrackNum}
+                            </span>
+                          </div>
+                        )}
                         {orderedTimelineTracks.length === 0 ? (
                           <div className="ms2-nle-empty">
                             Belum ada layer terdeteksi — putar scene atau arahkan kursor ke kanvas.
@@ -2887,35 +3130,61 @@ export default function MotionStudioPanel({
                               ((outSec - inSec) / dur) * 100
                             )
                             const isDragging = activeClipDragId === layer.id
+                            const isRowReordering = isDragging && isReorderingTrack
 
                             return (
                               <div
                                 key={layer.id}
+                                data-layer-id={layer.id}
                                 className={`ms2-nle-row ${
                                   isSelected ? "is-selected" : ""
-                                } ${!visible ? "is-hidden" : ""}`}
+                                } ${!visible ? "is-hidden" : ""} ${
+                                  isRowReordering ? "is-reorder-source" : ""
+                                }`}
                               >
-                                {/* Filmora-Style Compact Icon-Only Track Control Header */}
+                                {/* Smooth Flat-Matte Track Header (No Stiff Rectangles) */}
                                 <div className="ms2-nle-track-head">
                                   <button
                                     type="button"
                                     className={`ms2-nle-track-slot kind-${layer.kind} ${
                                       isSelected ? "is-selected" : ""
+                                    } ${locked ? "is-locked" : ""} ${
+                                      isDragging ? "is-dragging" : ""
                                     }`}
-                                    onClick={() => {
-                                      setAnnotatorTool("none")
-                                      if (!locked) {
-                                        setSelectedLayerId((prev) =>
-                                          prev === layer.id ? null : layer.id
-                                        )
-                                      }
-                                    }}
-                                    title={`Track ${trackNum}: ${layer.label}`}
+                                    onPointerDown={(e) =>
+                                      handleTrackSlotPointerDown(e, layer, idx)
+                                    }
+                                    onPointerMove={handleClipPointerMove}
+                                    onPointerUp={handleClipPointerUp}
+                                    onPointerCancel={handleClipPointerUp}
+                                    title={
+                                      locked
+                                        ? `Track ${trackNum}: ${layer.label} (terkunci)`
+                                        : `Track ${trackNum}: ${layer.label} · Tahan & geser atas/bawah untuk pindah urutan layer`
+                                    }
                                   >
-                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                      <rect x="2.5" y="4.5" width="19" height="15" rx="2.5" />
-                                      <polygon points="10 9 15.5 12 10 15 10 9" fill="currentColor" stroke="none" />
-                                    </svg>
+                                    <span className="ms2-nle-track-icon" aria-hidden="true">
+                                      {layer.kind === "text" ? (
+                                        <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                                          <path d="M5 6h14" />
+                                          <path d="M12 6v12" />
+                                          <path d="M9 18h6" />
+                                        </svg>
+                                      ) : layer.kind === "fx" ? (
+                                        <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                                          <path d="M12 3.5c.6 4.2 2.3 5.9 6.5 6.5-4.2.6-5.9 2.3-6.5 6.5-.6-4.2-2.3-5.9-6.5-6.5 4.2-.6 5.9-2.3 6.5-6.5z" />
+                                        </svg>
+                                      ) : layer.kind === "background" ? (
+                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                          <path d="m12 4.5 7.5 4-7.5 4-7.5-4L12 4.5z" />
+                                          <path d="m4.5 13 7.5 4 7.5-4" />
+                                        </svg>
+                                      ) : (
+                                        <svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                                          <path d="M7.5 6.4c0-1.1 1.2-1.7 2.1-1.1l7.8 5.1c.8.5.8 1.7 0 2.2l-7.8 5.1c-.9.6-2.1 0-2.1-1.1V6.4z" />
+                                        </svg>
+                                      )}
+                                    </span>
                                     <span className="ms2-nle-track-num">{trackNum}</span>
                                   </button>
 
@@ -2988,10 +3257,15 @@ export default function MotionStudioPanel({
                                       !visible ? "is-hidden" : ""
                                     } ${isTrimmed ? "is-trimmed" : ""} ${
                                       isDragging ? "is-dragging" : ""
-                                    }`}
+                                    } ${isRowReordering ? "is-reordering" : ""}`}
                                     style={{
                                       left: `${leftPct}%`,
                                       width: `${widthPct}%`,
+                                      ...(isRowReordering
+                                        ? {
+                                            ["--ms2-drag-dy" as string]: `${clipDragOffsetY}px`,
+                                          }
+                                        : {}),
                                     }}
                                     onPointerMove={handleClipPointerMove}
                                     onPointerUp={handleClipPointerUp}
@@ -3008,7 +3282,7 @@ export default function MotionStudioPanel({
                                         className="ms2-clip-handle is-left"
                                         title="Tarik untuk memotong awal (Trim In)"
                                         onPointerDown={(e) =>
-                                          handleClipPointerDown(e, layer, "trim-in")
+                                          handleClipPointerDown(e, layer, idx, "trim-in")
                                         }
                                       />
                                     )}
@@ -3021,10 +3295,10 @@ export default function MotionStudioPanel({
                                               1
                                             )}s – ${outSec.toFixed(
                                               1
-                                            )}s) · Geser waktu atau tarik tepi untuk trim · Double-click untuk reset`
+                                            )}s) · Geser atas/bawah untuk pindah layer · Tarik tepi untuk trim`
                                       }
                                       onPointerDown={(e) =>
-                                        handleClipPointerDown(e, layer, "move")
+                                        handleClipPointerDown(e, layer, idx, "move")
                                       }
                                     >
                                       <div className="ms2-clip-top">
@@ -3033,6 +3307,8 @@ export default function MotionStudioPanel({
                                             ? "T"
                                             : layer.kind === "fx"
                                             ? "✦"
+                                            : layer.kind === "background"
+                                            ? "▤"
                                             : "▶"}
                                         </span>
                                         <span className="ms2-clip-label">
@@ -3051,7 +3327,7 @@ export default function MotionStudioPanel({
                                         className="ms2-clip-handle is-right"
                                         title="Tarik untuk memotong akhir (Trim Out)"
                                         onPointerDown={(e) =>
-                                          handleClipPointerDown(e, layer, "trim-out")
+                                          handleClipPointerDown(e, layer, idx, "trim-out")
                                         }
                                       />
                                     )}

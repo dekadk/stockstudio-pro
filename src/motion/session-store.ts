@@ -32,6 +32,7 @@ export interface PersistedMotionSession {
   activeCode: string
   paramValues: MotionParamValues
   layerOverrides: MotionLayerOverridesMap
+  layerOrder: string[]
   refAssets: MotionRefAsset[]
   refAssetMode: MotionRefAssetMode
   outputDir: string
@@ -66,6 +67,7 @@ let sessionSnapshot: PersistedMotionSession = {
   activeCode: "",
   paramValues: {},
   layerOverrides: {},
+  layerOrder: [],
   refAssets: [],
   refAssetMode: "animate_artwork",
   outputDir: "",
