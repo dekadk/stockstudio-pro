@@ -44,6 +44,8 @@ import {
   MotionCutVersion,
   MotionDimension,
   MotionExportFormat,
+  MotionLayerDescriptor,
+  MotionLayerOverridesMap,
   MotionParamControl,
   MotionParamValues,
   MotionPreviewableSpec,
@@ -277,6 +279,24 @@ export default function MotionStudioPanel({
     initial.backdropMode
   )
 
+  // Semantic Layers & Interactive On-Canvas Hold-to-Drag State
+  const [discoveredLayers, setDiscoveredLayers] = useState<MotionLayerDescriptor[]>([])
+  const [layerOverrides, setLayerOverrides] = useState<MotionLayerOverridesMap>(
+    () => initial.layerOverrides || {}
+  )
+  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null)
+  const [hoveredLayerId, setHoveredLayerId] = useState<string | null>(null)
+  const [isDraggingLayer, setIsDraggingLayer] = useState(false)
+  const dragLayerRef = useRef<{
+    layerId: string
+    startX: number
+    startY: number
+    origDx: number
+    origDy: number
+  } | null>(null)
+  const rafLayerSyncRef = useRef<number | null>(null)
+  const pendingLayerOverridesRef = useRef<MotionLayerOverridesMap | null>(null)
+
   // Frame Annotator (`pin` | `box` | `pencil`)
   const [annotatorTool, setAnnotatorTool] = useState<MotionAnnotationTool>(
     initial.annotatorTool
@@ -396,6 +416,7 @@ export default function MotionStudioPanel({
       codeDraft,
       activeCode,
       paramValues,
+      layerOverrides,
       refAssets,
       refAssetMode,
       outputDir,
@@ -417,6 +438,7 @@ export default function MotionStudioPanel({
     codeDraft,
     activeCode,
     paramValues,
+    layerOverrides,
     refAssets,
     refAssetMode,
     outputDir,
@@ -472,6 +494,10 @@ export default function MotionStudioPanel({
       setActiveCode(newCode)
       setParamSchema([])
       setParamValues({})
+      setDiscoveredLayers([])
+      setLayerOverrides({})
+      setSelectedLayerId(null)
+      setHoveredLayerId(null)
       setRevisionNotes([])
       setAnnotatorTool("none")
       setSceneError(null)
@@ -492,6 +518,7 @@ export default function MotionStudioPanel({
           dimension: detectedDim,
           code: newCode,
           paramValues: {},
+          layerOverrides: {},
           checkReport: null,
         }
         setActiveVersionId(newVer.id)
@@ -510,6 +537,9 @@ export default function MotionStudioPanel({
     setCodeDraft(ver.code)
     setActiveCode(ver.code)
     setParamValues(ver.paramValues)
+    setLayerOverrides(ver.layerOverrides || {})
+    setSelectedLayerId(null)
+    setHoveredLayerId(null)
     setCheckReport(ver.checkReport)
     setSceneError(null)
     setCurrentTime(0)
@@ -593,6 +623,7 @@ export default function MotionStudioPanel({
       seamlessLoop: config.seamlessLoop,
       transparentBg: config.transparentBg,
       params: paramValues,
+      layerOverrides,
       referenceImageDataUrl: refAssets[0]?.dataUrl ?? null,
       referenceAssets: refAssets,
       autoRunCheck: shouldAutoCheck,
@@ -624,6 +655,7 @@ export default function MotionStudioPanel({
       seamlessLoop: config.seamlessLoop,
       transparentBg: config.transparentBg,
       params: compareVersion.paramValues,
+      layerOverrides: compareVersion.layerOverrides || {},
       referenceImageDataUrl: refAssets[0]?.dataUrl ?? null,
       referenceAssets: refAssets,
     })
@@ -646,6 +678,7 @@ export default function MotionStudioPanel({
     postToSandbox({
       type: "MOTION_UPDATE_PARAMS",
       params: paramValues,
+      layerOverrides,
       transparentBg: config.transparentBg,
       durationSec: config.durationSec,
       fps: config.fps,
@@ -653,7 +686,9 @@ export default function MotionStudioPanel({
     })
     if (activeVersionId) {
       setVersions((prev) =>
-        prev.map((v) => (v.id === activeVersionId ? { ...v, paramValues } : v))
+        prev.map((v) =>
+          v.id === activeVersionId ? { ...v, paramValues, layerOverrides } : v
+        )
       )
     }
   }, [
@@ -661,6 +696,7 @@ export default function MotionStudioPanel({
     activeCode,
     activeVersionId,
     paramValues,
+    layerOverrides,
     config.transparentBg,
     config.durationSec,
     config.fps,
@@ -700,6 +736,9 @@ export default function MotionStudioPanel({
           } else {
             setSceneError(null)
             setParamSchema(msg.discoveredParams)
+            if (Array.isArray(msg.discoveredLayers)) {
+              setDiscoveredLayers(msg.discoveredLayers)
+            }
             setParamValues((prev) => {
               const next: MotionParamValues = {}
               for (const p of msg.discoveredParams) {
@@ -721,6 +760,10 @@ export default function MotionStudioPanel({
             }
             setIsPlaying(true)
           }
+          break
+
+        case "MOTION_LAYERS_SNAPSHOT":
+          setDiscoveredLayers(msg.layers || [])
           break
 
         case "MOTION_TIME_TICK":
@@ -857,6 +900,10 @@ export default function MotionStudioPanel({
     setCodeDraft("")
     setParamSchema([])
     setParamValues({})
+    setDiscoveredLayers([])
+    setLayerOverrides({})
+    setSelectedLayerId(null)
+    setHoveredLayerId(null)
     setRevisionNotes([])
     setAnnotatorTool("none")
     setCheckReport(null)
@@ -870,8 +917,132 @@ export default function MotionStudioPanel({
   }
 
   // ---------------------------------------------------------------------------
-  // Frame Annotator Pointer Handlers (`pin` | `box` | `pencil`)
+  // Semantic Layer Helpers & On-Canvas Hold-to-Drag + Frame Annotator
   // ---------------------------------------------------------------------------
+  const isLayerLocked = useCallback(
+    (layer: MotionLayerDescriptor): boolean => {
+      const ov = layerOverrides[layer.id]
+      return ov?.locked !== undefined ? ov.locked : Boolean(layer.lockedByDefault)
+    },
+    [layerOverrides]
+  )
+
+  const formatTimecode = (sec: number): string => {
+    const safe = Math.max(0, sec)
+    const mins = Math.floor(safe / 60)
+    const rem = safe - mins * 60
+    const whole = Math.floor(rem)
+    const hundredths = Math.floor((rem - whole) * 100)
+    return `${String(mins).padStart(2, "0")}:${String(whole).padStart(
+      2,
+      "0"
+    )}.${String(hundredths).padStart(2, "0")}`
+  }
+
+  const getLayerGlyph = (kind: MotionLayerDescriptor["kind"]): string => {
+    if (kind === "text") return "T"
+    if (kind === "background") return "▣"
+    if (kind === "fx") return "✦"
+    return "◈"
+  }
+
+  const scheduleLayerSyncToSandbox = useCallback(
+    (nextOverrides: MotionLayerOverridesMap) => {
+      pendingLayerOverridesRef.current = nextOverrides
+      if (rafLayerSyncRef.current !== null) return
+      rafLayerSyncRef.current = window.requestAnimationFrame(() => {
+        rafLayerSyncRef.current = null
+        const payload = pendingLayerOverridesRef.current
+        pendingLayerOverridesRef.current = null
+        if (payload) {
+          postToSandbox({
+            type: "MOTION_UPDATE_LAYERS",
+            layerOverrides: payload,
+          })
+        }
+      })
+    },
+    [postToSandbox]
+  )
+
+  const resetLayerPosition = useCallback(
+    (layerId?: string) => {
+      setLayerOverrides((prev) => {
+        const next: MotionLayerOverridesMap = { ...prev }
+        if (layerId) {
+          const cur = { ...(next[layerId] || {}) }
+          delete cur.dxNorm
+          delete cur.dyNorm
+          if (Object.keys(cur).length === 0) delete next[layerId]
+          else next[layerId] = cur
+        } else {
+          for (const key of Object.keys(next)) {
+            const cur = { ...(next[key] || {}) }
+            delete cur.dxNorm
+            delete cur.dyNorm
+            if (Object.keys(cur).length === 0) delete next[key]
+            else next[key] = cur
+          }
+        }
+        postToSandbox({ type: "MOTION_UPDATE_LAYERS", layerOverrides: next })
+        return next
+      })
+      showToast(layerId ? "Layer position reset." : "All layer positions reset.")
+    },
+    [postToSandbox, showToast]
+  )
+
+  const hasAnyMovedLayer = useMemo(
+    () =>
+      Object.values(layerOverrides).some(
+        (ov) =>
+          (typeof ov?.dxNorm === "number" && Math.abs(ov.dxNorm) > 0.001) ||
+          (typeof ov?.dyNorm === "number" && Math.abs(ov.dyNorm) > 0.001)
+      ),
+    [layerOverrides]
+  )
+
+  const hitTestLayerAtPoint = useCallback(
+    (pt: { x: number; y: number }): MotionLayerDescriptor | null => {
+      const pad = 0.015
+      const candidates = discoveredLayers.filter((layer) => {
+        if (layerOverrides[layer.id]?.visible === false) return false
+        if (isLayerLocked(layer)) return false
+        const b = layer.boundsNorm
+        if (!b) return false
+        return (
+          pt.x >= b.x - pad &&
+          pt.x <= b.x + b.w + pad &&
+          pt.y >= b.y - pad &&
+          pt.y <= b.y + b.h + pad
+        )
+      })
+      if (candidates.length === 0) return null
+      candidates.sort((a, b) => {
+        const aIsText = a.kind === "text" ? 0 : 1
+        const bIsText = b.kind === "text" ? 0 : 1
+        if (aIsText !== bIsText) return aIsText - bIsText
+        const areaA = (a.boundsNorm?.w ?? 1) * (a.boundsNorm?.h ?? 1)
+        const areaB = (b.boundsNorm?.w ?? 1) * (b.boundsNorm?.h ?? 1)
+        return areaA - areaB
+      })
+      return candidates[0]
+    },
+    [discoveredLayers, isLayerLocked, layerOverrides]
+  )
+
+  const selectedLayerObj = useMemo(
+    () => discoveredLayers.find((l) => l.id === selectedLayerId) ?? null,
+    [discoveredLayers, selectedLayerId]
+  )
+  const hoveredLayerObj = useMemo(
+    () =>
+      hoveredLayerId && hoveredLayerId !== selectedLayerId
+        ? discoveredLayers.find((l) => l.id === hoveredLayerId) ?? null
+        : null,
+    [discoveredLayers, hoveredLayerId, selectedLayerId]
+  )
+
   const getNormalizedPoint = (
     ev: React.PointerEvent<HTMLDivElement>
   ): { x: number; y: number } | null => {
@@ -884,9 +1055,27 @@ export default function MotionStudioPanel({
   }
 
   const handleAnnotatorPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
-    if (annotatorTool === "none") return
     const pt = getNormalizedPoint(ev)
     if (!pt) return
+
+    if (annotatorTool === "none") {
+      const hit = hitTestLayerAtPoint(pt)
+      if (hit) {
+        setSelectedLayerId(hit.id)
+        setIsDraggingLayer(true)
+        ev.currentTarget.setPointerCapture(ev.pointerId)
+        dragLayerRef.current = {
+          layerId: hit.id,
+          startX: pt.x,
+          startY: pt.y,
+          origDx: layerOverrides[hit.id]?.dxNorm ?? 0,
+          origDy: layerOverrides[hit.id]?.dyNorm ?? 0,
+        }
+      } else {
+        setSelectedLayerId(null)
+      }
+      return
+    }
 
     setIsPlaying(false)
     postToAllSandboxes({ type: "MOTION_PLAY_STATE", playing: false })
@@ -917,9 +1106,34 @@ export default function MotionStudioPanel({
   }
 
   const handleAnnotatorPointerMove = (ev: React.PointerEvent<HTMLDivElement>) => {
-    if (!draftDraw) return
     const pt = getNormalizedPoint(ev)
     if (!pt) return
+
+    if (annotatorTool === "none") {
+      const drag = dragLayerRef.current
+      if (drag) {
+        const nextDx = Math.max(-0.95, Math.min(0.95, drag.origDx + (pt.x - drag.startX)))
+        const nextDy = Math.max(-0.95, Math.min(0.95, drag.origDy + (pt.y - drag.startY)))
+        setLayerOverrides((prev) => {
+          const next: MotionLayerOverridesMap = {
+            ...prev,
+            [drag.layerId]: {
+              ...(prev[drag.layerId] || {}),
+              dxNorm: nextDx,
+              dyNorm: nextDy,
+            },
+          }
+          scheduleLayerSyncToSandbox(next)
+          return next
+        })
+      } else {
+        const hit = hitTestLayerAtPoint(pt)
+        setHoveredLayerId(hit?.id ?? null)
+      }
+      return
+    }
+
+    if (!draftDraw) return
     setDraftDraw((prev) => {
       if (!prev) return null
       if (prev.kind === "pencil") {
@@ -933,6 +1147,14 @@ export default function MotionStudioPanel({
   }
 
   const handleAnnotatorPointerUp = (ev: React.PointerEvent<HTMLDivElement>) => {
+    if (dragLayerRef.current) {
+      try {
+        ev.currentTarget.releasePointerCapture(ev.pointerId)
+      } catch {}
+      dragLayerRef.current = null
+      setIsDraggingLayer(false)
+      return
+    }
     if (!draftDraw) return
     try {
       ev.currentTarget.releasePointerCapture(ev.pointerId)
@@ -1767,43 +1989,6 @@ export default function MotionStudioPanel({
             ) : (
               <>
                 <div className="ms2-viewport-area">
-                  {/* Floating Frame Annotator Bar */}
-                  <div
-                    className="ms2-annotator-bar"
-                    role="toolbar"
-                    aria-label="Frame annotation tools"
-                  >
-                    {(
-                      [
-                        { id: "none", label: "Cursor" },
-                        { id: "pin", label: "● Pin" },
-                        { id: "box", label: "▢ Box" },
-                        { id: "pencil", label: "✎ Pencil" },
-                      ] as const
-                    ).map((tool) => (
-                      <button
-                        key={tool.id}
-                        type="button"
-                        className={`ms2-tool-btn ${
-                          annotatorTool === tool.id ? "is-active" : ""
-                        }`}
-                        onClick={() => setAnnotatorTool(tool.id)}
-                      >
-                        {tool.label}
-                      </button>
-                    ))}
-                    {revisionNotes.length > 0 && (
-                      <button
-                        type="button"
-                        className="ms2-tool-btn"
-                        onClick={() => setRevisionNotes([])}
-                        title="Hapus semua coretan/catatan revisi"
-                      >
-                        ✕ ({revisionNotes.length})
-                      </button>
-                    )}
-                  </div>
-
                   {/* Single or Side-by-Side Synchronized Version Compare (Static Proportional Frame) */}
                   <div
                     className={`ms2-compare-grid ${
@@ -1860,15 +2045,78 @@ export default function MotionStudioPanel({
                           onLoad={() => postToSandbox({ type: "MOTION_PING" })}
                         />
 
-                      {/* Interactive SVG Overlay for Pin, Box & Directional Pencil */}
+                      {/* Interactive Overlay: Whole-Object Hold-to-Drag (Select) & Pin/Box/Pencil Annotator */}
                       <div
                         className={`ms2-annotator-overlay ${
-                          annotatorTool !== "none" ? "is-drawing" : ""
+                          annotatorTool !== "none"
+                            ? "is-drawing"
+                            : isDraggingLayer
+                            ? "is-dragging-layer"
+                            : hoveredLayerObj
+                            ? "is-hovering-layer"
+                            : "is-selecting"
                         }`}
                         onPointerDown={handleAnnotatorPointerDown}
                         onPointerMove={handleAnnotatorPointerMove}
                         onPointerUp={handleAnnotatorPointerUp}
+                        onPointerLeave={() => {
+                          if (!dragLayerRef.current) setHoveredLayerId(null)
+                        }}
                       >
+                        {annotatorTool === "none" && hoveredLayerObj?.boundsNorm && (
+                          <div
+                            className="ms2-layer-hover-box"
+                            style={{
+                              left: `${hoveredLayerObj.boundsNorm.x * 100}%`,
+                              top: `${hoveredLayerObj.boundsNorm.y * 100}%`,
+                              width: `${hoveredLayerObj.boundsNorm.w * 100}%`,
+                              height: `${hoveredLayerObj.boundsNorm.h * 100}%`,
+                            }}
+                          >
+                            <span className="ms2-layer-box-tag">
+                              {getLayerGlyph(hoveredLayerObj.kind)} {hoveredLayerObj.label}
+                            </span>
+                          </div>
+                        )}
+
+                        {annotatorTool === "none" && selectedLayerObj?.boundsNorm && (
+                          <div
+                            className="ms2-layer-select-box"
+                            style={{
+                              left: `${selectedLayerObj.boundsNorm.x * 100}%`,
+                              top: `${selectedLayerObj.boundsNorm.y * 100}%`,
+                              width: `${selectedLayerObj.boundsNorm.w * 100}%`,
+                              height: `${selectedLayerObj.boundsNorm.h * 100}%`,
+                            }}
+                          >
+                            <span className="ms2-layer-corner is-tl" />
+                            <span className="ms2-layer-corner is-tr" />
+                            <span className="ms2-layer-corner is-bl" />
+                            <span className="ms2-layer-corner is-br" />
+                            <div className="ms2-layer-box-tag is-selected">
+                              <span>
+                                {getLayerGlyph(selectedLayerObj.kind)} {selectedLayerObj.label}
+                              </span>
+                              {(Math.abs(layerOverrides[selectedLayerObj.id]?.dxNorm ?? 0) >
+                                0.001 ||
+                                Math.abs(layerOverrides[selectedLayerObj.id]?.dyNorm ?? 0) >
+                                  0.001) && (
+                                <button
+                                  type="button"
+                                  className="ms2-layer-reset-inline"
+                                  title="Reset posisi layer ini"
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    resetLayerPosition(selectedLayerObj.id)
+                                  }}
+                                >
+                                  ↺
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
                         <svg
                           className="ms2-annotator-svg"
                           viewBox="0 0 1000 1000"
@@ -2075,7 +2323,171 @@ export default function MotionStudioPanel({
                   </div>
                 )}
 
-                {/* Frame-by-Frame Timeline Scrubber & Transport */}
+                {/* Floating Center Player & Edit Tool Islands */}
+                <div className="ms2-center-dock">
+                  <div className="ms2-dock-pill is-player">
+                    <button
+                      type="button"
+                      className="ms2-dock-btn"
+                      title="Jump to start (00:00)"
+                      aria-label="Jump to start"
+                      onClick={() => seekTo(0, false)}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <rect x="4" y="5" width="2.4" height="14" rx="1" />
+                        <polygon points="18 19 8.5 12 18 5 18 19" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="ms2-dock-btn"
+                      title="Previous frame (-1f)"
+                      aria-label="Previous frame"
+                      onClick={() => stepFrames(-1)}
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <polygon points="16 19 7 12 16 5 16 19" />
+                        <rect x="17.5" y="5" width="2.2" height="14" rx="1" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="ms2-dock-btn is-play"
+                      title={isPlaying ? "Pause" : "Play"}
+                      aria-label={isPlaying ? "Pause" : "Play"}
+                      onClick={togglePlay}
+                    >
+                      {isPlaying ? (
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <rect x="6" y="4" width="4.2" height="16" rx="1.2" />
+                          <rect x="13.8" y="4" width="4.2" height="16" rx="1.2" />
+                        </svg>
+                      ) : (
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <polygon points="6.5 4 19.5 12 6.5 20 6.5 4" />
+                        </svg>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="ms2-dock-btn"
+                      title="Next frame (+1f)"
+                      aria-label="Next frame"
+                      onClick={() => stepFrames(1)}
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <rect x="4.3" y="5" width="2.2" height="14" rx="1" />
+                        <polygon points="8 5 17 12 8 19 8 5" />
+                      </svg>
+                    </button>
+
+                    <span className="ms2-dock-time tabular-nums">
+                      <strong>{formatTimecode(currentTime)}</strong>
+                      <span> / {formatTimecode(config.durationSec)}</span>
+                    </span>
+
+                    <span className="ms2-dock-sep" />
+
+                    <button
+                      type="button"
+                      className={`ms2-dock-btn ${hasAnyMovedLayer ? "is-dirty" : ""}`}
+                      title={
+                        selectedLayerId && hasAnyMovedLayer
+                          ? "Reset posisi layer terpilih"
+                          : "Reset semua posisi layer yang digeser"
+                      }
+                      aria-label="Reset position"
+                      disabled={!hasAnyMovedLayer}
+                      onClick={() =>
+                        resetLayerPosition(
+                          selectedLayerId &&
+                            (Math.abs(layerOverrides[selectedLayerId]?.dxNorm ?? 0) > 0.001 ||
+                              Math.abs(layerOverrides[selectedLayerId]?.dyNorm ?? 0) > 0.001)
+                            ? selectedLayerId
+                            : undefined
+                        )
+                      }
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                        <path d="M3 3v5h5" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className="ms2-dock-btn"
+                      title="Save current frame as PNG"
+                      aria-label="Save frame as PNG"
+                      onClick={triggerSnapshotPng}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                        <circle cx="12" cy="13" r="3" />
+                      </svg>
+                    </button>
+                  </div>
+
+                  <div className="ms2-dock-pill is-tools" role="toolbar" aria-label="Canvas edit tools">
+                    <button
+                      type="button"
+                      className={`ms2-dock-btn ${annotatorTool === "none" ? "is-active" : ""}`}
+                      title="Select & Drag Object / Text"
+                      aria-label="Select and drag layer"
+                      onClick={() => setAnnotatorTool("none")}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M4 4l7.07 16.97 2.51-7.39 7.39-2.51L4 4z" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className={`ms2-dock-btn ${annotatorTool === "pin" ? "is-active" : ""}`}
+                      title="Pin Revision Note"
+                      aria-label="Pin revision note"
+                      onClick={() => setAnnotatorTool("pin")}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="4" fill="currentColor" />
+                        <circle cx="12" cy="12" r="9" opacity="0.4" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className={`ms2-dock-btn ${annotatorTool === "box" ? "is-active" : ""}`}
+                      title="Box Region Note"
+                      aria-label="Box region note"
+                      onClick={() => setAnnotatorTool("box")}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <rect x="4" y="4" width="16" height="16" rx="3" strokeDasharray="4 2" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      className={`ms2-dock-btn ${annotatorTool === "pencil" ? "is-active" : ""}`}
+                      title="Pencil Directional Note"
+                      aria-label="Pencil directional note"
+                      onClick={() => setAnnotatorTool("pencil")}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 20h9" />
+                        <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                      </svg>
+                    </button>
+                    {revisionNotes.length > 0 && (
+                      <button
+                        type="button"
+                        className="ms2-dock-btn is-clear"
+                        title="Hapus semua catatan revisi"
+                        onClick={() => setRevisionNotes([])}
+                      >
+                        ✕ {revisionNotes.length}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Compact Scrubber & Layer Chip Strip (Foundation for Stage 2 Multi-Track Timeline) */}
                 <div className="ms2-timeline-bar">
                   <div className="ms2-scrubber-wrap">
                     <input
@@ -2107,102 +2519,49 @@ export default function MotionStudioPanel({
                     ))}
                   </div>
 
-                  <div className="ms2-transport-row">
-                    <div className="ms2-transport-left">
-                      <button
-                        type="button"
-                        className="md-btn md-btn--sm"
-                        title="Jump to start (0.00s)"
-                        aria-label="Jump to start"
-                        onClick={() => seekTo(0, false)}
-                      >
-                        <svg
-                          width="13"
-                          height="13"
-                          viewBox="0 0 24 24"
-                          fill="currentColor"
-                          aria-hidden="true"
-                        >
-                          <rect x="3" y="5" width="2.4" height="14" rx="1" />
-                          <polygon points="14 19 6.5 12 14 5 14 19" />
-                          <polygon points="21 19 13.5 12 21 5 21 19" />
-                        </svg>
-                      </button>
-                      <button
-                        type="button"
-                        className="md-btn md-btn--sm"
-                        title="Previous frame (-1f)"
-                        aria-label="Previous frame"
-                        onClick={() => stepFrames(-1)}
-                      >
-                        <svg
-                          width="13"
-                          height="13"
-                          viewBox="0 0 24 24"
-                          fill="currentColor"
-                          aria-hidden="true"
-                        >
-                          <polygon points="15 19 6 12 15 5 15 19" />
-                          <rect x="17" y="5" width="2.5" height="14" rx="1" />
-                        </svg>
-                      </button>
-                      <button
-                        type="button"
-                        className="md-btn md-btn--sm md-btn--accent"
-                        onClick={togglePlay}
-                      >
-                        {isPlaying ? (
-                          <>
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                              <rect x="6" y="4" width="4" height="16" rx="1" />
-                              <rect x="14" y="4" width="4" height="16" rx="1" />
-                            </svg>
-                            <span>Pause</span>
-                          </>
-                        ) : (
-                          <>
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                              <polygon points="6 4 20 12 6 20 6 4" />
-                            </svg>
-                            <span>Play</span>
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className="md-btn md-btn--sm"
-                        title="Next frame (+1f)"
-                        aria-label="Next frame"
-                        onClick={() => stepFrames(1)}
-                      >
-                        <svg
-                          width="13"
-                          height="13"
-                          viewBox="0 0 24 24"
-                          fill="currentColor"
-                          aria-hidden="true"
-                        >
-                          <rect x="4.5" y="5" width="2.5" height="14" rx="1" />
-                          <polygon points="9 5 18 12 9 19 9 5" />
-                        </svg>
-                      </button>
-                      <button
-                        type="button"
-                        className="md-btn md-btn--sm md-btn--ghost"
-                        title="Save current frame as PNG"
-                        onClick={triggerSnapshotPng}
-                      >
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-                          <circle cx="12" cy="13" r="3" />
-                        </svg>
-                        <span>PNG</span>
-                      </button>
+                  <div className="ms2-layer-strip">
+                    <div className="ms2-layer-chips">
+                      {discoveredLayers.length === 0 ? (
+                        <span className="ms2-layer-empty">
+                          Arahkan kursor ke objek atau teks untuk hold &amp; geser posisi
+                        </span>
+                      ) : (
+                        discoveredLayers.map((layer) => {
+                          const locked = isLayerLocked(layer)
+                          const isSelected = selectedLayerId === layer.id
+                          return (
+                            <button
+                              key={layer.id}
+                              type="button"
+                              className={`ms2-layer-chip ${isSelected ? "is-selected" : ""} ${
+                                locked ? "is-locked" : ""
+                              }`}
+                              onClick={() => {
+                                if (!locked) {
+                                  setAnnotatorTool("none")
+                                  setSelectedLayerId((prev) =>
+                                    prev === layer.id ? null : layer.id
+                                  )
+                                }
+                              }}
+                              title={
+                                locked
+                                  ? `${layer.label} (terkunci)`
+                                  : `Pilih layer ${layer.label} untuk digeser`
+                              }
+                            >
+                              <span className="ms2-layer-chip-glyph">
+                                {getLayerGlyph(layer.kind)}
+                              </span>
+                              <span>{layer.label}</span>
+                              {locked && <span className="ms2-layer-chip-lock">🔒</span>}
+                            </button>
+                          )
+                        })
+                      )}
                     </div>
-
                     <div className="ms2-time-readout tabular-nums">
-                      {currentTime.toFixed(2)}s / {config.durationSec.toFixed(2)}s · Frame{" "}
-                      {currentFrame} / {totalFrames}
+                      Frame {currentFrame} / {totalFrames}
                     </div>
                   </div>
                 </div>

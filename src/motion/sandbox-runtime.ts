@@ -11,6 +11,11 @@ import type {
   MotionCheckFinding,
   MotionCheckReport,
   MotionDimension,
+  MotionLayerBoundsNorm,
+  MotionLayerDescriptor,
+  MotionLayerKind,
+  MotionLayerOverride,
+  MotionLayerOverridesMap,
   MotionParamControl,
   MotionParamValues,
   MotionRefAsset,
@@ -248,6 +253,747 @@ let currentTimeSec = 0
 let lastPerfNow = 0
 let lastReportedTickMs = 0
 let activeBlobUrl: string | null = null
+
+// Semantic Layer Engine State (2D + 3D Whole-Object Drag & Timeline Overrides)
+interface SsLayerMeta3d {
+  id: string
+  label: string
+  kind: MotionLayerKind
+  lockedByDefault: boolean
+  isClipSpace?: boolean
+}
+
+interface Frame2dLayerEntry {
+  id: string
+  label: string
+  kind: MotionLayerKind
+  lockedByDefault: boolean
+  minX: number
+  minY: number
+  maxX: number
+  maxY: number
+  hasBounds: boolean
+}
+
+let layerOverrides: MotionLayerOverridesMap = {}
+let latestLayerDescriptors: MotionLayerDescriptor[] = []
+let lastLayersReportMs = 0
+let inInternalPostFx = false
+let currentExplicit2dLayerId: string | null = null
+let currentRenderTimeSec = 0
+let currentRenderSafeDur = 6
+let currentScaleFactor = 1
+
+const explicit3dLayers = new Map<
+  string,
+  { group: THREE.Group; label: string; kind: MotionLayerKind; lockedByDefault: boolean }
+>()
+const auto3dLayerCache = new WeakMap<THREE.Object3D, SsLayerMeta3d>()
+
+const frame2dLayersOrder: string[] = []
+const frame2dLayersMeta = new Map<string, Frame2dLayerEntry>()
+let autoTextCounter = 0
+let lastTextKey = ""
+let lastTextLayerId = ""
+let lastTextBounds: MotionLayerBoundsNorm | null = null
+
+function sanitizeLayerId(raw: string): string {
+  const clean = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+  return clean || "layer"
+}
+
+function computeLayerTimeAlpha(
+  tSec: number,
+  safeDur: number,
+  override?: MotionLayerOverride
+): number {
+  if (override?.visible === false) return 0
+  const inSec =
+    typeof override?.inSec === "number" ? clamp(override.inSec, 0, safeDur) : 0
+  const outSec =
+    typeof override?.outSec === "number"
+      ? clamp(override.outSec, 0, safeDur)
+      : safeDur
+  if (outSec <= inSec + 0.001) return 0
+  if (inSec <= 0.001 && outSec >= safeDur - 0.001) return 1
+  if (tSec < inSec || tSec > outSec) return 0
+
+  const fade = Math.min(0.2, (outSec - inSec) * 0.25)
+  let alpha = 1
+  if (inSec > 0.001 && tSec - inSec < fade) {
+    alpha *= smoothstep(0, fade, tSec - inSec)
+  }
+  if (outSec < safeDur - 0.001 && outSec - tSec < fade) {
+    alpha *= smoothstep(0, fade, outSec - tSec)
+  }
+  return clamp(alpha, 0, 1)
+}
+
+function ensureFrame2dLayer(
+  id: string,
+  label: string,
+  kind: MotionLayerKind,
+  lockedByDefault: boolean
+): Frame2dLayerEntry {
+  let entry = frame2dLayersMeta.get(id)
+  if (!entry) {
+    entry = {
+      id,
+      label,
+      kind,
+      lockedByDefault,
+      minX: Infinity,
+      minY: Infinity,
+      maxX: -Infinity,
+      maxY: -Infinity,
+      hasBounds: false,
+    }
+    frame2dLayersMeta.set(id, entry)
+    frame2dLayersOrder.push(id)
+  }
+  return entry
+}
+
+function expandFrame2dLayerBounds(
+  entry: Frame2dLayerEntry,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number
+) {
+  if (
+    !Number.isFinite(x0) ||
+    !Number.isFinite(y0) ||
+    !Number.isFinite(x1) ||
+    !Number.isFinite(y1)
+  ) {
+    return
+  }
+  entry.minX = Math.min(entry.minX, x0, x1)
+  entry.minY = Math.min(entry.minY, y0, y1)
+  entry.maxX = Math.max(entry.maxX, x0, x1)
+  entry.maxY = Math.max(entry.maxY, y0, y1)
+  entry.hasBounds = true
+}
+
+function buildDescriptorsFromFrame2d(): MotionLayerDescriptor[] {
+  const out: MotionLayerDescriptor[] = []
+  for (const id of frame2dLayersOrder) {
+    const entry = frame2dLayersMeta.get(id)
+    if (!entry) continue
+    let boundsNorm: MotionLayerBoundsNorm | null = null
+    if (entry.hasBounds) {
+      const x = clamp(entry.minX, 0, 1)
+      const y = clamp(entry.minY, 0, 1)
+      const x2 = clamp(entry.maxX, 0, 1)
+      const y2 = clamp(entry.maxY, 0, 1)
+      if (x2 > x + 0.002 && y2 > y + 0.002) {
+        boundsNorm = {
+          x,
+          y,
+          w: Math.max(0.03, x2 - x),
+          h: Math.max(0.03, y2 - y),
+        }
+      }
+    }
+    out.push({
+      id: entry.id,
+      label: entry.label,
+      kind: entry.kind,
+      lockedByDefault: entry.lockedByDefault,
+      boundsNorm,
+    })
+  }
+  return out
+}
+
+function parseFontPx(fontStr: string): number {
+  const m = /(\d+(?:\.\d+)?)px/i.exec(fontStr || "")
+  if (m) return Math.max(6, Number(m[1]))
+  return 24
+}
+
+function mapPointByTransform(
+  m: DOMMatrix,
+  px: number,
+  py: number
+): { x: number; y: number } {
+  return {
+    x: m.a * px + m.c * py + m.e,
+    y: m.b * px + m.d * py + m.f,
+  }
+}
+
+function rectToNormBounds(
+  m: DOMMatrix,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): { minX: number; minY: number; maxX: number; maxY: number } {
+  const denomW = Math.max(1, canvasWidth * currentScaleFactor)
+  const denomH = Math.max(1, canvasHeight * currentScaleFactor)
+  const p1 = mapPointByTransform(m, x, y)
+  const p2 = mapPointByTransform(m, x + w, y)
+  const p3 = mapPointByTransform(m, x, y + h)
+  const p4 = mapPointByTransform(m, x + w, y + h)
+  return {
+    minX: Math.min(p1.x, p2.x, p3.x, p4.x) / denomW,
+    minY: Math.min(p1.y, p2.y, p3.y, p4.y) / denomH,
+    maxX: Math.max(p1.x, p2.x, p3.x, p4.x) / denomW,
+    maxY: Math.max(p1.y, p2.y, p3.y, p4.y) / denomH,
+  }
+}
+
+function instrument2dContext(ctx: CanvasRenderingContext2D) {
+  const origBeginPath = ctx.beginPath.bind(ctx)
+  const origMoveTo = ctx.moveTo.bind(ctx)
+  const origLineTo = ctx.lineTo.bind(ctx)
+  const origQuadraticCurveTo = ctx.quadraticCurveTo.bind(ctx)
+  const origBezierCurveTo = ctx.bezierCurveTo.bind(ctx)
+  const origRect = ctx.rect.bind(ctx)
+  const origRoundRect =
+    typeof ctx.roundRect === "function" ? ctx.roundRect.bind(ctx) : null
+  const origArc = ctx.arc.bind(ctx)
+  const origEllipse = ctx.ellipse.bind(ctx)
+  const origFill = ctx.fill.bind(ctx)
+  const origStroke = ctx.stroke.bind(ctx)
+  const origFillRect = ctx.fillRect.bind(ctx)
+  const origStrokeRect = ctx.strokeRect.bind(ctx)
+  const origDrawImage = ctx.drawImage.bind(ctx)
+  const origFillText = ctx.fillText.bind(ctx)
+  const origStrokeText = ctx.strokeText.bind(ctx)
+
+  const pathBox = {
+    minX: Infinity,
+    minY: Infinity,
+    maxX: -Infinity,
+    maxY: -Infinity,
+    empty: true,
+  }
+
+  const resetPathBox = () => {
+    pathBox.minX = Infinity
+    pathBox.minY = Infinity
+    pathBox.maxX = -Infinity
+    pathBox.maxY = -Infinity
+    pathBox.empty = true
+  }
+
+  const addPathPoint = (px: number, py: number) => {
+    const m = ctx.getTransform()
+    const pt = mapPointByTransform(m, px, py)
+    const nx = pt.x / Math.max(1, canvasWidth * currentScaleFactor)
+    const ny = pt.y / Math.max(1, canvasHeight * currentScaleFactor)
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) return
+    pathBox.minX = Math.min(pathBox.minX, nx)
+    pathBox.minY = Math.min(pathBox.minY, ny)
+    pathBox.maxX = Math.max(pathBox.maxX, nx)
+    pathBox.maxY = Math.max(pathBox.maxY, ny)
+    pathBox.empty = false
+  }
+
+  const addPathRect = (x: number, y: number, w: number, h: number) => {
+    addPathPoint(x, y)
+    addPathPoint(x + w, y)
+    addPathPoint(x, y + h)
+    addPathPoint(x + w, y + h)
+  }
+
+  const withScreenOffset = (layerId: string, drawCall: () => void): boolean => {
+    const ov = layerOverrides[layerId]
+    const alpha = computeLayerTimeAlpha(currentRenderTimeSec, currentRenderSafeDur, ov)
+    if (alpha <= 0.001) return false
+    const dxPx = (ov?.dxNorm ?? 0) * canvasWidth * currentScaleFactor
+    const dyPx = (ov?.dyNorm ?? 0) * canvasHeight * currentScaleFactor
+    if (dxPx === 0 && dyPx === 0 && alpha >= 0.999) {
+      drawCall()
+      return true
+    }
+    const prevAlpha = ctx.globalAlpha
+    const m = ctx.getTransform()
+    ctx.globalAlpha = prevAlpha * alpha
+    ctx.setTransform(m.a, m.b, m.c, m.d, m.e + dxPx, m.f + dyPx)
+    try {
+      drawCall()
+    } finally {
+      ctx.setTransform(m)
+      ctx.globalAlpha = prevAlpha
+    }
+    return true
+  }
+
+  const shiftNormBounds = (
+    layerId: string,
+    b: { minX: number; minY: number; maxX: number; maxY: number }
+  ) => {
+    const ov = layerOverrides[layerId]
+    const dx = ov?.dxNorm ?? 0
+    const dy = ov?.dyNorm ?? 0
+    return {
+      minX: b.minX + dx,
+      minY: b.minY + dy,
+      maxX: b.maxX + dx,
+      maxY: b.maxY + dy,
+    }
+  }
+
+  const handleBoxDraw = (
+    rawBounds: { minX: number; minY: number; maxX: number; maxY: number },
+    drawCall: () => void
+  ) => {
+    if (inInternalPostFx) {
+      drawCall()
+      return
+    }
+    if (currentExplicit2dLayerId) {
+      const entry = frame2dLayersMeta.get(currentExplicit2dLayerId)
+      if (entry) {
+        const sb = shiftNormBounds(currentExplicit2dLayerId, rawBounds)
+        expandFrame2dLayerBounds(entry, sb.minX, sb.minY, sb.maxX, sb.maxY)
+      }
+      drawCall()
+      return
+    }
+
+    const wNorm = rawBounds.maxX - rawBounds.minX
+    const hNorm = rawBounds.maxY - rawBounds.minY
+    const isFullBg = wNorm >= 0.85 && hNorm >= 0.85
+    if (isFullBg) {
+      const entry = ensureFrame2dLayer("auto-bg-2d", "Background", "background", true)
+      entry.minX = 0
+      entry.minY = 0
+      entry.maxX = 1
+      entry.maxY = 1
+      entry.hasBounds = true
+      const alpha = computeLayerTimeAlpha(
+        currentRenderTimeSec,
+        currentRenderSafeDur,
+        layerOverrides["auto-bg-2d"]
+      )
+      if (alpha > 0.001) {
+        const prevAlpha = ctx.globalAlpha
+        ctx.globalAlpha = prevAlpha * alpha
+        try {
+          drawCall()
+        } finally {
+          ctx.globalAlpha = prevAlpha
+        }
+      }
+      return
+    }
+
+    const entry = ensureFrame2dLayer("auto-fg-2d", "Main Graphic", "hero", false)
+    if (withScreenOffset("auto-fg-2d", drawCall)) {
+      const sb = shiftNormBounds("auto-fg-2d", rawBounds)
+      expandFrame2dLayerBounds(entry, sb.minX, sb.minY, sb.maxX, sb.maxY)
+    }
+  }
+
+  ctx.beginPath = () => {
+    resetPathBox()
+    origBeginPath()
+  }
+  ctx.moveTo = (x, y) => {
+    addPathPoint(x, y)
+    origMoveTo(x, y)
+  }
+  ctx.lineTo = (x, y) => {
+    addPathPoint(x, y)
+    origLineTo(x, y)
+  }
+  ctx.quadraticCurveTo = (cpx, cpy, x, y) => {
+    addPathPoint(cpx, cpy)
+    addPathPoint(x, y)
+    origQuadraticCurveTo(cpx, cpy, x, y)
+  }
+  ctx.bezierCurveTo = (cp1x, cp1y, cp2x, cp2y, x, y) => {
+    addPathPoint(cp1x, cp1y)
+    addPathPoint(cp2x, cp2y)
+    addPathPoint(x, y)
+    origBezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y)
+  }
+  ctx.rect = (x, y, w, h) => {
+    addPathRect(x, y, w, h)
+    origRect(x, y, w, h)
+  }
+  if (origRoundRect) {
+    ctx.roundRect = ((x: number, y: number, w: number, h: number, radii?: number | DOMPointInit | Iterable<number | DOMPointInit>) => {
+      addPathRect(x, y, w, h)
+      return origRoundRect(x, y, w, h, radii as number)
+    }) as CanvasRenderingContext2D["roundRect"]
+  }
+  ctx.arc = (x, y, r, sa, ea, ccw) => {
+    addPathRect(x - r, y - r, r * 2, r * 2)
+    origArc(x, y, r, sa, ea, ccw)
+  }
+  ctx.ellipse = (x, y, rx, ry, rot, sa, ea, ccw) => {
+    const rad = Math.max(rx, ry)
+    addPathRect(x - rad, y - rad, rad * 2, rad * 2)
+    origEllipse(x, y, rx, ry, rot, sa, ea, ccw)
+  }
+
+  ctx.fill = ((...args: unknown[]) => {
+    if (pathBox.empty) {
+      return (origFill as (...a: unknown[]) => void)(...args)
+    }
+    const snapshot = {
+      minX: pathBox.minX,
+      minY: pathBox.minY,
+      maxX: pathBox.maxX,
+      maxY: pathBox.maxY,
+    }
+    handleBoxDraw(snapshot, () => (origFill as (...a: unknown[]) => void)(...args))
+  }) as CanvasRenderingContext2D["fill"]
+
+  ctx.stroke = ((...args: unknown[]) => {
+    if (pathBox.empty) {
+      return (origStroke as (...a: unknown[]) => void)(...args)
+    }
+    const snapshot = {
+      minX: pathBox.minX,
+      minY: pathBox.minY,
+      maxX: pathBox.maxX,
+      maxY: pathBox.maxY,
+    }
+    handleBoxDraw(snapshot, () => (origStroke as (...a: unknown[]) => void)(...args))
+  }) as CanvasRenderingContext2D["stroke"]
+
+  ctx.fillRect = (x, y, w, h) => {
+    const b = rectToNormBounds(ctx.getTransform(), x, y, w, h)
+    handleBoxDraw(b, () => origFillRect(x, y, w, h))
+  }
+
+  ctx.strokeRect = (x, y, w, h) => {
+    const b = rectToNormBounds(ctx.getTransform(), x, y, w, h)
+    handleBoxDraw(b, () => origStrokeRect(x, y, w, h))
+  }
+
+  ctx.drawImage = ((...args: unknown[]) => {
+    let dx = 0
+    let dy = 0
+    let dw = canvasWidth
+    let dh = canvasHeight
+    const img = args[0] as { naturalWidth?: number; width?: number; naturalHeight?: number; height?: number }
+    if (args.length === 3) {
+      dx = Number(args[1]) || 0
+      dy = Number(args[2]) || 0
+      dw = Number(img?.naturalWidth ?? img?.width ?? 0)
+      dh = Number(img?.naturalHeight ?? img?.height ?? 0)
+    } else if (args.length === 5) {
+      dx = Number(args[1]) || 0
+      dy = Number(args[2]) || 0
+      dw = Number(args[3]) || 0
+      dh = Number(args[4]) || 0
+    } else if (args.length >= 9) {
+      dx = Number(args[5]) || 0
+      dy = Number(args[6]) || 0
+      dw = Number(args[7]) || 0
+      dh = Number(args[8]) || 0
+    }
+    const b = rectToNormBounds(ctx.getTransform(), dx, dy, dw, dh)
+    handleBoxDraw(b, () => (origDrawImage as (...a: unknown[]) => void)(...args))
+  }) as CanvasRenderingContext2D["drawImage"]
+
+  const measureTextBounds = (text: string, x: number, y: number) => {
+    const metrics = ctx.measureText(text)
+    const w = Math.max(8, metrics.width || String(text).length * 10)
+    const h = parseFontPx(ctx.font)
+    const align = ctx.textAlign
+    let tx = x
+    if (align === "center") tx -= w * 0.5
+    else if (align === "right" || align === "end") tx -= w
+    const baseline = ctx.textBaseline
+    let ty = y - h * 0.82
+    if (baseline === "top" || baseline === "hanging") ty = y
+    else if (baseline === "middle") ty = y - h * 0.5
+    else if (baseline === "bottom" || baseline === "ideographic") ty = y - h
+    return rectToNormBounds(ctx.getTransform(), tx, ty, w, h * 1.15)
+  }
+
+  const handleTextDraw = (
+    text: string,
+    x: number,
+    y: number,
+    drawCall: () => void
+  ) => {
+    if (inInternalPostFx) {
+      drawCall()
+      return
+    }
+    const cleanText = String(text ?? "").trim()
+    if (!cleanText) {
+      drawCall()
+      return
+    }
+    const rawBounds = measureTextBounds(text, x, y)
+    if (currentExplicit2dLayerId) {
+      const entry = frame2dLayersMeta.get(currentExplicit2dLayerId)
+      if (entry) {
+        const sb = shiftNormBounds(currentExplicit2dLayerId, rawBounds)
+        expandFrame2dLayerBounds(entry, sb.minX, sb.minY, sb.maxX, sb.maxY)
+      }
+      drawCall()
+      return
+    }
+
+    const dedupeKey = `${cleanText}|${Math.round(x * 2)}|${Math.round(y * 2)}`
+    let layerId: string
+    if (dedupeKey === lastTextKey && lastTextLayerId) {
+      layerId = lastTextLayerId
+    } else {
+      layerId = `auto-text-${autoTextCounter++}`
+      lastTextKey = dedupeKey
+      lastTextLayerId = layerId
+      lastTextBounds = null
+    }
+    const label = `Text: "${cleanText.slice(0, 20)}"`
+    const entry = ensureFrame2dLayer(layerId, label, "text", false)
+    if (withScreenOffset(layerId, drawCall)) {
+      const sb = shiftNormBounds(layerId, rawBounds)
+      expandFrame2dLayerBounds(entry, sb.minX, sb.minY, sb.maxX, sb.maxY)
+      lastTextBounds = {
+        x: sb.minX,
+        y: sb.minY,
+        w: Math.max(0.03, sb.maxX - sb.minX),
+        h: Math.max(0.03, sb.maxY - sb.minY),
+      }
+    } else if (lastTextBounds && !entry.hasBounds) {
+      expandFrame2dLayerBounds(
+        entry,
+        lastTextBounds.x,
+        lastTextBounds.y,
+        lastTextBounds.x + lastTextBounds.w,
+        lastTextBounds.y + lastTextBounds.h
+      )
+    }
+  }
+
+  ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
+    handleTextDraw(text, x, y, () =>
+      maxWidth !== undefined ? origFillText(text, x, y, maxWidth) : origFillText(text, x, y)
+    )
+  }
+
+  ctx.strokeText = (text: string, x: number, y: number, maxWidth?: number) => {
+    handleTextDraw(text, x, y, () =>
+      maxWidth !== undefined ? origStrokeText(text, x, y, maxWidth) : origStrokeText(text, x, y)
+    )
+  }
+}
+
+function classifyAuto3dObject(
+  obj: THREE.Object3D,
+  idx: number,
+  heroCounter: { value: number }
+): SsLayerMeta3d {
+  const existing = (obj.userData?.__ssLayer as SsLayerMeta3d | undefined) ?? auto3dLayerCache.get(obj)
+  if (existing) return existing
+
+  const nm = obj.name || ""
+  const asMesh = obj as THREE.Mesh
+  const geomParams = (asMesh.geometry as { parameters?: { width?: number; height?: number } } | undefined)
+    ?.parameters
+  const isLargePlane =
+    Boolean(asMesh.isMesh) &&
+    Boolean(geomParams && ((geomParams.width ?? 0) >= 20 || (geomParams.height ?? 0) >= 20))
+  const isBgName = /floor|ground|bg|backdrop|sky|horizon|wall/i.test(nm)
+  const isFxObj =
+    Boolean((obj as THREE.Points).isPoints) ||
+    Boolean((obj as THREE.LineSegments).isLineSegments) ||
+    (obj.children.length > 24 &&
+      obj.children.every(
+        (c) => Boolean((c as THREE.Line).isLine) || Boolean((c as THREE.Points).isPoints)
+      ))
+
+  let meta: SsLayerMeta3d
+  if (isLargePlane || isBgName) {
+    meta = {
+      id: `auto-bg-${idx}`,
+      label: nm || "Background / Stage",
+      kind: "background",
+      lockedByDefault: true,
+    }
+  } else if (isFxObj) {
+    meta = {
+      id: `auto-fx-${idx}`,
+      label: nm || "Particles & FX",
+      kind: "fx",
+      lockedByDefault: false,
+    }
+  } else {
+    heroCounter.value += 1
+    meta = {
+      id: `auto-hero-${heroCounter.value}`,
+      label: nm || (heroCounter.value === 1 ? "Main Object" : `Object ${heroCounter.value}`),
+      kind: "hero",
+      lockedByDefault: false,
+    }
+  }
+  auto3dLayerCache.set(obj, meta)
+  return meta
+}
+
+function apply3dLayersAndCollectBounds(
+  tSec: number,
+  safeDur: number
+): { descriptors: MotionLayerDescriptor[]; restore: () => void } {
+  const descriptors: MotionLayerDescriptor[] = []
+  const saved: Array<{
+    obj: THREE.Object3D
+    pos: THREE.Vector3
+    scale: THREE.Vector3
+    visible: boolean
+  }> = []
+
+  if (!glScene || !glCamera) {
+    return { descriptors, restore: () => {} }
+  }
+
+  glScene.updateMatrixWorld(true)
+  glCamera.updateMatrixWorld(true)
+
+  const camPos = new THREE.Vector3().setFromMatrixPosition(glCamera.matrixWorld)
+  const camRight = new THREE.Vector3().setFromMatrixColumn(glCamera.matrixWorld, 0).normalize()
+  const camUp = new THREE.Vector3().setFromMatrixColumn(glCamera.matrixWorld, 1).normalize()
+  const camFwd = new THREE.Vector3().setFromMatrixColumn(glCamera.matrixWorld, 2).multiplyScalar(-1).normalize()
+
+  const heroCounter = { value: 0 }
+  const topChildren = [...glScene.children]
+
+  for (let i = 0; i < topChildren.length; i++) {
+    const obj = topChildren[i]
+    if ((obj as THREE.Light).isLight || (obj as THREE.Camera).isCamera) continue
+
+    const meta = classifyAuto3dObject(obj, i, heroCounter)
+    const ov = layerOverrides[meta.id]
+    const alpha = computeLayerTimeAlpha(tSec, safeDur, ov)
+
+    saved.push({
+      obj,
+      pos: obj.position.clone(),
+      scale: obj.scale.clone(),
+      visible: obj.visible,
+    })
+
+    if (alpha <= 0.001) {
+      obj.visible = false
+      descriptors.push({
+        id: meta.id,
+        label: meta.label,
+        kind: meta.kind,
+        lockedByDefault: meta.lockedByDefault,
+        boundsNorm: null,
+      })
+      continue
+    }
+
+    if (alpha < 0.999) {
+      obj.scale.multiplyScalar(0.92 + 0.08 * easeOutCubic(alpha))
+    }
+
+    if (meta.isClipSpace) {
+      descriptors.push({
+        id: meta.id,
+        label: meta.label,
+        kind: meta.kind,
+        lockedByDefault: meta.lockedByDefault,
+        boundsNorm: { x: 0, y: 0, w: 1, h: 1 },
+      })
+      continue
+    }
+
+    const box = new THREE.Box3().setFromObject(obj)
+    const dxNorm = ov?.dxNorm ?? 0
+    const dyNorm = ov?.dyNorm ?? 0
+    if (dxNorm !== 0 || dyNorm !== 0) {
+      const center = box.isEmpty()
+        ? obj.getWorldPosition(new THREE.Vector3())
+        : box.getCenter(new THREE.Vector3())
+      const dist = Math.max(0.25, camFwd.dot(center.clone().sub(camPos)))
+      const visH = 2 * dist * Math.tan((glCamera.fov * Math.PI) / 360)
+      const visW = visH * glCamera.aspect
+      const shift = camRight
+        .clone()
+        .multiplyScalar(dxNorm * visW)
+        .addScaledVector(camUp, -dyNorm * visH)
+      obj.position.add(shift)
+      obj.updateMatrixWorld(true)
+      if (!box.isEmpty()) {
+        box.translate(shift)
+      }
+    }
+
+    let boundsNorm: MotionLayerBoundsNorm | null = null
+    if (!box.isEmpty()) {
+      const corners = [
+        new THREE.Vector3(box.min.x, box.min.y, box.min.z),
+        new THREE.Vector3(box.min.x, box.min.y, box.max.z),
+        new THREE.Vector3(box.min.x, box.max.y, box.min.z),
+        new THREE.Vector3(box.min.x, box.max.y, box.max.z),
+        new THREE.Vector3(box.max.x, box.min.y, box.min.z),
+        new THREE.Vector3(box.max.x, box.min.y, box.max.z),
+        new THREE.Vector3(box.max.x, box.max.y, box.min.z),
+        new THREE.Vector3(box.max.x, box.max.y, box.max.z),
+      ]
+      let minX = Infinity
+      let minY = Infinity
+      let maxX = -Infinity
+      let maxY = -Infinity
+      let visibleCorners = 0
+      for (const c of corners) {
+        const ndc = c.project(glCamera)
+        if (ndc.z <= 1.05) {
+          visibleCorners++
+          const sx = (ndc.x + 1) * 0.5
+          const sy = (1 - ndc.y) * 0.5
+          minX = Math.min(minX, sx)
+          minY = Math.min(minY, sy)
+          maxX = Math.max(maxX, sx)
+          maxY = Math.max(maxY, sy)
+        }
+      }
+      if (visibleCorners > 0 && Number.isFinite(minX)) {
+        const x = clamp(minX, 0, 1)
+        const y = clamp(minY, 0, 1)
+        const x2 = clamp(maxX, 0, 1)
+        const y2 = clamp(maxY, 0, 1)
+        if (x2 > x + 0.002 || y2 > y + 0.002) {
+          boundsNorm = {
+            x,
+            y,
+            w: Math.max(0.04, x2 - x),
+            h: Math.max(0.04, y2 - y),
+          }
+        }
+      }
+    }
+
+    descriptors.push({
+      id: meta.id,
+      label: meta.label,
+      kind: meta.kind,
+      lockedByDefault: meta.lockedByDefault,
+      boundsNorm,
+    })
+  }
+
+  return {
+    descriptors,
+    restore: () => {
+      for (const s of saved) {
+        s.obj.position.copy(s.pos)
+        s.obj.scale.copy(s.scale)
+        s.obj.visible = s.visible
+      }
+      glScene?.updateMatrixWorld(true)
+    },
+  }
+}
 
 function recreateCanvasElement(): HTMLCanvasElement {
   const wrap = document.getElementById("stage-wrap")!
@@ -668,6 +1414,13 @@ varying vec2 vUv;
       const mesh = new THREE.Mesh(geo, material)
       mesh.frustumCulled = false
       mesh.renderOrder = isBg ? -1000 : 1000
+      mesh.userData.__ssLayer = {
+        id: isBg ? "bg-shader" : "fg-shader",
+        label: isBg ? "Background" : "Shader FX",
+        kind: isBg ? "background" : "fx",
+        lockedByDefault: isBg,
+        isClipSpace: true,
+      } satisfies SsLayerMeta3d
       if (glScene) glScene.add(mesh)
 
       return {
@@ -780,6 +1533,12 @@ varying vec2 vUv;
       const geo = new THREE.PlaneGeometry(w, h, 32, 32)
       const mesh = new THREE.Mesh(geo, mat)
       mesh.position.z = opts.z ?? 0
+      mesh.userData.__ssLayer = {
+        id: `artwork-${texIndex}`,
+        label: texIndex === 0 ? "Artwork Base" : `Artwork Layer ${texIndex + 1}`,
+        kind: texIndex === 0 ? "background" : "hero",
+        lockedByDefault: false,
+      } satisfies SsLayerMeta3d
       if (glScene) glScene.add(mesh)
 
       return {
@@ -972,22 +1731,27 @@ varying vec2 vUv;
      */
     vignette(c: CanvasRenderingContext2D | null, strength = 0.34, color = "#05070C") {
       if (!c || transparentBg) return
-      const r = Math.hypot(canvasWidth, canvasHeight) * 0.55
-      const g = c.createRadialGradient(
-        canvasWidth * 0.5,
-        canvasHeight * 0.5,
-        r * 0.38,
-        canvasWidth * 0.5,
-        canvasHeight * 0.5,
-        r
-      )
-      g.addColorStop(0, "rgba(0,0,0,0)")
-      g.addColorStop(1, color)
-      c.save()
-      c.globalAlpha = clamp(strength, 0, 1)
-      c.fillStyle = g
-      c.fillRect(0, 0, canvasWidth, canvasHeight)
-      c.restore()
+      inInternalPostFx = true
+      try {
+        const r = Math.hypot(canvasWidth, canvasHeight) * 0.55
+        const g = c.createRadialGradient(
+          canvasWidth * 0.5,
+          canvasHeight * 0.5,
+          r * 0.38,
+          canvasWidth * 0.5,
+          canvasHeight * 0.5,
+          r
+        )
+        g.addColorStop(0, "rgba(0,0,0,0)")
+        g.addColorStop(1, color)
+        c.save()
+        c.globalAlpha = clamp(strength, 0, 1)
+        c.fillStyle = g
+        c.fillRect(0, 0, canvasWidth, canvasHeight)
+        c.restore()
+      } finally {
+        inInternalPostFx = false
+      }
     },
 
     /**
@@ -995,19 +1759,24 @@ varying vec2 vUv;
      */
     filmGrain(c: CanvasRenderingContext2D | null, amount = 0.035, animPhase = phase) {
       if (!c || transparentBg || amount <= 0) return
-      const tile = ensureGrainTile()
-      const pat = c.createPattern(tile, "repeat")
-      if (!pat) return
-      const stepIdx = Math.floor(((animPhase / (Math.PI * 2)) * 24) % 24)
-      const ox = (stepIdx * 37) % 128
-      const oy = (stepIdx * 53) % 128
-      c.save()
-      c.globalCompositeOperation = "overlay"
-      c.globalAlpha = clamp(amount, 0, 0.25)
-      c.translate(-ox, -oy)
-      c.fillStyle = pat
-      c.fillRect(0, 0, canvasWidth + 128, canvasHeight + 128)
-      c.restore()
+      inInternalPostFx = true
+      try {
+        const tile = ensureGrainTile()
+        const pat = c.createPattern(tile, "repeat")
+        if (!pat) return
+        const stepIdx = Math.floor(((animPhase / (Math.PI * 2)) * 24) % 24)
+        const ox = (stepIdx * 37) % 128
+        const oy = (stepIdx * 53) % 128
+        c.save()
+        c.globalCompositeOperation = "overlay"
+        c.globalAlpha = clamp(amount, 0, 0.25)
+        c.translate(-ox, -oy)
+        c.fillStyle = pat
+        c.fillRect(0, 0, canvasWidth + 128, canvasHeight + 128)
+        c.restore()
+      } finally {
+        inInternalPostFx = false
+      }
     },
   }
 }
@@ -1045,6 +1814,79 @@ function buildApiObject(t: number, scaleFactor = 1): Record<string, unknown> {
     math: MATH_HELPERS,
     fx: buildFxToolkit(clampedT, progress),
     camera2d: buildCamera2dHelper(ctx2d, clampedT),
+    layer(
+      rawId: string,
+      labelOrFn?:
+        | string
+        | ((ctx: CanvasRenderingContext2D) => void)
+        | { label?: string; kind?: MotionLayerKind; locked?: boolean },
+      maybeFnOrOpts?:
+        | ((ctx: CanvasRenderingContext2D) => void)
+        | { label?: string; kind?: MotionLayerKind; locked?: boolean }
+    ) {
+      const cleanId = sanitizeLayerId(rawId)
+      let opts: { label?: string; kind?: MotionLayerKind; locked?: boolean } = {}
+      let drawFn: ((ctx: CanvasRenderingContext2D) => void) | null = null
+
+      if (typeof labelOrFn === "string") {
+        opts.label = labelOrFn
+        if (typeof maybeFnOrOpts === "function") drawFn = maybeFnOrOpts
+        else if (maybeFnOrOpts && typeof maybeFnOrOpts === "object") opts = { ...opts, ...maybeFnOrOpts }
+      } else if (typeof labelOrFn === "function") {
+        drawFn = labelOrFn
+        if (maybeFnOrOpts && typeof maybeFnOrOpts === "object") opts = maybeFnOrOpts
+      } else if (labelOrFn && typeof labelOrFn === "object") {
+        opts = labelOrFn
+        if (typeof maybeFnOrOpts === "function") drawFn = maybeFnOrOpts
+      }
+
+      const label = (opts.label || rawId || cleanId).trim()
+      const kind: MotionLayerKind = opts.kind || "hero"
+      const lockedByDefault = Boolean(opts.locked ?? kind === "background")
+
+      if (activeDimension === "3d") {
+        const existing = explicit3dLayers.get(cleanId)
+        if (existing) {
+          if (glScene && existing.group.parent !== glScene) {
+            glScene.add(existing.group)
+          }
+          return existing.group
+        }
+        const group = new THREE.Group()
+        group.name = label
+        group.userData.__ssLayer = {
+          id: cleanId,
+          label,
+          kind,
+          lockedByDefault,
+        } satisfies SsLayerMeta3d
+        if (glScene) glScene.add(group)
+        explicit3dLayers.set(cleanId, { group, label, kind, lockedByDefault })
+        return group
+      }
+
+      if (activeDimension === "2d" && ctx2d && drawFn) {
+        ensureFrame2dLayer(cleanId, label, kind, lockedByDefault)
+        const ov = layerOverrides[cleanId]
+        const alpha = computeLayerTimeAlpha(clampedT, safeDur, ov)
+        if (alpha <= 0.001) return null
+        const prevExplicit = currentExplicit2dLayerId
+        const dxPx = (ov?.dxNorm ?? 0) * canvasWidth * scaleFactor
+        const dyPx = (ov?.dyNorm ?? 0) * canvasHeight * scaleFactor
+        ctx2d.save()
+        ctx2d.globalAlpha *= alpha
+        const m = ctx2d.getTransform()
+        ctx2d.setTransform(m.a, m.b, m.c, m.d, m.e + dxPx, m.f + dyPx)
+        currentExplicit2dLayerId = cleanId
+        try {
+          drawFn(ctx2d)
+        } finally {
+          currentExplicit2dLayerId = prevExplicit
+          ctx2d.restore()
+        }
+      }
+      return null
+    },
     ctx: ctx2d,
     canvas: stageCanvas,
     THREE: THREE_COMPAT,
@@ -1063,6 +1905,21 @@ function buildApiObject(t: number, scaleFactor = 1): Record<string, unknown> {
 function renderSingleFrame(timeSec: number, scaleFactor = 1): boolean {
   if (!activeModule) return false
   try {
+    const safeDur = Math.max(0.1, durationSec)
+    currentRenderTimeSec = seamlessLoop
+      ? ((timeSec % safeDur) + safeDur) % safeDur
+      : clamp(timeSec, 0, safeDur)
+    currentRenderSafeDur = safeDur
+    currentScaleFactor = scaleFactor
+    frame2dLayersOrder.length = 0
+    frame2dLayersMeta.clear()
+    autoTextCounter = 0
+    lastTextKey = ""
+    lastTextLayerId = ""
+    lastTextBounds = null
+    currentExplicit2dLayerId = null
+    inInternalPostFx = false
+
     const api = buildApiObject(timeSec, scaleFactor)
     if (activeDimension === "2d" && ctx2d) {
       ctx2d.save()
@@ -1070,13 +1927,20 @@ function renderSingleFrame(timeSec: number, scaleFactor = 1): boolean {
       ctx2d.clearRect(0, 0, canvasWidth, canvasHeight)
       activeModule.renderAt(api.t as number, api)
       ctx2d.restore()
+      latestLayerDescriptors = buildDescriptorsFromFrame2d()
     } else if (activeDimension === "3d" && glRenderer && glScene && glCamera) {
       if (transparentBg) {
         glScene.background = null
         glRenderer.setClearColor(0x000000, 0)
       }
       activeModule.renderAt(api.t as number, api)
-      glRenderer.render(glScene, glCamera)
+      const layerPass = apply3dLayersAndCollectBounds(api.t as number, safeDur)
+      latestLayerDescriptors = layerPass.descriptors
+      try {
+        glRenderer.render(glScene, glCamera)
+      } finally {
+        layerPass.restore()
+      }
     }
     return true
   } catch (err) {
@@ -2112,6 +2976,9 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
   }
 
   disposeThreeResources()
+  explicit3dLayers.clear()
+  latestLayerDescriptors = []
+  layerOverrides = msg.layerOverrides ? { ...msg.layerOverrides } : {}
   ctx2d = null
   userState = undefined
   activeModule = null
@@ -2152,6 +3019,7 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
       })
       return
     }
+    instrument2dContext(ctx2d)
   } else {
     try {
       glRenderer = new THREE.WebGLRenderer({
@@ -2253,6 +3121,7 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
       requestId: msg.requestId,
       ok: true,
       discoveredParams,
+      discoveredLayers: latestLayerDescriptors,
       autoCheckReport,
     })
   } catch (err) {
@@ -2298,6 +3167,13 @@ function tick(now: number) {
       frameIndex: Math.floor(currentTimeSec * fps),
     })
   }
+  if (now - lastLayersReportMs >= 120 || !isPlaying) {
+    lastLayersReportMs = now
+    postToParent({
+      type: "MOTION_LAYERS_SNAPSHOT",
+      layers: latestLayerDescriptors,
+    })
+  }
 }
 
 window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>) => {
@@ -2315,13 +3191,29 @@ window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>)
 
     case "MOTION_UPDATE_PARAMS":
       paramValues = { ...paramValues, ...msg.params }
+      if (msg.layerOverrides) {
+        layerOverrides = msg.layerOverrides
+      }
       transparentBg = msg.transparentBg
       durationSec = Math.max(0.5, msg.durationSec)
       fps = Math.max(1, msg.fps)
       seamlessLoop = msg.seamlessLoop
       if (!isPlaying) {
         renderSingleFrame(currentTimeSec)
+        postToParent({
+          type: "MOTION_LAYERS_SNAPSHOT",
+          layers: latestLayerDescriptors,
+        })
       }
+      break
+
+    case "MOTION_UPDATE_LAYERS":
+      layerOverrides = msg.layerOverrides || {}
+      renderSingleFrame(currentTimeSec)
+      postToParent({
+        type: "MOTION_LAYERS_SNAPSHOT",
+        layers: latestLayerDescriptors,
+      })
       break
 
     case "MOTION_SEEK":
@@ -2333,6 +3225,10 @@ window.addEventListener("message", (event: MessageEvent<ParentToSandboxMessage>)
         type: "MOTION_TIME_TICK",
         timeSec: currentTimeSec,
         frameIndex: Math.floor(currentTimeSec * fps),
+      })
+      postToParent({
+        type: "MOTION_LAYERS_SNAPSHOT",
+        layers: latestLayerDescriptors,
       })
       break
 

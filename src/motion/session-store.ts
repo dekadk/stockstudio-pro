@@ -13,6 +13,7 @@ import type {
   MotionCutVersion,
   MotionDimension,
   MotionExportFormat,
+  MotionLayerOverridesMap,
   MotionParamValues,
   MotionProjectConfig,
   MotionRefAsset,
@@ -30,6 +31,7 @@ export interface PersistedMotionSession {
   codeDraft: string
   activeCode: string
   paramValues: MotionParamValues
+  layerOverrides: MotionLayerOverridesMap
   refAssets: MotionRefAsset[]
   refAssetMode: MotionRefAssetMode
   outputDir: string
@@ -63,6 +65,7 @@ let sessionSnapshot: PersistedMotionSession = {
   codeDraft: "",
   activeCode: "",
   paramValues: {},
+  layerOverrides: {},
   refAssets: [],
   refAssetMode: "animate_artwork",
   outputDir: "",

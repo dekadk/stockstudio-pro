@@ -14,6 +14,34 @@ export type MotionBackdropMode = "dark" | "checkerboard" | "light"
 
 export type MotionAnnotationTool = "none" | "pin" | "box" | "pencil"
 
+export type MotionLayerKind = "background" | "hero" | "text" | "fx"
+
+export interface MotionLayerBoundsNorm {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface MotionLayerDescriptor {
+  id: string
+  label: string
+  kind: MotionLayerKind
+  lockedByDefault?: boolean
+  boundsNorm?: MotionLayerBoundsNorm | null
+}
+
+export interface MotionLayerOverride {
+  dxNorm?: number
+  dyNorm?: number
+  visible?: boolean
+  locked?: boolean
+  inSec?: number
+  outSec?: number
+}
+
+export type MotionLayerOverridesMap = Record<string, MotionLayerOverride>
+
 export type MotionParamControl =
   | {
       key: string
@@ -146,6 +174,7 @@ export interface MotionCutVersion {
   dimension: MotionDimension
   code: string
   paramValues: MotionParamValues
+  layerOverrides?: MotionLayerOverridesMap
   checkReport: MotionCheckReport | null
 }
 
@@ -184,6 +213,7 @@ export type ParentToSandboxMessage =
       seamlessLoop: boolean
       transparentBg: boolean
       params: MotionParamValues
+      layerOverrides?: MotionLayerOverridesMap
       referenceImageDataUrl: string | null
       referenceAssets?: MotionRefAsset[]
       autoRunCheck?: boolean
@@ -191,10 +221,15 @@ export type ParentToSandboxMessage =
   | {
       type: "MOTION_UPDATE_PARAMS"
       params: MotionParamValues
+      layerOverrides?: MotionLayerOverridesMap
       transparentBg: boolean
       durationSec: number
       fps: number
       seamlessLoop: boolean
+    }
+  | {
+      type: "MOTION_UPDATE_LAYERS"
+      layerOverrides: MotionLayerOverridesMap
     }
   | {
       type: "MOTION_SEEK"
@@ -247,7 +282,12 @@ export type SandboxToParentMessage =
       ok: boolean
       error?: string
       discoveredParams: MotionParamControl[]
+      discoveredLayers?: MotionLayerDescriptor[]
       autoCheckReport?: MotionCheckReport
+    }
+  | {
+      type: "MOTION_LAYERS_SNAPSHOT"
+      layers: MotionLayerDescriptor[]
     }
   | {
       type: "MOTION_TIME_TICK"
