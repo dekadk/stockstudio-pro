@@ -21,6 +21,16 @@ import type {
 } from "./types"
 
 export interface PersistedMotionSession {
+  projectId: string | null
+  projectTitle: string
+  projectIsCustomTitle: boolean
+  projectPinned: boolean
+  projectCreatedAt: number
+  projectExportedAt: number | null
+  projectLastExportedVersionId: string | null
+  projectLastExportPath: string | null
+  projectThumbnailDataUrl: string | null
+  hydratedFromIndexedDb: boolean
   themePrompt: string
   styleId: string
   versions: MotionCutVersion[]
@@ -49,6 +59,16 @@ export interface PersistedMotionSession {
 }
 
 let sessionSnapshot: PersistedMotionSession = {
+  projectId: null,
+  projectTitle: "",
+  projectIsCustomTitle: false,
+  projectPinned: false,
+  projectCreatedAt: 0,
+  projectExportedAt: null,
+  projectLastExportedVersionId: null,
+  projectLastExportPath: null,
+  projectThumbnailDataUrl: null,
+  hydratedFromIndexedDb: false,
   themePrompt: "",
   styleId: "auto",
   versions: [],
@@ -59,7 +79,7 @@ let sessionSnapshot: PersistedMotionSession = {
     aspect: "16:9",
     resolution: "1080p",
     fps: 30,
-    durationSec: 6,
+    durationSec: 10,
     seamlessLoop: true,
     transparentBg: false,
   },

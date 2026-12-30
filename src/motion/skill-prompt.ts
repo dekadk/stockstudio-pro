@@ -6,6 +6,7 @@
 // 2. Direct API Key Generator (`motion_ai_generate_scene` in Rust)
 // =============================================================================
 
+import { buildEffectsBlock, type MotionEffectId } from "./effects-catalog"
 import { resolveAutoMotionCraftHint } from "./styles-catalog"
 import type {
   MotionAnnotationNote,
@@ -29,6 +30,8 @@ export interface BuildMotionSkillPromptInput {
   revisionNotes?: MotionAnnotationNote[]
   runtimeError?: string | null
   checkReport?: MotionCheckReport | null
+  /** effects ticked by the user; empty = the model picks what the brief needs */
+  effects?: MotionEffectId[]
 }
 
 function formatAnnotationNote(n: MotionAnnotationNote, index: number): string {
@@ -126,6 +129,8 @@ export function buildMotionSkillPrompt(input: BuildMotionSkillPromptInput): stri
       ? `SELECTED ENGINE: 3D WebGL2 Three.js + GLSL Shaders (\`export const dimension = "3d";\`)\n${spec3d}`
       : `ENGINE SELECTION (AUTO — for landscapes, skies, nature, pixel-art worlds, fluids, lighting, or 3D objects PREFER \`dimension = "3d"\` with GLSL shaders + 3D depth; use \`dimension = "2d"\` only for typography, charts, UI cards, or flat vector icons):\n${spec3d}\n\n${spec2d}`
 
+  const effectsBlock = buildEffectsBlock(input.effects, effectiveTargetMode, input.style.id)
+
   const autoDomainHint =
     input.style.id === "auto" ? resolveAutoMotionCraftHint(input.userPrompt) : ""
   const effectiveStyleDirective = autoDomainHint
@@ -200,6 +205,7 @@ VISUAL STYLE DIRECTION (${input.style.name}):
 ${effectiveStyleDirective}
 
 ${engineSection}
+${effectsBlock}
 
 SHARED \`api\` CONTRACT IN \`renderAt(t, api)\`:
 - Canvas: \`api.width\` (${dims.width}), \`api.height\` (${dims.height}), \`api.aspect\`, \`api.duration\` (${input.config.durationSec}s), \`api.fps\` (${input.config.fps})

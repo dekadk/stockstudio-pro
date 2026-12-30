@@ -192,8 +192,8 @@ export default function DownloadsPanel({
         <div className="downloads-empty">
           <h3>No downloads yet</h3>
           <p>
-            Images and assets downloaded from Background Studio, Mascot Studio, Pattern Studio, or
-            Google Flow will appear here with quick Show in Folder access.
+            Images and assets downloaded from Asset Creator or Google Flow will appear here with
+            quick Show in Folder access.
           </p>
         </div>
       ) : (

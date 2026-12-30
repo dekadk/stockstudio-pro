@@ -22,6 +22,23 @@ import {
   startDirectHoverPreview,
 } from "../motion/hover-preview-engine"
 import {
+  clearExportedUnpinnedMotionProjects,
+  deleteMotionProject,
+  deriveMotionProjectTitle,
+  downscaleThumbnailDataUrl,
+  duplicateMotionProject,
+  generateMotionProjectId,
+  getLastActiveMotionProjectId,
+  isMotionProjectExported,
+  listMotionProjects,
+  MAX_AUTO_UNPINNED_PROJECTS,
+  MotionSavedProject,
+  renameMotionProject,
+  setLastActiveMotionProjectId,
+  togglePinMotionProject,
+  upsertMotionProject,
+} from "../motion/project-store"
+import {
   getMotionSession,
   patchMotionSession,
 } from "../motion/session-store"
@@ -150,6 +167,30 @@ function sanitizeFileNameStem(raw: string, fallback: string): string {
   return cleaned || fallback
 }
 
+const MOTION_DURATION_PRESETS = [8, 10, 12, 15, 20] as const
+const MOTION_DURATION_MIN_SEC = 3
+const MOTION_DURATION_MAX_SEC = 60
+
+function formatRelativeProjectTime(ts: number): string {
+  if (!ts) return ""
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
+  if (diffSec < 60) return "Just now"
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  const diffDay = Math.floor(diffHr / 24)
+  if (diffDay < 7) return `${diffDay}d ago`
+  try {
+    return new Date(ts).toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    })
+  } catch {
+    return ""
+  }
+}
+
 function formatDurationHMS(durationSec: number): string {
   const total = Math.max(0, Math.round(durationSec))
   const hrs = Math.floor(total / 3600)
@@ -257,6 +298,40 @@ export default function MotionStudioPanel({
   const initial = useMemo(() => getMotionSession(), [])
 
   // Core Creative Brief, Style & Versioning State
+  const [projectId, setProjectId] = useState<string | null>(initial.projectId)
+  const [projectTitle, setProjectTitle] = useState<string>(initial.projectTitle)
+  const [projectIsCustomTitle, setProjectIsCustomTitle] = useState<boolean>(
+    initial.projectIsCustomTitle
+  )
+  const [projectPinned, setProjectPinned] = useState<boolean>(initial.projectPinned)
+  const [projectCreatedAt, setProjectCreatedAt] = useState<number>(
+    initial.projectCreatedAt
+  )
+  const [projectExportedAt, setProjectExportedAt] = useState<number | null>(
+    initial.projectExportedAt
+  )
+  const [projectLastExportedVersionId, setProjectLastExportedVersionId] = useState<
+    string | null
+  >(initial.projectLastExportedVersionId)
+  const [projectLastExportPath, setProjectLastExportPath] = useState<string | null>(
+    initial.projectLastExportPath
+  )
+  const [projectThumbnailDataUrl, setProjectThumbnailDataUrl] = useState<string | null>(
+    initial.projectThumbnailDataUrl
+  )
+  const [savedProjects, setSavedProjects] = useState<MotionSavedProject[]>([])
+  const [projectsModalOpen, setProjectsModalOpen] = useState(false)
+  const [projectsFilter, setProjectsFilter] = useState<
+    "all" | "unexported" | "exported" | "pinned"
+  >("all")
+  const [projectsSearch, setProjectsSearch] = useState("")
+  const [editingProjectId, setEditingProjectId] = useState<string | null>(null)
+  const [editingProjectTitle, setEditingProjectTitle] = useState("")
+  const [confirmDeleteProjectId, setConfirmDeleteProjectId] = useState<string | null>(
+    null
+  )
+  const [confirmClearExported, setConfirmClearExported] = useState(false)
+
   const [themePrompt, setThemePrompt] = useState<string>(initial.themePrompt)
   const [styleId, setStyleId] = useState<string>(initial.styleId || "auto")
   const [versions, setVersions] = useState<MotionCutVersion[]>(initial.versions)
@@ -270,6 +345,31 @@ export default function MotionStudioPanel({
   // Engine & Canvas Configuration
   const [dimension, setDimension] = useState<MotionDimension>(initial.dimension)
   const [config, setConfig] = useState<MotionProjectConfig>(initial.config)
+  const [customDurationMode, setCustomDurationMode] = useState<boolean>(
+    () =>
+      !(MOTION_DURATION_PRESETS as readonly number[]).includes(
+        initial.config.durationSec
+      )
+  )
+  const [customDurationInput, setCustomDurationInput] = useState<string>(() =>
+    String(initial.config.durationSec)
+  )
+  const commitCustomDuration = useCallback(
+    (raw: string) => {
+      const parsed = Number.parseFloat(raw.trim())
+      if (!Number.isFinite(parsed)) {
+        setCustomDurationInput(String(config.durationSec))
+        return
+      }
+      const clamped = Math.min(
+        MOTION_DURATION_MAX_SEC,
+        Math.max(MOTION_DURATION_MIN_SEC, Math.round(parsed))
+      )
+      setConfig((c) => ({ ...c, durationSec: clamped }))
+      setCustomDurationInput(String(clamped))
+    },
+    [config.durationSec]
+  )
   const [codeDraft, setCodeDraft] = useState<string>(initial.codeDraft)
   const [activeCode, setActiveCode] = useState<string>(initial.activeCode)
   const [paramSchema, setParamSchema] = useState<MotionParamControl[]>([])
@@ -414,6 +514,20 @@ export default function MotionStudioPanel({
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const compareIframeRef = useRef<HTMLIFrameElement | null>(null)
   const refAssetInputRef = useRef<HTMLInputElement | null>(null)
+  const latestUnsavedSnapshotRef = useRef<MotionSavedProject | null>(null)
+  const currentTimeRef = useRef(0)
+  const exportBusyRef = useRef(false)
+  const thumbCaptureTimerRef = useRef<number | null>(null)
+  const autoSaveTimerRef = useRef<number | null>(null)
+  const requestSandboxFrameRef = useRef<
+    (
+      frameIdx: number,
+      timeSec: number,
+      useSsaa: boolean,
+      opaqueBg?: boolean
+    ) => Promise<string>
+  >(async () => "")
+
   const reqSeqRef = useRef(0)
   const pendingCaptureMapRef = useRef<
     Map<string, { resolve: (dataUrl: string) => void; reject: (err: Error) => void }>
@@ -446,6 +560,15 @@ export default function MotionStudioPanel({
   // Persist workspace state across navigation to Free Web AI accounts
   useEffect(() => {
     patchMotionSession({
+      projectId,
+      projectTitle,
+      projectIsCustomTitle,
+      projectPinned,
+      projectCreatedAt,
+      projectExportedAt,
+      projectLastExportedVersionId,
+      projectLastExportPath,
+      projectThumbnailDataUrl,
       themePrompt,
       styleId,
       versions,
@@ -469,6 +592,15 @@ export default function MotionStudioPanel({
       revisionNotes,
     })
   }, [
+    projectId,
+    projectTitle,
+    projectIsCustomTitle,
+    projectPinned,
+    projectCreatedAt,
+    projectExportedAt,
+    projectLastExportedVersionId,
+    projectLastExportPath,
+    projectThumbnailDataUrl,
     themePrompt,
     styleId,
     versions,
@@ -491,6 +623,205 @@ export default function MotionStudioPanel({
     annotatorTool,
     revisionNotes,
   ])
+
+  useEffect(() => {
+    currentTimeRef.current = currentTime
+  }, [currentTime])
+
+  useEffect(() => {
+    exportBusyRef.current = exportBusy
+  }, [exportBusy])
+
+  const loadSavedProjectIntoWorkspace = useCallback(
+    (proj: MotionSavedProject, opts?: { silent?: boolean }) => {
+      setIsPlaying(false)
+      setProjectId(proj.id)
+      setProjectTitle(proj.title)
+      setProjectIsCustomTitle(Boolean(proj.isCustomTitle))
+      setProjectPinned(Boolean(proj.pinned))
+      setProjectCreatedAt(proj.createdAt)
+      setProjectExportedAt(proj.exportedAt ?? null)
+      setProjectLastExportedVersionId(proj.lastExportedVersionId ?? null)
+      setProjectLastExportPath(proj.lastExportPath ?? null)
+      setProjectThumbnailDataUrl(proj.thumbnailDataUrl ?? null)
+
+      setThemePrompt(proj.themePrompt || "")
+      setStyleId(proj.styleId || "auto")
+      setDimension(proj.dimension || "2d")
+      setConfig(proj.config)
+      setCustomDurationMode(
+        !(MOTION_DURATION_PRESETS as readonly number[]).includes(
+          proj.config.durationSec
+        )
+      )
+      setCustomDurationInput(String(proj.config.durationSec))
+      setVersions(Array.isArray(proj.versions) ? proj.versions : [])
+      setActiveVersionId(proj.activeVersionId ?? null)
+      setCompareVersionId(null)
+      setActiveCode(proj.activeCode || "")
+      setCodeDraft(proj.codeDraft || proj.activeCode || "")
+      setParamSchema([])
+      setParamValues(proj.paramValues || {})
+      setDiscoveredLayers([])
+      setLayerOverrides(proj.layerOverrides || {})
+      setLayerOrder(Array.isArray(proj.layerOrder) ? proj.layerOrder : [])
+      setRefAssets(Array.isArray(proj.refAssets) ? proj.refAssets : [])
+      setRefAssetMode(proj.refAssetMode || "animate_artwork")
+      setRevisionNotes(Array.isArray(proj.revisionNotes) ? proj.revisionNotes : [])
+      setSelectedLayerId(null)
+      setHoveredLayerId(null)
+      setAnnotatorTool("none")
+      setCheckReport(null)
+      setCheckDrawerOpen(false)
+      setSceneError(null)
+      setAiError(null)
+      setLastExportResult(null)
+      setCurrentTime(0)
+      setCurrentFrame(0)
+      setIsPlaying(Boolean((proj.activeCode || "").trim()))
+      void setLastActiveMotionProjectId(proj.id)
+      if (!opts?.silent) {
+        setToastMsg(`Loaded project: ${proj.title}`)
+        window.setTimeout(() => {
+          setToastMsg((curr) => (curr === `Loaded project: ${proj.title}` ? null : curr))
+        }, 2800)
+      }
+    },
+    []
+  )
+
+  // Hydrate saved projects list & restore last active project on cold app start
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      const list = await listMotionProjects()
+      if (!alive) return
+      setSavedProjects(list)
+      if (!getMotionSession().hydratedFromIndexedDb) {
+        patchMotionSession({ hydratedFromIndexedDb: true })
+        if (!initial.activeCode.trim()) {
+          const lastId = await getLastActiveMotionProjectId()
+          if (!alive || !lastId) return
+          const found = list.find((p) => p.id === lastId)
+          if (found) {
+            loadSavedProjectIntoWorkspace(found, { silent: true })
+          }
+        }
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [initial.activeCode, loadSavedProjectIntoWorkspace])
+
+  // Keep latest project snapshot updated & debounced auto-save to IndexedDB
+  useEffect(() => {
+    if (!activeCode.trim()) {
+      latestUnsavedSnapshotRef.current = null
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current)
+        autoSaveTimerRef.current = null
+      }
+      return
+    }
+
+    const now = Date.now()
+    const effectiveId = projectId || generateMotionProjectId()
+    const effectiveCreatedAt = projectCreatedAt || now
+    if (!projectId) {
+      setProjectId(effectiveId)
+      setProjectCreatedAt(effectiveCreatedAt)
+    }
+
+    const effectiveTitle =
+      projectIsCustomTitle && projectTitle.trim()
+        ? projectTitle.trim()
+        : deriveMotionProjectTitle(themePrompt, versions, selectedStyle.name)
+
+    const snapshot: MotionSavedProject = {
+      id: effectiveId,
+      title: effectiveTitle,
+      isCustomTitle: projectIsCustomTitle,
+      pinned: projectPinned,
+      createdAt: effectiveCreatedAt,
+      updatedAt: now,
+      exportedAt: projectExportedAt,
+      lastExportedVersionId: projectLastExportedVersionId,
+      lastExportPath: projectLastExportPath,
+      thumbnailDataUrl: projectThumbnailDataUrl,
+      themePrompt,
+      styleId,
+      dimension,
+      config,
+      versions,
+      activeVersionId,
+      activeCode,
+      codeDraft,
+      paramValues,
+      layerOverrides,
+      layerOrder,
+      refAssets,
+      refAssetMode,
+      revisionNotes,
+    }
+
+    latestUnsavedSnapshotRef.current = snapshot
+
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current)
+    }
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      autoSaveTimerRef.current = null
+      void upsertMotionProject(snapshot).then((list) => {
+        setSavedProjects(list)
+      })
+    }, 450)
+
+    return () => {
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current)
+        autoSaveTimerRef.current = null
+      }
+    }
+  }, [
+    projectId,
+    projectTitle,
+    projectIsCustomTitle,
+    projectPinned,
+    projectCreatedAt,
+    projectExportedAt,
+    projectLastExportedVersionId,
+    projectLastExportPath,
+    projectThumbnailDataUrl,
+    themePrompt,
+    styleId,
+    selectedStyle.name,
+    dimension,
+    config,
+    versions,
+    activeVersionId,
+    activeCode,
+    codeDraft,
+    paramValues,
+    layerOverrides,
+    layerOrder,
+    refAssets,
+    refAssetMode,
+    revisionNotes,
+  ])
+
+  // Flush any pending auto-save snapshot and clean up thumbnail timer on unmount
+  useEffect(() => {
+    return () => {
+      if (thumbCaptureTimerRef.current !== null) {
+        window.clearTimeout(thumbCaptureTimerRef.current)
+        thumbCaptureTimerRef.current = null
+      }
+      if (latestUnsavedSnapshotRef.current) {
+        void upsertMotionProject(latestUnsavedSnapshotRef.current)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     if (!selectedWebAccountId && webAiAccounts.length > 0) {
@@ -810,6 +1141,20 @@ export default function MotionStudioPanel({
               }
             }
             setIsPlaying(true)
+            if (thumbCaptureTimerRef.current !== null) {
+              window.clearTimeout(thumbCaptureTimerRef.current)
+            }
+            thumbCaptureTimerRef.current = window.setTimeout(() => {
+              thumbCaptureTimerRef.current = null
+              if (exportBusyRef.current) return
+              void requestSandboxFrameRef
+                .current(0, currentTimeRef.current, false, false)
+                .then((rawUrl) => downscaleThumbnailDataUrl(rawUrl, 320, 180))
+                .then((thumb) => {
+                  if (thumb) setProjectThumbnailDataUrl(thumb)
+                })
+                .catch(() => {})
+            }, 450)
           }
           break
 
@@ -942,8 +1287,28 @@ export default function MotionStudioPanel({
     })
   }
 
-  const handleResetProject = () => {
+  const clearWorkspaceToNew = useCallback(() => {
+    latestUnsavedSnapshotRef.current = null
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current)
+      autoSaveTimerRef.current = null
+    }
+    if (thumbCaptureTimerRef.current !== null) {
+      window.clearTimeout(thumbCaptureTimerRef.current)
+      thumbCaptureTimerRef.current = null
+    }
     setIsPlaying(false)
+    setProjectId(null)
+    setProjectTitle("")
+    setProjectIsCustomTitle(false)
+    setProjectPinned(false)
+    setProjectCreatedAt(0)
+    setProjectExportedAt(null)
+    setProjectLastExportedVersionId(null)
+    setProjectLastExportPath(null)
+    setProjectThumbnailDataUrl(null)
+    setThemePrompt("")
+    setRefAssets([])
     setVersions([])
     setActiveVersionId(null)
     setCompareVersionId(null)
@@ -963,9 +1328,25 @@ export default function MotionStudioPanel({
     setSceneError(null)
     setAiError(null)
     setLastExportResult(null)
+    setCurrentTime(0)
+    setCurrentFrame(0)
     setSandboxReady(false)
     setCompareSandboxReady(false)
-    showToast("Workspace reset for a new motion scene.")
+  }, [])
+
+  const handleResetProject = async () => {
+    const hadScene = Boolean(latestUnsavedSnapshotRef.current)
+    if (latestUnsavedSnapshotRef.current) {
+      const updated = await upsertMotionProject(latestUnsavedSnapshotRef.current)
+      setSavedProjects(updated)
+    }
+    await setLastActiveMotionProjectId(null)
+    clearWorkspaceToNew()
+    showToast(
+      hadScene
+        ? "Project otomatis tersimpan di Projects · Siap membuat scene baru."
+        : "Workspace reset for a new motion scene."
+    )
   }
 
   // ---------------------------------------------------------------------------
@@ -1386,7 +1767,8 @@ export default function MotionStudioPanel({
 
   const rulerMajorTicks = useMemo(() => {
     const dur = Math.max(0.5, config.durationSec)
-    const step = dur <= 8 ? 1 : dur <= 16 ? 2 : 5
+    const step =
+      dur <= 8 ? 1 : dur <= 12 ? 2 : dur <= 16 ? 3 : dur <= 24 ? 4 : dur <= 35 ? 5 : 10
     const ticks: number[] = []
     for (let s = 0; s <= dur + 0.001; s += step) {
       ticks.push(Math.min(dur, Number(s.toFixed(2))))
@@ -1878,6 +2260,7 @@ export default function MotionStudioPanel({
         mimeType: "image/png",
       })
     })
+  requestSandboxFrameRef.current = requestSandboxFrame
 
   const uint8SliceToBase64 = (bytes: Uint8Array): string => {
     const chunkSize = 0x8000
@@ -2066,6 +2449,9 @@ export default function MotionStudioPanel({
             },
           })
           setLastExportResult(res)
+          setProjectExportedAt(Date.now())
+          setProjectLastExportedVersionId(activeVersionId)
+          setProjectLastExportPath(res.output_path)
           showToast(
             `✓ MP4 exported (${(res.bytes / (1024 * 1024)).toFixed(2)} MB · ${
               wcOut.encoderMode === "hardware" ? "GPU WebCodecs" : "WebCodecs"
@@ -2139,6 +2525,9 @@ export default function MotionStudioPanel({
       })
       sessionId = null
       setLastExportResult(res)
+      setProjectExportedAt(Date.now())
+      setProjectLastExportedVersionId(activeVersionId)
+      setProjectLastExportPath(res.output_path)
       showToast(`✓ Export complete (${(res.bytes / (1024 * 1024)).toFixed(2)} MB)`)
     } catch (err) {
       if (sessionId) {
@@ -2179,6 +2568,40 @@ export default function MotionStudioPanel({
       )
     })
   }, [styleCategoryFilter, styleSearch])
+
+  const unexportedProjectsCount = useMemo(
+    () => savedProjects.filter((p) => !isMotionProjectExported(p)).length,
+    [savedProjects]
+  )
+  const pinnedProjectsCount = useMemo(
+    () => savedProjects.filter((p) => p.pinned).length,
+    [savedProjects]
+  )
+  const clearableExportedCount = useMemo(
+    () =>
+      savedProjects.filter(
+        (p) => !p.pinned && isMotionProjectExported(p) && p.id !== projectId
+      ).length,
+    [savedProjects, projectId]
+  )
+  const filteredSavedProjects = useMemo(() => {
+    const q = projectsSearch.trim().toLowerCase()
+    return savedProjects.filter((p) => {
+      if (projectsFilter === "unexported" && isMotionProjectExported(p)) {
+        return false
+      }
+      if (projectsFilter === "exported" && !isMotionProjectExported(p)) {
+        return false
+      }
+      if (projectsFilter === "pinned" && !p.pinned) return false
+      if (!q) return true
+      return (
+        p.title.toLowerCase().includes(q) ||
+        p.themePrompt.toLowerCase().includes(q) ||
+        p.styleId.toLowerCase().includes(q)
+      )
+    })
+  }, [savedProjects, projectsFilter, projectsSearch])
 
   const checkWarningsCount = useMemo(
     () =>
@@ -2245,9 +2668,9 @@ export default function MotionStudioPanel({
               <button
                 type="button"
                 className="md-btn md-btn--sm md-btn--soft"
-                onClick={handleResetProject}
+                onClick={() => void handleResetProject()}
                 disabled={exportBusy}
-                title="Mulai scene baru yang bersih"
+                title="Simpan otomatis project aktif & mulai scene baru"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -2264,10 +2687,19 @@ export default function MotionStudioPanel({
 
               <button
                 type="button"
-                className="md-btn md-btn--sm"
-                onClick={() => refAssetInputRef.current?.click()}
+                className="md-btn md-btn--sm ms2-projects-btn"
+                onClick={() => {
+                  setConfirmDeleteProjectId(null)
+                  setConfirmClearExported(false)
+                  setEditingProjectId(null)
+                  setProjectsModalOpen(true)
+                }}
                 disabled={exportBusy}
-                title="Tambahkan gambar referensi / logo PNG"
+                title={
+                  unexportedProjectsCount > 0
+                    ? `${unexportedProjectsCount} project belum di-export`
+                    : "Buka galeri project tersimpan otomatis"
+                }
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -2277,13 +2709,14 @@ export default function MotionStudioPanel({
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 >
-                  <rect x="3" y="3" width="18" height="18" rx="2" />
-                  <circle cx="8.5" cy="8.5" r="1.5" />
-                  <path d="m21 15-5-5L5 21" />
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
                 </svg>
                 <span>
-                  Ref Asset{refAssets.length > 0 ? ` (${refAssets.length})` : ""}
+                  Projects{savedProjects.length > 0 ? ` (${savedProjects.length})` : ""}
                 </span>
+                {unexportedProjectsCount > 0 && (
+                  <span className="ms2-projects-dot" aria-hidden="true" />
+                )}
               </button>
 
               {versions.length > 0 && (
@@ -3465,11 +3898,14 @@ export default function MotionStudioPanel({
                       <span className="md-field-hint">{selectedStyle.summary}</span>
                     </div>
 
-                    {/* UPLOADED REFERENCE ASSETS STRIP */}
-                    {refAssets.length > 0 && (
-                      <div className="md-field-group">
-                        <div className="md-field-label">
-                          <span>Reference Assets ({refAssets.length})</span>
+                    {/* REFERENCE ASSET UPLOAD BUTTON & STRIP */}
+                    <div className="md-field-group">
+                      <div className="md-field-label">
+                        <span>
+                          Reference Asset
+                          {refAssets.length > 0 ? ` (${refAssets.length})` : ""}
+                        </span>
+                        {refAssets.length > 0 && (
                           <button
                             type="button"
                             className="md-btn md-btn--sm md-btn--ghost"
@@ -3478,67 +3914,107 @@ export default function MotionStudioPanel({
                           >
                             Clear
                           </button>
-                        </div>
-                        <div className="ms2-asset-strip">
-                          {refAssets.map((asset) => (
-                            <span
-                              className="ms2-asset-chip"
-                              key={asset.id}
-                              title={
-                                asset.visualMeta
-                                  ? `${asset.name} · ${asset.visualMeta.width}×${asset.visualMeta.height} (${
-                                      asset.visualMeta.hasAlphaTransparency ? "Alpha PNG" : "Opaque"
-                                    }) · Palette: ${asset.visualMeta.dominantPalette.join(", ")}`
-                                  : asset.name
-                              }
-                            >
-                              <img src={asset.dataUrl} alt={asset.name} />
-                              <span>{asset.name}</span>
-                              <button
-                                type="button"
-                                className="ms2-asset-remove"
-                                onClick={() =>
-                                  setRefAssets((prev) =>
-                                    prev.filter((a) => a.id !== asset.id)
-                                  )
-                                }
-                                aria-label={`Remove ${asset.name}`}
-                              >
-                                ✕
-                              </button>
-                            </span>
-                          ))}
-                        </div>
-
-                        <div className="md-preset-group ms2-preset-2col" style={{ marginTop: 6 }}>
-                          <button
-                            type="button"
-                            className={`md-preset-btn ${
-                              refAssetMode === "animate_artwork" ? "is-active" : ""
-                            }`}
-                            onClick={() => setRefAssetMode("animate_artwork")}
-                            title="Render the actual high-detail uploaded artwork/layers as living 2.5D footage"
-                          >
-                            Animate Artwork (2.5D)
-                          </button>
-                          <button
-                            type="button"
-                            className={`md-preset-btn ${
-                              refAssetMode === "style_reference" ? "is-active" : ""
-                            }`}
-                            onClick={() => setRefAssetMode("style_reference")}
-                            title="Use uploaded image only as palette & style inspiration for a new procedural scene"
-                          >
-                            Style Reference
-                          </button>
-                        </div>
-                        <span className="md-field-hint">
-                          {refAssetMode === "animate_artwork"
-                            ? "Preserves 100% original image pixels with 2.5D parallax, shader motion & atmosphere."
-                            : "Builds a new procedural shader/3D scene inspired by this image's palette & mood."}
-                        </span>
+                        )}
                       </div>
-                    )}
+
+                      <button
+                        type="button"
+                        className="md-btn md-btn--sm ms2-ref-upload-btn"
+                        onClick={() => refAssetInputRef.current?.click()}
+                        disabled={exportBusy}
+                        title="Tambahkan gambar referensi / layer PNG transparan"
+                      >
+                        <svg
+                          width="13"
+                          height="13"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.9"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <rect x="3" y="3" width="18" height="18" rx="2" />
+                          <circle cx="8.5" cy="8.5" r="1.5" />
+                          <path d="m21 15-5-5L5 21" />
+                        </svg>
+                        <span>
+                          {refAssets.length > 0
+                            ? "+ Add Reference Image"
+                            : "+ Ref Asset (PNG / JPG / WebP)"}
+                        </span>
+                      </button>
+
+                      {refAssets.length > 0 && (
+                        <>
+                          <div className="ms2-asset-strip" style={{ marginTop: 6 }}>
+                            {refAssets.map((asset) => (
+                              <span
+                                className="ms2-asset-chip"
+                                key={asset.id}
+                                title={
+                                  asset.visualMeta
+                                    ? `${asset.name} · ${asset.visualMeta.width}×${asset.visualMeta.height} (${
+                                        asset.visualMeta.hasAlphaTransparency
+                                          ? "Alpha PNG"
+                                          : "Opaque"
+                                      }) · Palette: ${asset.visualMeta.dominantPalette.join(
+                                        ", "
+                                      )}`
+                                    : asset.name
+                                }
+                              >
+                                <img src={asset.dataUrl} alt={asset.name} />
+                                <span>{asset.name}</span>
+                                <button
+                                  type="button"
+                                  className="ms2-asset-remove"
+                                  onClick={() =>
+                                    setRefAssets((prev) =>
+                                      prev.filter((a) => a.id !== asset.id)
+                                    )
+                                  }
+                                  aria-label={`Remove ${asset.name}`}
+                                >
+                                  ✕
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+
+                          <div
+                            className="md-preset-group ms2-preset-2col"
+                            style={{ marginTop: 6 }}
+                          >
+                            <button
+                              type="button"
+                              className={`md-preset-btn ${
+                                refAssetMode === "animate_artwork" ? "is-active" : ""
+                              }`}
+                              onClick={() => setRefAssetMode("animate_artwork")}
+                              title="Render the actual high-detail uploaded artwork/layers as living 2.5D footage"
+                            >
+                              Animate Artwork (2.5D)
+                            </button>
+                            <button
+                              type="button"
+                              className={`md-preset-btn ${
+                                refAssetMode === "style_reference" ? "is-active" : ""
+                              }`}
+                              onClick={() => setRefAssetMode("style_reference")}
+                              title="Use uploaded image only as palette & style inspiration for a new procedural scene"
+                            >
+                              Style Reference
+                            </button>
+                          </div>
+                          <span className="md-field-hint">
+                            {refAssetMode === "animate_artwork"
+                              ? "Preserves 100% original image pixels with 2.5D parallax, shader motion & atmosphere."
+                              : "Builds a new procedural shader/3D scene inspired by this image's palette & mood."}
+                          </span>
+                        </>
+                      )}
+                    </div>
 
                     {/* FRAME REVISION NOTES */}
                     {revisionNotes.length > 0 && (
@@ -3777,24 +4253,109 @@ export default function MotionStudioPanel({
 
                       <div className="md-field-group">
                         <span className="md-field-label">Duration</span>
-                        <select
-                          className="md-select"
-                          value={config.durationSec}
-                          onChange={(e) =>
-                            setConfig((c) => ({
-                              ...c,
-                              durationSec: Number(e.target.value),
-                            }))
-                          }
-                        >
-                          {[3, 4, 5, 6, 8, 10, 12].map((sec) => (
-                            <option key={sec} value={sec}>
-                              {sec} Seconds
-                            </option>
-                          ))}
-                        </select>
+                        {(() => {
+                          const isPresetDuration = (
+                            MOTION_DURATION_PRESETS as readonly number[]
+                          ).includes(config.durationSec)
+                          const showCustomDuration =
+                            customDurationMode || !isPresetDuration
+                          return (
+                            <select
+                              className="md-select"
+                              value={
+                                showCustomDuration
+                                  ? "custom"
+                                  : String(config.durationSec)
+                              }
+                              onChange={(e) => {
+                                if (e.target.value === "custom") {
+                                  setCustomDurationMode(true)
+                                  setCustomDurationInput(String(config.durationSec))
+                                } else {
+                                  const next = Number(e.target.value)
+                                  setCustomDurationMode(false)
+                                  setCustomDurationInput(String(next))
+                                  setConfig((c) => ({ ...c, durationSec: next }))
+                                }
+                              }}
+                            >
+                              {MOTION_DURATION_PRESETS.map((sec) => (
+                                <option key={sec} value={sec}>
+                                  {sec} Seconds
+                                </option>
+                              ))}
+                              <option value="custom">Custom…</option>
+                            </select>
+                          )
+                        })()}
                       </div>
                     </div>
+
+                    {(customDurationMode ||
+                      !(MOTION_DURATION_PRESETS as readonly number[]).includes(
+                        config.durationSec
+                      )) && (
+                      <div className="md-field-group">
+                        <div className="md-field-label">
+                          <span>Custom Duration</span>
+                          <span className="md-field-hint">
+                            {MOTION_DURATION_MIN_SEC}–{MOTION_DURATION_MAX_SEC}s
+                          </span>
+                        </div>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          <input
+                            type="number"
+                            className="md-input tabular-nums"
+                            min={MOTION_DURATION_MIN_SEC}
+                            max={MOTION_DURATION_MAX_SEC}
+                            step={1}
+                            value={customDurationInput}
+                            onChange={(e) => {
+                              const raw = e.target.value
+                              setCustomDurationInput(raw)
+                              if (raw.trim() === "") return
+                              const parsed = Number.parseFloat(raw)
+                              if (
+                                Number.isFinite(parsed) &&
+                                parsed >= MOTION_DURATION_MIN_SEC &&
+                                parsed <= MOTION_DURATION_MAX_SEC
+                              ) {
+                                setConfig((c) => ({
+                                  ...c,
+                                  durationSec: Math.round(parsed),
+                                }))
+                              }
+                            }}
+                            onBlur={() => commitCustomDuration(customDurationInput)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                commitCustomDuration(customDurationInput)
+                                e.currentTarget.blur()
+                              }
+                            }}
+                          />
+                          <span
+                            className="md-field-hint"
+                            style={{ whiteSpace: "nowrap" }}
+                          >
+                            Seconds
+                          </span>
+                        </div>
+                        {config.durationSec < 5 ? (
+                          <span
+                            className="md-field-hint"
+                            style={{ color: "var(--md-amber)" }}
+                          >
+                            Adobe Stock &amp; Shutterstock require at least 5s for stock
+                            video (&lt;5s is best for GIF/icons).
+                          </span>
+                        ) : (
+                          <span className="md-field-hint">
+                            Microstock standard: 5–60s (commercial sweet spot: 8–20s).
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     <div className="md-switch-row">
                       <span>Seamless Loop (∞)</span>
@@ -4023,6 +4584,388 @@ export default function MotionStudioPanel({
           )}
         </div>
       </footer>
+
+      {/* =====================================================================
+          POP-UP MODAL 0: AUTO-SAVED MOTION PROJECTS GALLERY
+          ===================================================================== */}
+      {projectsModalOpen && (
+        <div
+          className="md-modal-backdrop"
+          onClick={() => {
+            setConfirmDeleteProjectId(null)
+            setConfirmClearExported(false)
+            setEditingProjectId(null)
+            setProjectsModalOpen(false)
+          }}
+        >
+          <div
+            className="md-modal-dialog ms2-style-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="md-modal-head">
+              <div>
+                <strong style={{ fontSize: 15 }}>Motion Projects</strong>
+                <div className="md-field-hint">
+                  Auto-saved locally (max {MAX_AUTO_UNPINNED_PROJECTS} unpinned · ★ Pinned
+                  projects never auto-delete)
+                </div>
+              </div>
+              <button
+                type="button"
+                className="md-btn md-btn--sm md-btn--ghost"
+                onClick={() => {
+                  setConfirmDeleteProjectId(null)
+                  setConfirmClearExported(false)
+                  setEditingProjectId(null)
+                  setProjectsModalOpen(false)
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="md-modal-body" style={{ overflowY: "auto" }}>
+              <div className="ms2-style-toolbar">
+                <div className="md-segmented">
+                  {(
+                    [
+                      { id: "all", label: `All (${savedProjects.length})` },
+                      {
+                        id: "unexported",
+                        label: `Not Exported (${unexportedProjectsCount})`,
+                      },
+                      {
+                        id: "exported",
+                        label: `Exported (${savedProjects.length - unexportedProjectsCount})`,
+                      },
+                      { id: "pinned", label: `Pinned ★ (${pinnedProjectsCount})` },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      className={`md-seg-btn ${
+                        projectsFilter === tab.id ? "is-active" : ""
+                      }`}
+                      onClick={() => {
+                        setProjectsFilter(tab.id)
+                        setConfirmDeleteProjectId(null)
+                      }}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <div className="md-search-wrap" style={{ width: 200 }}>
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                    >
+                      <circle cx="11" cy="11" r="8" />
+                      <path d="m21 21-4.3-4.3" />
+                    </svg>
+                    <input
+                      type="text"
+                      className="md-input"
+                      placeholder="Search projects…"
+                      value={projectsSearch}
+                      onChange={(e) => setProjectsSearch(e.target.value)}
+                    />
+                  </div>
+
+                  {clearableExportedCount > 0 &&
+                    (confirmClearExported ? (
+                      <>
+                        <button
+                          type="button"
+                          className="md-btn md-btn--sm md-btn--danger"
+                          onClick={async () => {
+                            const { list, deletedCount } =
+                              await clearExportedUnpinnedMotionProjects(projectId)
+                            setSavedProjects(list)
+                            setConfirmClearExported(false)
+                            showToast(
+                              `Cleared ${deletedCount} exported project${
+                                deletedCount === 1 ? "" : "s"
+                              }.`
+                            )
+                          }}
+                        >
+                          Confirm Clear ({clearableExportedCount})?
+                        </button>
+                        <button
+                          type="button"
+                          className="md-btn md-btn--sm"
+                          onClick={() => setConfirmClearExported(false)}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="md-btn md-btn--sm"
+                        onClick={() => setConfirmClearExported(true)}
+                        title="Hapus semua project yang sudah di-export (project ★ Pinned tetap aman)"
+                      >
+                        Clear Exported ({clearableExportedCount})
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              {filteredSavedProjects.length === 0 ? (
+                <div className="ms2-projects-empty">
+                  {savedProjects.length === 0
+                    ? "Belum ada project tersimpan. Begitu scene berhasil dimuat, project akan otomatis tersimpan di sini."
+                    : "Tidak ada project yang cocok dengan filter atau pencarian ini."}
+                </div>
+              ) : (
+                <div className="ms2-projects-grid">
+                  {filteredSavedProjects.map((proj) => {
+                    const isCurrent = proj.id === projectId
+                    const isExported = isMotionProjectExported(proj)
+                    const latestVer =
+                      proj.versions.length > 0
+                        ? proj.versions[proj.versions.length - 1].versionNumber
+                        : 1
+                    const isEditing = editingProjectId === proj.id
+                    const isConfirmDelete = confirmDeleteProjectId === proj.id
+
+                    return (
+                      <article
+                        key={proj.id}
+                        className={`ms2-project-card ${isCurrent ? "is-selected" : ""}`}
+                      >
+                        <div className="ms2-preview-thumb">
+                          {proj.thumbnailDataUrl ? (
+                            <img src={proj.thumbnailDataUrl} alt={proj.title} />
+                          ) : (
+                            <div className="ms2-proj-thumb-fallback">
+                              {proj.dimension.toUpperCase()} Scene
+                            </div>
+                          )}
+
+                          <div className="ms2-proj-thumb-badges">
+                            {isCurrent && (
+                              <span className="ms2-proj-pill is-current">ACTIVE</span>
+                            )}
+                            <span className="ms2-proj-pill">
+                              {proj.dimension.toUpperCase()}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            className={`ms2-proj-pin-btn ${
+                              proj.pinned ? "is-pinned" : ""
+                            }`}
+                            title={
+                              proj.pinned
+                                ? "Unpin project (izinkan auto-clean)"
+                                : "Pin project (aman dari auto-delete & Clear Exported)"
+                            }
+                            onClick={async () => {
+                              const list = await togglePinMotionProject(proj.id)
+                              setSavedProjects(list)
+                              if (proj.id === projectId) {
+                                setProjectPinned((v) => !v)
+                              }
+                            }}
+                          >
+                            {proj.pinned ? "★" : "☆"}
+                          </button>
+
+                          <span
+                            className={`ms2-proj-status ${
+                              isExported ? "is-exported" : "is-unexported"
+                            }`}
+                          >
+                            {isExported ? "✓ Exported" : "● Not Exported"}
+                          </span>
+                        </div>
+
+                        <div className="ms2-project-title-row">
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              className="md-input"
+                              style={{ height: 26, fontSize: 12 }}
+                              autoFocus
+                              value={editingProjectTitle}
+                              onChange={(e) => setEditingProjectTitle(e.target.value)}
+                              onBlur={async () => {
+                                const trimmed = editingProjectTitle.trim()
+                                setEditingProjectId(null)
+                                if (trimmed && trimmed !== proj.title) {
+                                  const list = await renameMotionProject(proj.id, trimmed)
+                                  setSavedProjects(list)
+                                  if (proj.id === projectId) {
+                                    setProjectTitle(trimmed)
+                                    setProjectIsCustomTitle(true)
+                                  }
+                                }
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.currentTarget.blur()
+                                } else if (e.key === "Escape") {
+                                  setEditingProjectId(null)
+                                }
+                              }}
+                            />
+                          ) : (
+                            <>
+                              <span
+                                className="ms2-project-title"
+                                title={proj.title}
+                              >
+                                {proj.title}
+                              </span>
+                              <button
+                                type="button"
+                                className="ms2-project-icon-btn"
+                                title="Rename project"
+                                onClick={() => {
+                                  setEditingProjectId(proj.id)
+                                  setEditingProjectTitle(proj.title)
+                                }}
+                              >
+                                <svg
+                                  width="12"
+                                  height="12"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <path d="M12 20h9" />
+                                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                                </svg>
+                              </button>
+                            </>
+                          )}
+                        </div>
+
+                        <div className="ms2-project-meta tabular-nums">
+                          <span>
+                            {proj.config.aspect} ·{" "}
+                            {proj.config.resolution.toUpperCase()} ·{" "}
+                            {proj.config.durationSec}s · {proj.config.fps}fps · v
+                            {latestVer}
+                          </span>
+                          <span>{formatRelativeProjectTime(proj.updatedAt)}</span>
+                        </div>
+
+                        {isConfirmDelete ? (
+                          <div className="ms2-project-confirm-row">
+                            <span>Hapus project?</span>
+                            <button
+                              type="button"
+                              className="md-btn md-btn--sm md-btn--danger"
+                              onClick={async () => {
+                                if (proj.id === projectId) {
+                                  latestUnsavedSnapshotRef.current = null
+                                  if (autoSaveTimerRef.current !== null) {
+                                    window.clearTimeout(autoSaveTimerRef.current)
+                                    autoSaveTimerRef.current = null
+                                  }
+                                }
+                                const list = await deleteMotionProject(proj.id)
+                                setSavedProjects(list)
+                                setConfirmDeleteProjectId(null)
+                                if (proj.id === projectId) {
+                                  clearWorkspaceToNew()
+                                }
+                                showToast(`Deleted project: ${proj.title}`)
+                              }}
+                            >
+                              Hapus
+                            </button>
+                            <button
+                              type="button"
+                              className="md-btn md-btn--sm"
+                              onClick={() => setConfirmDeleteProjectId(null)}
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="ms2-project-actions">
+                            <button
+                              type="button"
+                              className={`md-btn md-btn--sm ms2-proj-open-btn ${
+                                isCurrent ? "md-btn--soft" : "md-btn--accent"
+                              }`}
+                              disabled={isCurrent}
+                              onClick={async () => {
+                                if (latestUnsavedSnapshotRef.current) {
+                                  const flushed = await upsertMotionProject(
+                                    latestUnsavedSnapshotRef.current
+                                  )
+                                  setSavedProjects(flushed)
+                                }
+                                loadSavedProjectIntoWorkspace(proj)
+                                setProjectsModalOpen(false)
+                              }}
+                            >
+                              {isCurrent ? "Active" : "Open"}
+                            </button>
+                            <button
+                              type="button"
+                              className="md-btn md-btn--sm"
+                              title="Duplicate project untuk variasi rasio / warna"
+                              onClick={async () => {
+                                const { duplicated, list } =
+                                  await duplicateMotionProject(proj.id)
+                                setSavedProjects(list)
+                                if (duplicated) {
+                                  showToast(`Duplicated: ${duplicated.title}`)
+                                }
+                              }}
+                            >
+                              Duplicate
+                            </button>
+                            <button
+                              type="button"
+                              className="md-btn md-btn--sm md-btn--ghost ms2-proj-del-btn"
+                              title="Delete project"
+                              aria-label={`Delete ${proj.title}`}
+                              onClick={() => setConfirmDeleteProjectId(proj.id)}
+                            >
+                              <svg
+                                width="13"
+                                height="13"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.9"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                <path d="M10 11v6M14 11v6" />
+                                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                              </svg>
+                            </button>
+                          </div>
+                        )}
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* =====================================================================
           POP-UP MODAL 1: STYLE THUMBNAIL & LIVE PREVIEW PICKER (`[⊞]` BUTTON)

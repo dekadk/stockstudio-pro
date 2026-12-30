@@ -1230,4 +1230,246 @@
   font-weight: 700;
 }
 
+/* Projects Gallery Trigger Dot & Ref Asset Upload Button */
+.ms2-projects-btn {
+  position: relative;
+}
+
+.ms2-projects-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #f59e0b;
+  box-shadow: 0 0 0 2px #1a1d24;
+  pointer-events: none;
+}
+
+.ms2-ref-upload-btn {
+  width: 100%;
+  justify-content: center;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--md-text-secondary);
+}
+
+.ms2-ref-upload-btn:hover:not(:disabled) {
+  border-color: rgba(254, 147, 0, 0.55);
+  background: rgba(254, 147, 0, 0.08);
+  color: var(--md-text-primary);
+}
+
+/* Motion Projects Pop-up Gallery */
+.ms2-projects-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(252px, 1fr));
+  gap: 12px;
+}
+
+.ms2-project-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--md-bg-card);
+  border: 1px solid var(--md-border-control);
+  transition: border-color 150ms ease, transform 150ms ease;
+}
+
+.ms2-project-card:hover {
+  border-color: rgba(254, 147, 0, 0.45);
+  transform: translateY(-1px);
+}
+
+.ms2-project-card.is-selected {
+  border-color: #fe9300;
+  box-shadow: 0 0 0 1px #fe9300;
+}
+
+.ms2-proj-thumb-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  color: var(--md-text-muted);
+  background: #0e1015;
+}
+
+.ms2-proj-thumb-badges {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.ms2-proj-pill {
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #e5e7eb;
+  background: rgba(14, 16, 21, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.ms2-proj-pill.is-current {
+  color: #111316;
+  background: #fe9300;
+  border-color: #fe9300;
+}
+
+.ms2-proj-pin-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(14, 16, 21, 0.82);
+  color: #9ca3af;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease;
+}
+
+.ms2-proj-pin-btn:hover {
+  color: #f3f4f6;
+  border-color: rgba(254, 147, 0, 0.55);
+}
+
+.ms2-proj-pin-btn.is-pinned {
+  color: #fe9300;
+  border-color: rgba(254, 147, 0, 0.65);
+}
+
+.ms2-proj-status {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.ms2-proj-status.is-exported {
+  color: #6ee7b7;
+  background: rgba(6, 78, 59, 0.86);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+
+.ms2-proj-status.is-unexported {
+  color: #fcd34d;
+  background: rgba(120, 53, 15, 0.86);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.ms2-project-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ms2-project-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--md-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms2-project-icon-btn {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--md-text-muted);
+  cursor: pointer;
+}
+
+.ms2-project-icon-btn:hover {
+  color: var(--md-text-primary);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ms2-project-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--md-text-muted);
+}
+
+.ms2-project-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+.ms2-project-actions .ms2-proj-open-btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.ms2-proj-del-btn {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+  color: #fca5a5;
+}
+
+.ms2-proj-del-btn:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+}
+
+.ms2-project-confirm-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 2px;
+  font-size: 11px;
+  color: #fca5a5;
+}
+
+.ms2-project-confirm-row span {
+  flex: 1;
+  font-weight: 600;
+}
+
+.ms2-projects-empty {
+  padding: 40px 20px;
+  text-align: center;
+  border-radius: 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  color: var(--md-text-muted);
+  font-size: 13px;
+}
+
 /* Multi-track layer timeline styles moved to ./motion-timeline.css */

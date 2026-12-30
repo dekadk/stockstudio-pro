@@ -23,6 +23,7 @@ import {
   type ParentToSandboxMessage,
   type SandboxToParentMessage,
 } from "./types"
+import { buildFullscreenFragment, createRealismKit } from "./fx"
 
 // Scrub any Tauri IPC globals before any dynamic scene module runs
 try {
@@ -247,6 +248,11 @@ let userState: unknown = undefined
 let refImageEls: HTMLImageElement[] = []
 let refTextures: THREE.Texture[] = []
 let refAssetNames: string[] = []
+// Same images for custom shaders, sampled as raw sRGB so colours match the upload
+let refShaderTextures: THREE.Texture[] = []
+
+const realism = createRealismKit()
+let sceneRendering = false
 
 let activeModule: CompiledSceneModule | null = null
 let isPlaying = true
@@ -1577,6 +1583,9 @@ function recreateCanvasElement(): HTMLCanvasElement {
 }
 
 function disposeThreeResources() {
+  realism.reset()
+  for (const tex of refShaderTextures) tex.dispose()
+  refShaderTextures = []
   for (const tex of refTextures) {
     tex.dispose()
   }
@@ -1901,6 +1910,7 @@ function buildFxToolkit(tSec: number, progress: number) {
 
   return {
     glslNoise: GLSL_NOISE_LIB,
+    ...realism.api({ scene: glScene, transparentBg, isRendering: () => sceneRendering }),
 
     /**
      * Creates a clip-space full-screen WebGL2 GLSL shader quad in `dimension = "3d"`.
@@ -1919,10 +1929,10 @@ function buildFxToolkit(tSec: number, progress: number) {
         uPhase: { value: phase },
         uResolution: { value: new THREE.Vector2(canvasWidth, canvasHeight) },
         uAspect: { value: canvasWidth / Math.max(1, canvasHeight) },
-        uRefTex0: { value: refTextures[0] ?? null },
-        uRefTex1: { value: refTextures[1] ?? null },
-        uRefTex2: { value: refTextures[2] ?? null },
-        uRefTex3: { value: refTextures[3] ?? null },
+        uRefTex0: { value: refShaderTextures[0] ?? null },
+        uRefTex1: { value: refShaderTextures[1] ?? null },
+        uRefTex2: { value: refShaderTextures[2] ?? null },
+        uRefTex3: { value: refShaderTextures[3] ?? null },
         uRefAspect0: { value: texAspectOf(0) },
         uRefAspect1: { value: texAspectOf(1) },
         uRefAspect2: { value: texAspectOf(2) },
@@ -1938,31 +1948,7 @@ function buildFxToolkit(tSec: number, progress: number) {
         }
       }
 
-      const rawFrag = opts.fragmentShader || ""
-      const needsHeader = !rawFrag.includes("ssFbm(")
-      const stdUniformDecls = `
-uniform float uTime;
-uniform float uProgress;
-uniform float uPhase;
-uniform vec2 uResolution;
-uniform float uAspect;
-uniform sampler2D uRefTex0;
-uniform sampler2D uRefTex1;
-uniform sampler2D uRefTex2;
-uniform sampler2D uRefTex3;
-uniform float uRefAspect0;
-uniform float uRefAspect1;
-uniform float uRefAspect2;
-uniform float uRefAspect3;
-uniform float uHasRef0;
-uniform float uHasRef1;
-uniform float uHasRef2;
-uniform float uHasRef3;
-varying vec2 vUv;
-`
-      const fragSource = needsHeader
-        ? `${GLSL_NOISE_LIB}\n${rawFrag.includes("varying vec2 vUv") ? "" : stdUniformDecls}\n${rawFrag}`
-        : rawFrag
+      const fragSource = buildFullscreenFragment(opts.fragmentShader || "", GLSL_NOISE_LIB)
 
       const isBg = opts.depthBackground !== false
       const material = new THREE.ShaderMaterial({
@@ -1977,7 +1963,9 @@ varying vec2 vUv;
         uniforms,
         depthWrite: false,
         depthTest: false,
-        transparent: true,
+        transparent: !isBg,
+        blending: isBg ? THREE.CustomBlending : THREE.NormalBlending,
+        blendSrcAlpha: THREE.OneFactor,
       })
 
       const geo = new THREE.PlaneGeometry(2, 2)
@@ -2038,7 +2026,7 @@ varying vec2 vUv;
         sunIntensity?: number
       } = {}
     ) {
-      const tex = refTextures[texIndex] ?? null
+      const tex = refShaderTextures[texIndex] ?? null
       const aspect = texAspectOf(texIndex)
       const h = opts.height ?? 5.4
       const w = opts.width ?? h * aspect
@@ -2570,11 +2558,21 @@ function renderSingleFrame(timeSec: number, scaleFactor = 1): boolean {
         glScene.background = null
         glRenderer.setClearColor(0x000000, 0)
       }
-      activeModule.renderAt(api.t as number, api)
+      sceneRendering = true
+      try {
+        activeModule.renderAt(api.t as number, api)
+      } finally {
+        sceneRendering = false
+      }
       const layerPass = apply3dLayersAndCollectBounds(api.t as number, safeDur)
       latestLayerDescriptors = mergeWithKnownSceneLayers(layerPass.descriptors)
       try {
-        if (layerOrder.length > 0 && layerPass.buckets.length > 1) {
+        realism.beforeRender(glRenderer, glScene, (api.progress as number) * Math.PI * 2)
+        // Separate passes drop cross-layer shadows, reflections and depth, so use
+        // them only when the user really reordered the tracks.
+        const stackKey = (order?: string[]) =>
+          resolveBottomToTopLayerOrder(layerPass.buckets, order).map((b) => b.id).join("|")
+        if (layerOrder.length > 0 && layerPass.buckets.length > 1 && stackKey(layerOrder) !== stackKey()) {
           const orderedBuckets = resolveBottomToTopLayerOrder(
             layerPass.buckets,
             layerOrder
@@ -2609,12 +2607,16 @@ function renderSingleFrame(timeSec: number, scaleFactor = 1): boolean {
               }
             }
           } finally {
+            prePassVis.forEach((visible, obj) => {
+              obj.visible = visible
+            })
             glScene.background = savedSceneBg
             glRenderer.autoClear = prevAutoClear
           }
         } else {
           glRenderer.render(glScene, glCamera)
         }
+        realism.afterRender(glRenderer, glScene, glCamera)
       } finally {
         layerPass.restore()
       }
@@ -3687,6 +3689,13 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
     return tex
   })
 
+  refShaderTextures = loadedAssets.map((a) => {
+    const tex = new THREE.Texture(a.img)
+    tex.colorSpace = THREE.NoColorSpace
+    tex.needsUpdate = true
+    return tex
+  })
+
   if (activeDimension === "2d") {
     ctx2d = stageCanvas.getContext("2d", { alpha: true, willReadFrequently: false })
     if (!ctx2d) {
@@ -3718,7 +3727,7 @@ async function compileAndInitScene(msg: Extract<ParentToSandboxMessage, { type: 
       glRenderer.outputColorSpace = THREE.SRGBColorSpace
 
       const maxAniso = Math.min(8, glRenderer.capabilities.getMaxAnisotropy())
-      for (const tex of refTextures) {
+      for (const tex of [...refTextures, ...refShaderTextures]) {
         tex.anisotropy = maxAniso
         tex.needsUpdate = true
       }

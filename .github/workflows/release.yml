@@ -9,7 +9,7 @@ on:
       tag:
         description: Release tag to build
         required: true
-        default: v1.5.1
+        default: v1.6.0
       publish:
         description: Publish release immediately (required for Tauri auto-updater)
         type: boolean
@@ -168,7 +168,7 @@ jobs:
         with:
           tagName: ${{ env.RELEASE_TAG }}
           releaseName: StockStudio Pro ${{ env.RELEASE_TAG }}
-          releaseBody: Signed StockStudio Pro ${{ env.RELEASE_TAG }} release (Market Insight ID/EN Language Switcher & Simplified Tool-Free Research View, Asset Creator Live Account Switching Fix, Mastering Beta Badges on Remove BG / Auto-Trace / Vector Optimizer, plus all v1.5.0 features including Interactive Motion Studio Timeline, 3-Month Forward Demand Forecast, In-App Research Browser, and one-click auto-updater).
+          releaseBody: Signed StockStudio Pro ${{ env.RELEASE_TAG }} release (Motion Studio 12 Named Realism Effects + Golden Hour Realism preset #16 + Depth of Field/Bokeh & 5 shader/shadow runtime fixes, Microstock Duration presets 8s/10s/12s/15s/20s + Custom 3–60s, Local IndexedDB Auto-Save & Projects Gallery with Not Exported/Exported badges, Pin, Duplicate, Delete, Clear Exported & auto-pruning, Ref Asset moved to Creative Brief & Style, Profile Asset Creator copy alignment, and Live Animated GIF89a Pre-Release Countdown API).
           releaseDraft: ${{ github.event_name == 'workflow_dispatch' && !inputs.publish }}
           prerelease: false
           includeUpdaterJson: true

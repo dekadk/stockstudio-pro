@@ -2,6 +2,7 @@
 // StockStudio Pro — Direct Canvas Hover-to-Play Engine (0ms Boot, 100% WYSIWYG)
 // =============================================================================
 
+import { createRealismKit } from "./fx"
 import type { MotionParamValues, MotionPreviewableSpec } from "./types"
 
 type ThreeModule = typeof import("three")
@@ -13,6 +14,7 @@ interface CompiledPreviewModule {
 }
 
 let cachedThreePromise: Promise<ThreeModule> | null = null
+let cachedThreeCompat: Record<string, unknown> | null = null
 const compiledPresetCache = new Map<string, Promise<CompiledPreviewModule>>()
 const realPosterCache = new Map<string, string>()
 const realPosterPending = new Map<string, Promise<string>>()
@@ -23,6 +25,78 @@ function loadThreeLazy(): Promise<ThreeModule> {
     cachedThreePromise = import("three")
   }
   return cachedThreePromise
+}
+
+function buildPreviewThreeCompat(THREE: ThreeModule): Record<string, unknown> {
+  if (cachedThreeCompat) return cachedThreeCompat
+  const compat: Record<string, unknown> = { ...(THREE as unknown as Record<string, unknown>) }
+  for (const key of Object.keys(compat)) {
+    if (key.endsWith("Geometry") && key !== "BufferGeometry") {
+      const legacy = `${key.slice(0, -8)}BufferGeometry`
+      if (compat[legacy] === undefined) compat[legacy] = compat[key]
+    }
+  }
+  if (compat.sRGBEncoding === undefined) compat.sRGBEncoding = 3001
+  if (compat.LinearEncoding === undefined) compat.LinearEncoding = 3000
+
+  if (compat.RoundedBoxGeometry === undefined) {
+    class RoundedBoxGeometryCompat extends THREE.BoxGeometry {
+      constructor(w = 1, h = 1, d = 1, segments = 4, radius = 0.1) {
+        const s = Math.max(1, Math.floor(segments)) * 2
+        super(w, h, d, s, s, s)
+        const r = Math.max(0, Math.min(radius, Math.min(w, h, d) / 2))
+        const pos = this.attributes.position as import("three").BufferAttribute
+        const inner = new THREE.Vector3(w / 2 - r, h / 2 - r, d / 2 - r)
+        const negInner = inner.clone().negate()
+        const v = new THREE.Vector3()
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i)
+          const c = v.clone().clamp(negInner, inner)
+          const dir = v.clone().sub(c)
+          if (dir.lengthSq() > 0) {
+            dir.normalize().multiplyScalar(r)
+            v.copy(c).add(dir)
+          }
+          pos.setXYZ(i, v.x, v.y, v.z)
+        }
+        this.computeVertexNormals()
+      }
+    }
+    compat.RoundedBoxGeometry = RoundedBoxGeometryCompat
+  }
+  cachedThreeCompat = compat
+  return compat
+}
+
+function createPreviewStudioEnv(
+  THREE: ThreeModule,
+  renderer: import("three").WebGLRenderer
+): import("three").WebGLRenderTarget {
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  const envScene = new THREE.Scene()
+  envScene.background = new THREE.Color(0x1b212c)
+
+  const panelGeo = new THREE.BoxGeometry(1, 1, 1)
+  const panels: Array<{ pos: [number, number, number]; scale: [number, number, number]; color: number }> = [
+    { pos: [0, 8, 2], scale: [14, 0.4, 8], color: 0xffe4c4 },
+    { pos: [-9, 4, -4], scale: [0.4, 7, 10], color: 0x9ec5ff },
+    { pos: [9, 3, 5], scale: [0.4, 6, 9], color: 0xffd199 },
+  ]
+  const panelMats: import("three").MeshBasicMaterial[] = []
+  for (const p of panels) {
+    const mat = new THREE.MeshBasicMaterial({ color: p.color })
+    panelMats.push(mat)
+    const mesh = new THREE.Mesh(panelGeo, mat)
+    mesh.position.set(p.pos[0], p.pos[1], p.pos[2])
+    mesh.scale.set(p.scale[0], p.scale[1], p.scale[2])
+    envScene.add(mesh)
+  }
+
+  const target = pmrem.fromScene(envScene, 0.04)
+  panelGeo.dispose()
+  for (const m of panelMats) m.dispose()
+  pmrem.dispose()
+  return target
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -68,6 +142,9 @@ function fract(x: number): number {
 function hash3(x: number, y: number, z: number): number {
   return fract(Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453123)
 }
+function hash2(x: number, y: number): number {
+  return hash3(x, y, 0.5)
+}
 function noise3D(x: number, y: number, z: number): number {
   const ix = Math.floor(x)
   const iy = Math.floor(y)
@@ -110,6 +187,7 @@ const PREVIEW_MATH = {
   easeInOutQuint,
   easeOutBack,
   spring,
+  hash2,
   noise2D,
   noise3D,
   fbm3D,
@@ -163,14 +241,14 @@ function createPreviewLayerFn(
 
 async function compilePresetModule(
   spec: MotionPreviewableSpec,
-  threeMod: ThreeModule | null
+  threeCompat: Record<string, unknown> | null
 ): Promise<CompiledPreviewModule> {
   const existing = compiledPresetCache.get(spec.id)
   if (existing) return existing
 
   const promise = (async () => {
-    if (threeMod) {
-      ;(globalThis as unknown as Record<string, unknown>).THREE = threeMod
+    if (threeCompat) {
+      ;(globalThis as unknown as Record<string, unknown>).THREE = threeCompat
     }
     const esm = `${spec.starterCode}`
     const blob = new Blob([esm], { type: "text/javascript" })
@@ -220,6 +298,9 @@ export function startDirectHoverPreview(
   let rafId = 0
   let glRenderer: import("three").WebGLRenderer | null = null
   let glScene: import("three").Scene | null = null
+  let glEnvTarget: import("three").WebGLRenderTarget | null = null
+  const realism = createRealismKit()
+  let sceneRendering = false
 
   const width = 400
   const height = 225
@@ -231,7 +312,8 @@ export function startDirectHoverPreview(
       const THREE = spec.dimension === "3d" ? await loadThreeLazy() : null
       if (stopped) return
 
-      const compiled = await compilePresetModule(spec, THREE)
+      const threeCompat = THREE ? buildPreviewThreeCompat(THREE) : null
+      const compiled = await compilePresetModule(spec, threeCompat)
       if (stopped) return
 
       const duration = Math.max(1, spec.defaultConfig.durationSec)
@@ -260,6 +342,8 @@ export function startDirectHoverPreview(
         glRenderer.outputColorSpace = THREE.SRGBColorSpace
 
         glScene = new THREE.Scene()
+        glEnvTarget = createPreviewStudioEnv(THREE, glRenderer)
+        glScene.environment = glEnvTarget.texture
         glCamera = new THREE.PerspectiveCamera(45, width / height, 0.1, 200)
         glCamera.position.set(0, 2.2, 6.5)
         glCamera.lookAt(0, 0, 0)
@@ -290,10 +374,17 @@ export function startDirectHoverPreview(
           transparentBg,
           params: effectiveParams,
           math: PREVIEW_MATH,
+          fx: {
+            ...realism.api({
+              scene: glScene,
+              transparentBg,
+              isRendering: () => sceneRendering,
+            }),
+          },
           layer: previewLayerFn,
           ctx: ctx2d,
           canvas,
-          THREE,
+          THREE: threeCompat,
           renderer: glRenderer,
           scene: glScene,
           camera: glCamera,
@@ -323,15 +414,27 @@ export function startDirectHoverPreview(
           ctx2d.save()
           ctx2d.setTransform(1, 0, 0, 1, 0, 0)
           ctx2d.clearRect(0, 0, width, height)
-          compiled.renderAt(api.t, api)
+          sceneRendering = true
+          try {
+            compiled.renderAt(api.t, api)
+          } finally {
+            sceneRendering = false
+          }
           ctx2d.restore()
         } else if (spec.dimension === "3d" && glRenderer && glScene && glCamera) {
           if (transparentBg) {
             glScene.background = null
             glRenderer.setClearColor(0x000000, 0)
           }
-          compiled.renderAt(api.t, api)
+          sceneRendering = true
+          try {
+            compiled.renderAt(api.t, api)
+          } finally {
+            sceneRendering = false
+          }
+          realism.beforeRender(glRenderer, glScene, api.progress * Math.PI * 2)
           glRenderer.render(glScene, glCamera)
+          realism.afterRender(glRenderer, glScene, glCamera)
         }
 
         if (!notifiedReady) {
@@ -353,6 +456,11 @@ export function startDirectHoverPreview(
     stop() {
       stopped = true
       if (rafId) cancelAnimationFrame(rafId)
+      realism.reset()
+      if (glEnvTarget) {
+        glEnvTarget.dispose()
+        glEnvTarget = null
+      }
       if (glScene) {
         glScene.traverse((obj) => {
           const mesh = obj as import("three").Mesh
@@ -402,10 +510,14 @@ export function captureRealPresetPoster(
 
         let glRenderer: import("three").WebGLRenderer | null = null
         let glScene: import("three").Scene | null = null
+        let glEnvTarget: import("three").WebGLRenderTarget | null = null
+        const realism = createRealismKit()
+        let sceneRendering = false
 
         try {
           const THREE = spec.dimension === "3d" ? await loadThreeLazy() : null
-          const compiled = await compilePresetModule(spec, THREE)
+          const threeCompat = THREE ? buildPreviewThreeCompat(THREE) : null
+          const compiled = await compilePresetModule(spec, threeCompat)
 
           const duration = Math.max(1, spec.defaultConfig.durationSec)
           const fps = spec.defaultConfig.fps
@@ -435,6 +547,8 @@ export function captureRealPresetPoster(
             glRenderer.outputColorSpace = THREE.SRGBColorSpace
 
             glScene = new THREE.Scene()
+            glEnvTarget = createPreviewStudioEnv(THREE, glRenderer)
+            glScene.environment = glEnvTarget.texture
             glCamera = new THREE.PerspectiveCamera(45, width / height, 0.1, 200)
             glCamera.position.set(0, 2.2, 6.5)
             glCamera.lookAt(0, 0, 0)
@@ -464,10 +578,17 @@ export function captureRealPresetPoster(
             transparentBg,
             params: effectiveParams,
             math: PREVIEW_MATH,
+            fx: {
+              ...realism.api({
+                scene: glScene,
+                transparentBg,
+                isRendering: () => sceneRendering,
+              }),
+            },
             layer: previewLayerFn,
             ctx: ctx2d,
             canvas,
-            THREE,
+            THREE: threeCompat,
             renderer: glRenderer,
             scene: glScene,
             camera: glCamera,
@@ -485,15 +606,27 @@ export function captureRealPresetPoster(
             ctx2d.save()
             ctx2d.setTransform(1, 0, 0, 1, 0, 0)
             ctx2d.clearRect(0, 0, width, height)
-            compiled.renderAt(posterTime, api)
+            sceneRendering = true
+            try {
+              compiled.renderAt(posterTime, api)
+            } finally {
+              sceneRendering = false
+            }
             ctx2d.restore()
           } else if (spec.dimension === "3d" && glRenderer && glScene && glCamera) {
             if (transparentBg) {
               glScene.background = null
               glRenderer.setClearColor(0x000000, 0)
             }
-            compiled.renderAt(posterTime, api)
+            sceneRendering = true
+            try {
+              compiled.renderAt(posterTime, api)
+            } finally {
+              sceneRendering = false
+            }
+            realism.beforeRender(glRenderer, glScene, api.progress * Math.PI * 2)
             glRenderer.render(glScene, glCamera)
+            realism.afterRender(glRenderer, glScene, glCamera)
           }
 
           const dataUrl = canvas.toDataURL("image/png")
@@ -502,6 +635,11 @@ export function captureRealPresetPoster(
         } catch {
           resolve("")
         } finally {
+          realism.reset()
+          if (glEnvTarget) {
+            glEnvTarget.dispose()
+            glEnvTarget = null
+          }
           if (glScene) {
             glScene.traverse((obj) => {
               const mesh = obj as import("three").Mesh

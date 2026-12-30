@@ -1866,7 +1866,7 @@ export default function App() {
                     : view === "metadata"
                       ? "AI-powered titles, descriptions, keywords, EXIF embedding, and 6-agency CSV exports."
                       : view === "asset-creator"
-                        ? "Generate backgrounds, icons, mascots, and patterns directly in Google Flow."
+                        ? "Generate stock photos, backgrounds, isolated elements, 3D illustrations, and posters directly in Google Flow."
                         : view === "motion-studio"
                           ? "Code-to-Video motion graphics studio — frame-by-frame review, visual revision notes, and 4K export."
                           : view === "mastering"
@@ -5054,7 +5054,7 @@ function Settings({
       title: "Asset Creator",
       tag: "Visual Studio",
       description:
-        "Generate backgrounds, icons, mascots, and seamless patterns directly using your active Flow account.",
+        "Generate stock photos, backgrounds, isolated elements, 3D illustrations, and posters via your Flow account.",
       icon: "sparkles",
       targetView: "asset-creator",
     },

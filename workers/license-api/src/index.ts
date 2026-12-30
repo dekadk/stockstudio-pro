@@ -53,6 +53,7 @@ import {
   handleLynkWebhook,
 } from "./lynk-handlers";
 import { generatePrefixedId, hashClientIp } from "./crypto";
+import { handlePublicCountdownGif } from "./countdown-gif";
 import { ApiError, errorResponse, jsonResponse } from "./errors";
 import { Env, RequestContext } from "./types";
 import { getExpectedProductId, getSigningKid, resolveClientIp } from "./utils";
@@ -124,6 +125,14 @@ export async function handleRequest(
         200,
         { "X-Request-Id": requestId }
       );
+    }
+
+    // Public Animated GIF89a Pre-Release Countdown Endpoint
+    if (
+      (method === "GET" || method === "HEAD") &&
+      path === "/v1/public/countdown.gif"
+    ) {
+      return handlePublicCountdownGif(request, now, requestId);
     }
 
     // Public Client License Endpoints
