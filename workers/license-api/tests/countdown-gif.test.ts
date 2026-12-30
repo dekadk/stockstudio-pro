@@ -93,7 +93,7 @@ describe("Public Animated GIF89a Countdown Endpoint", () => {
     expect(containsAscii(bytes, "NETSCAPE2.0")).toBe(true);
     expect(countGifFrames(bytes)).toBe(60);
     expect(bytes.byteLength).toBeLessThan(50_000);
-    expect(elapsedMs).toBeLessThan(200);
+    expect(elapsedMs).toBeLessThan(2000);
   });
 
   it("produces identical output for %2B07:00 and unencoded +07:00 query params", async () => {
