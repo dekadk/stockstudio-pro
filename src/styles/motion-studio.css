@@ -114,6 +114,10 @@
   bottom: 10px;
   left: 10px;
   z-index: 5;
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 3px 9px;
   border-radius: 6px;
   background: rgba(17, 19, 22, 0.84);
@@ -1470,6 +1474,86 @@
   border: 1px dashed rgba(255, 255, 255, 0.12);
   color: var(--md-text-muted);
   font-size: 13px;
+}
+
+/* Bilingual Motion Style Guidance & Smart Recommendations */
+.ms2-style-rec-hint {
+  color: #fe9300 !important;
+  font-weight: 600;
+}
+
+.ms2-style-modal-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ms2-style-card.is-recommended {
+  border-color: rgba(254, 147, 0, 0.45);
+}
+
+.ms2-style-card-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.ms2-style-rec-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #111316;
+  background: #fe9300;
+  white-space: nowrap;
+}
+
+.ms2-style-bestfor {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.42;
+  color: #d6dbe3;
+}
+
+.ms2-style-bestfor strong {
+  color: #fe9300;
+  font-weight: 700;
+}
+
+/* Per-version style indicator tabs (Opsi A: active expands, inactive compact) */
+.ms2-version-tabs {
+  max-width: min(420px, 44vw);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ms2-version-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ms2-ver-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  white-space: nowrap;
+}
+
+.ms2-ver-num {
+  flex: none;
+}
+
+.ms2-ver-style {
+  font-weight: 600;
+  opacity: 0.9;
+  max-width: 152px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Multi-track layer timeline styles moved to ./motion-timeline.css */

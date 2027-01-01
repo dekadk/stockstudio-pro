@@ -242,6 +242,7 @@ export interface MotionCutVersion {
   createdAt: number
   briefSummary: string
   styleId: string
+  resolvedStyleId?: string
   dimension: MotionDimension
   code: string
   paramValues: MotionParamValues

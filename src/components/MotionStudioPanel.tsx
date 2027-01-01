@@ -48,7 +48,26 @@ import {
   inferDimensionFromSceneCode,
   looksLikeNonJsAnswer,
 } from "../motion/skill-prompt"
-import { getMotionStyleById, MOTION_STYLES } from "../motion/styles-catalog"
+import { MarketLangSwitch } from "./MarketInsightPanel"
+import {
+  loadMarketLang,
+  saveMarketLang,
+  type MarketLang,
+} from "../market/market-i18n"
+import {
+  getMotionStyleGuidance,
+  getPurposeLabel,
+  MOTION_STYLE_OPTGROUP_PURPOSES,
+  MOTION_STYLE_PURPOSE_TABS,
+  MOTION_STYLE_UI_TEXT,
+  recommendMotionStyles,
+  type MotionStylePurposeId,
+} from "../motion/style-guidance"
+import {
+  formatMotionVersionStyleBadge,
+  getMotionStyleById,
+  MOTION_STYLES,
+} from "../motion/styles-catalog"
 import {
   analyzeImageVisualFingerprint,
   composeWebAiBridgeImage,
@@ -287,14 +306,32 @@ function StylePreviewThumbnail({
 }
 
 export default function MotionStudioPanel({
+  lang,
+  onChangeLang,
   webAiAccounts = [],
   onOpenWebAiAccount,
   onAddWebAiAccount,
 }: {
+  lang?: MarketLang
+  onChangeLang?: (next: MarketLang) => void
   webAiAccounts?: MotionWebAccountItem[]
   onOpenWebAiAccount?: (accountId: string) => void
   onAddWebAiAccount?: () => void
 }) {
+  const [localLang, setLocalLang] = useState<MarketLang>(() => loadMarketLang())
+  const uiLang: MarketLang = lang ?? localLang
+  const handleUiLangChange = useCallback(
+    (next: MarketLang) => {
+      if (onChangeLang) {
+        onChangeLang(next)
+      } else {
+        setLocalLang(next)
+        saveMarketLang(next)
+      }
+    },
+    [onChangeLang]
+  )
+  const uiText = MOTION_STYLE_UI_TEXT[uiLang]
   const initial = useMemo(() => getMotionSession(), [])
 
   // Core Creative Brief, Style & Versioning State
@@ -489,7 +526,8 @@ export default function MotionStudioPanel({
   })
   const [styleModalOpen, setStyleModalOpen] = useState(false)
   const [styleSearch, setStyleSearch] = useState("")
-  const [styleCategoryFilter, setStyleCategoryFilter] = useState<string>("All")
+  const [styleCategoryFilter, setStyleCategoryFilter] =
+    useState<MotionStylePurposeId>("all")
   const [hoveredStyleCardId, setHoveredStyleCardId] = useState<string | null>(null)
   const [codeModalOpen, setCodeModalOpen] = useState(false)
   const [exportModalOpen, setExportModalOpen] = useState(false)
@@ -555,6 +593,26 @@ export default function MotionStudioPanel({
         ? versions.find((v) => v.id === compareVersionId) ?? null
         : null,
     [versions, compareVersionId, activeVersionId]
+  )
+  const activeVersionStyle = useMemo(
+    () =>
+      activeVersion
+        ? formatMotionVersionStyleBadge(
+            activeVersion.styleId,
+            activeVersion.resolvedStyleId
+          )
+        : null,
+    [activeVersion]
+  )
+  const compareVersionStyle = useMemo(
+    () =>
+      compareVersion
+        ? formatMotionVersionStyleBadge(
+            compareVersion.styleId,
+            compareVersion.resolvedStyleId
+          )
+        : null,
+    [compareVersion]
   )
 
   // Persist workspace state across navigation to Free Web AI accounts
@@ -881,6 +939,11 @@ export default function MotionStudioPanel({
       setCurrentFrame(0)
       setIsPlaying(true)
 
+      const resolvedStyleId =
+        styleId === "auto"
+          ? recommendMotionStyles(themePrompt).primaryId ?? undefined
+          : undefined
+
       setVersions((prev) => {
         const nextNum = prev.length > 0 ? prev[prev.length - 1].versionNumber + 1 : 1
         const newVer: MotionCutVersion = {
@@ -889,6 +952,7 @@ export default function MotionStudioPanel({
           createdAt: Date.now(),
           briefSummary: (summaryHint || themePrompt || selectedStyle.name).slice(0, 64),
           styleId,
+          resolvedStyleId,
           dimension: detectedDim,
           code: newCode,
           paramValues: {},
@@ -2553,21 +2617,56 @@ export default function MotionStudioPanel({
     }
   }
 
+  // Live zero-latency bilingual style recommendation synced with `resolveAutoMotionCraftHint`
+  const styleRecommendation = useMemo(
+    () =>
+      recommendMotionStyles(themePrompt, {
+        hasRefAssets: refAssets.length > 0,
+        transparentBg: config.transparentBg,
+      }),
+    [themePrompt, refAssets.length, config.transparentBg]
+  )
+  const recommendedPrimaryStyle = useMemo(
+    () =>
+      styleRecommendation.primaryId
+        ? getMotionStyleById(styleRecommendation.primaryId)
+        : null,
+    [styleRecommendation.primaryId]
+  )
+
   // Filtered styles for the `[⊞]` Style Preview Pop-up Modal
   const filteredModalStyles = useMemo(() => {
     const q = styleSearch.trim().toLowerCase()
-    return MOTION_STYLES.filter((s) => {
-      if (styleCategoryFilter !== "All" && s.category !== styleCategoryFilter) {
+    const recRank = new Map<string, number>()
+    styleRecommendation.recommendedIds.forEach((id, idx) => recRank.set(id, idx))
+
+    const filtered = MOTION_STYLES.filter((s) => {
+      const guidance = getMotionStyleGuidance(s.id)
+      if (
+        styleCategoryFilter !== "all" &&
+        !guidance.purposes.includes(styleCategoryFilter)
+      ) {
         return false
       }
       if (!q) return true
       return (
         s.name.toLowerCase().includes(q) ||
-        s.summary.toLowerCase().includes(q) ||
+        guidance.summary.id.toLowerCase().includes(q) ||
+        guidance.summary.en.toLowerCase().includes(q) ||
+        guidance.bestFor.id.toLowerCase().includes(q) ||
+        guidance.bestFor.en.toLowerCase().includes(q) ||
         s.tags.some((t) => t.toLowerCase().includes(q))
       )
     })
-  }, [styleCategoryFilter, styleSearch])
+
+    if (recRank.size === 0) return filtered
+    return [...filtered].sort((a, b) => {
+      const ra = recRank.has(a.id) ? recRank.get(a.id)! : 999
+      const rb = recRank.has(b.id) ? recRank.get(b.id)! : 999
+      if (ra !== rb) return ra - rb
+      return 0
+    })
+  }, [styleCategoryFilter, styleSearch, styleRecommendation.recommendedIds])
 
   const unexportedProjectsCount = useMemo(
     () => savedProjects.filter((p) => !isMotionProjectExported(p)).length,
@@ -2722,22 +2821,36 @@ export default function MotionStudioPanel({
               {versions.length > 0 && (
                 <>
                   <span className="md-toolbar-sep" />
-                  <div className="md-segmented" role="tablist" aria-label="Cut versions">
-                    {versions.map((ver) => (
-                      <button
-                        key={ver.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={ver.id === activeVersionId}
-                        className={`md-seg-btn ${
-                          ver.id === activeVersionId ? "is-active" : ""
-                        }`}
-                        onClick={() => switchToVersion(ver)}
-                        title={`v${ver.versionNumber}: ${ver.briefSummary} (${ver.dimension.toUpperCase()})`}
-                      >
-                        v{ver.versionNumber}
-                      </button>
-                    ))}
+                  <div
+                    className="md-segmented ms2-version-tabs"
+                    role="tablist"
+                    aria-label="Cut versions"
+                  >
+                    {versions.map((ver) => {
+                      const isActive = ver.id === activeVersionId
+                      const verStyle = formatMotionVersionStyleBadge(
+                        ver.styleId,
+                        ver.resolvedStyleId
+                      )
+                      return (
+                        <button
+                          key={ver.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          className={`md-seg-btn ms2-ver-tab ${
+                            isActive ? "is-active" : ""
+                          }`}
+                          onClick={() => switchToVersion(ver)}
+                          title={`v${ver.versionNumber} · ${verStyle.full} · ${ver.dimension.toUpperCase()} — ${ver.briefSummary}`}
+                        >
+                          <span className="ms2-ver-num">v{ver.versionNumber}</span>
+                          {isActive && (
+                            <span className="ms2-ver-style">· {verStyle.short}</span>
+                          )}
+                        </button>
+                      )
+                    })}
                   </div>
 
                   {versions.length >= 2 && (
@@ -2933,7 +3046,11 @@ export default function MotionStudioPanel({
                             onLoad={() => postToCompareSandbox({ type: "MOTION_PING" })}
                           />
                           <span className="ms2-pane-tag">
-                            v{compareVersion.versionNumber} (Compare)
+                            v{compareVersion.versionNumber}
+                            {compareVersionStyle
+                              ? ` · ${compareVersionStyle.full}`
+                              : ""}{" "}
+                            (Compare)
                           </span>
                         </div>
                       </div>
@@ -3157,7 +3274,13 @@ export default function MotionStudioPanel({
                       </div>
 
                       <span className="ms2-pane-tag">
-                        {activeVersion ? `v${activeVersion.versionNumber} · ` : ""}
+                        {activeVersion
+                          ? `v${activeVersion.versionNumber}${
+                              activeVersionStyle
+                                ? ` · ${activeVersionStyle.full}`
+                                : ""
+                            } · `
+                          : ""}
                         {dimension.toUpperCase()} · {dims.width}×{dims.height} ·{" "}
                         {config.fps}fps
                         {config.transparentBg ? " · ALPHA" : ""}
@@ -3881,7 +4004,24 @@ export default function MotionStudioPanel({
                             </svg>
                           </button>
                         </span>
-                        <span className="md-field-hint">{selectedStyle.category}</span>
+                        <span
+                          className={`md-field-hint ${
+                            styleId === "auto" && recommendedPrimaryStyle
+                              ? "ms2-style-rec-hint"
+                              : ""
+                          }`}
+                        >
+                          {styleId === "auto" && recommendedPrimaryStyle
+                            ? `★ ${getPurposeLabel(
+                                getMotionStyleGuidance(recommendedPrimaryStyle.id)
+                                  .primaryPurpose,
+                                uiLang
+                              )}`
+                            : getPurposeLabel(
+                                getMotionStyleGuidance(selectedStyle.id).primaryPurpose,
+                                uiLang
+                              )}
+                        </span>
                       </div>
 
                       <select
@@ -3889,13 +4029,55 @@ export default function MotionStudioPanel({
                         value={styleId}
                         onChange={(e) => setStyleId(e.target.value)}
                       >
-                        {MOTION_STYLES.map((st) => (
-                          <option key={st.id} value={st.id}>
-                            {st.name}
-                          </option>
-                        ))}
+                        <option value="auto">
+                          {recommendedPrimaryStyle
+                            ? `Auto → ${recommendedPrimaryStyle.name}`
+                            : uiText.autoOptionDefault}
+                        </option>
+                        {styleRecommendation.recommendedIds.length > 0 && (
+                          <optgroup label={uiText.optgroupRecommended}>
+                            {styleRecommendation.recommendedIds.map((recId) => {
+                              const recStyle = getMotionStyleById(recId)
+                              return (
+                                <option key={`rec-${recStyle.id}`} value={recStyle.id}>
+                                  ★ {recStyle.name}
+                                </option>
+                              )
+                            })}
+                          </optgroup>
+                        )}
+                        {MOTION_STYLE_OPTGROUP_PURPOSES.map((group) => {
+                          const items = MOTION_STYLES.filter(
+                            (st) =>
+                              st.id !== "auto" &&
+                              getMotionStyleGuidance(st.id).primaryPurpose === group.id &&
+                              !styleRecommendation.recommendedIds.includes(st.id)
+                          )
+                          if (items.length === 0) return null
+                          return (
+                            <optgroup key={group.id} label={group.label[uiLang]}>
+                              {items.map((st) => (
+                                <option key={st.id} value={st.id}>
+                                  {st.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          )
+                        })}
                       </select>
-                      <span className="md-field-hint">{selectedStyle.summary}</span>
+                      <span className="md-field-hint">
+                        {styleId === "auto" && recommendedPrimaryStyle
+                          ? `★ ${uiText.bestForPrefix} ${
+                              getMotionStyleGuidance(recommendedPrimaryStyle.id).bestFor[
+                                uiLang
+                              ]
+                            }`
+                          : styleId === "auto"
+                          ? getMotionStyleGuidance("auto").bestFor[uiLang]
+                          : `${uiText.bestForPrefix} ${
+                              getMotionStyleGuidance(selectedStyle.id).bestFor[uiLang]
+                            }`}
+                      </span>
                     </div>
 
                     {/* REFERENCE ASSET UPLOAD BUTTON & STRIP */}
@@ -4520,7 +4702,13 @@ export default function MotionStudioPanel({
                 ? "Scene Runtime Error"
                 : hasScene
                 ? `Ready · ${
-                    activeVersion ? `v${activeVersion.versionNumber} · ` : ""
+                    activeVersion
+                      ? `v${activeVersion.versionNumber}${
+                          activeVersionStyle
+                            ? ` · ${activeVersionStyle.short}`
+                            : ""
+                        } · `
+                      : ""
                   }${dims.width}×${dims.height} @ ${config.fps}fps`
                 : "Waiting for Theme / AI Scene"
             }
@@ -4984,43 +5172,42 @@ export default function MotionStudioPanel({
           >
             <div className="md-modal-head">
               <div>
-                <strong style={{ fontSize: 15 }}>Motion Style Library</strong>
-                <div className="md-field-hint">
-                  Hover any card for a live preview · Click to apply style
-                </div>
+                <strong style={{ fontSize: 15 }}>{uiText.modalTitle}</strong>
+                <div className="md-field-hint">{uiText.modalSubtitle}</div>
               </div>
-              <button
-                type="button"
-                className="md-btn md-btn--sm md-btn--ghost"
-                onClick={() => {
-                  setHoveredStyleCardId(null)
-                  setStyleModalOpen(false)
-                }}
-              >
-                ✕
-              </button>
+              <div className="ms2-style-modal-head-actions">
+                <MarketLangSwitch lang={uiLang} onChange={handleUiLangChange} />
+                <button
+                  type="button"
+                  className="md-btn md-btn--sm md-btn--ghost"
+                  onClick={() => {
+                    setHoveredStyleCardId(null)
+                    setStyleModalOpen(false)
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
             <div className="md-modal-body" style={{ overflowY: "auto" }}>
               <div className="ms2-style-toolbar">
                 <div className="md-segmented">
-                  {["All", "Auto", "2D Motion", "3D & Shader", "Retro & Craft"].map(
-                    (cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        className={`md-seg-btn ${
-                          styleCategoryFilter === cat ? "is-active" : ""
-                        }`}
-                        onClick={() => setStyleCategoryFilter(cat)}
-                      >
-                        {cat}
-                      </button>
-                    )
-                  )}
+                  {MOTION_STYLE_PURPOSE_TABS.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      className={`md-seg-btn ${
+                        styleCategoryFilter === tab.id ? "is-active" : ""
+                      }`}
+                      onClick={() => setStyleCategoryFilter(tab.id)}
+                    >
+                      {tab.label[uiLang]}
+                    </button>
+                  ))}
                 </div>
 
-                <div className="md-search-wrap" style={{ width: 240 }}>
+                <div className="md-search-wrap" style={{ width: 250 }}>
                   <svg
                     viewBox="0 0 24 24"
                     fill="none"
@@ -5033,58 +5220,81 @@ export default function MotionStudioPanel({
                   <input
                     type="text"
                     className="md-input"
-                    placeholder="Search styles…"
+                    placeholder={uiText.searchPlaceholder}
                     value={styleSearch}
                     onChange={(e) => setStyleSearch(e.target.value)}
                   />
                 </div>
               </div>
 
-              <div className="ms2-style-grid">
-                {filteredModalStyles.map((st) => {
-                  const isSelected = st.id === styleId
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      className={`ms2-style-card ${isSelected ? "is-selected" : ""}`}
-                      onMouseEnter={() => setHoveredStyleCardId(st.id)}
-                      onMouseLeave={() =>
-                        setHoveredStyleCardId((curr) => (curr === st.id ? null : curr))
-                      }
-                      onClick={() => {
-                        setStyleId(st.id)
-                        setHoveredStyleCardId(null)
-                        setStyleModalOpen(false)
-                        showToast(`Selected style: ${st.name}`)
-                      }}
-                    >
-                      <StylePreviewThumbnail
-                        spec={st.previewSpec}
-                        label={st.name}
-                        isHovered={hoveredStyleCardId === st.id}
-                      />
-                      <div className="ms2-style-card-head">
-                        <span className="ms2-style-card-title">{st.name}</span>
-                        {isSelected && (
-                          <span className="md-status-badge md-status-badge--green">
-                            Selected
+              {filteredModalStyles.length === 0 ? (
+                <div className="ms2-projects-empty">{uiText.emptySearch}</div>
+              ) : (
+                <div className="ms2-style-grid">
+                  {filteredModalStyles.map((st) => {
+                    const isSelected = st.id === styleId
+                    const isRecommended = styleRecommendation.recommendedIds.includes(
+                      st.id
+                    )
+                    const guidance = getMotionStyleGuidance(st.id)
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        className={`ms2-style-card ${isSelected ? "is-selected" : ""} ${
+                          isRecommended && !isSelected ? "is-recommended" : ""
+                        }`}
+                        onMouseEnter={() => setHoveredStyleCardId(st.id)}
+                        onMouseLeave={() =>
+                          setHoveredStyleCardId((curr) => (curr === st.id ? null : curr))
+                        }
+                        onClick={() => {
+                          setStyleId(st.id)
+                          setHoveredStyleCardId(null)
+                          setStyleModalOpen(false)
+                          showToast(`${uiText.toastSelectedPrefix} ${st.name}`)
+                        }}
+                      >
+                        <StylePreviewThumbnail
+                          spec={st.previewSpec}
+                          label={st.name}
+                          isHovered={hoveredStyleCardId === st.id}
+                        />
+                        <div className="ms2-style-card-head">
+                          <span className="ms2-style-card-title">{st.name}</span>
+                          <span className="ms2-style-card-badges">
+                            {isRecommended && (
+                              <span className="ms2-style-rec-badge">
+                                {uiText.recommendedBadge}
+                              </span>
+                            )}
+                            {isSelected && (
+                              <span className="md-status-badge md-status-badge--green">
+                                {uiText.selectedBadge}
+                              </span>
+                            )}
                           </span>
-                        )}
-                      </div>
-                      <p className="ms2-style-card-desc">{st.summary}</p>
-                      <div className="ms2-tag-row">
-                        <span className="ms2-tag">{st.category}</span>
-                        {st.tags.map((tg) => (
-                          <span className="ms2-tag" key={tg}>
-                            {tg}
+                        </div>
+                        <p className="ms2-style-card-desc">{guidance.summary[uiLang]}</p>
+                        <p className="ms2-style-bestfor">
+                          <strong>{uiText.bestForPrefix}</strong>{" "}
+                          {guidance.bestFor[uiLang]}
+                        </p>
+                        <div className="ms2-tag-row">
+                          <span className="ms2-tag">
+                            {guidance.practicalBadge[uiLang]}
                           </span>
-                        ))}
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
+                          {st.tags.map((tg) => (
+                            <span className="ms2-tag" key={tg}>
+                              {tg}
+                            </span>
+                          ))}
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>

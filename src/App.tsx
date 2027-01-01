@@ -2237,6 +2237,8 @@ export default function App() {
           />
         ) : view === "motion-studio" ? (
           <MotionStudioPanel
+            lang={marketLang}
+            onChangeLang={handleMarketLangChange}
             webAiAccounts={motionWebAccounts}
             onOpenWebAiAccount={(accountId) => {
               const target = accounts.find((a) => a.id === accountId)

@@ -5,6 +5,10 @@
 // runtime dependencies, with 16 distinct live WYSIWYG preview scenes).
 // =============================================================================
 
+import {
+  getMotionStyleShortLabel,
+  recommendMotionStyles,
+} from "./style-guidance"
 import type { MotionStyleDefinition } from "./types"
 
 export const MOTION_STYLES: MotionStyleDefinition[] = [
@@ -1136,56 +1140,38 @@ export function getMotionStyleById(id: string): MotionStyleDefinition {
   return MOTION_STYLES.find((s) => s.id === id) ?? MOTION_STYLES[0]
 }
 
+export interface MotionVersionStyleBadge {
+  short: string
+  full: string
+}
+
+export function formatMotionVersionStyleBadge(
+  styleId?: string | null,
+  resolvedStyleId?: string | null
+): MotionVersionStyleBadge {
+  const normalizedId = styleId || "auto"
+  if (normalizedId === "auto") {
+    if (resolvedStyleId && resolvedStyleId !== "auto") {
+      return {
+        short: `Auto → ${getMotionStyleShortLabel(resolvedStyleId)}`,
+        full: `Auto → ${getMotionStyleById(resolvedStyleId).name}`,
+      }
+    }
+    return { short: "Auto", full: "Auto" }
+  }
+  return {
+    short: getMotionStyleShortLabel(normalizedId),
+    full: getMotionStyleById(normalizedId).name,
+  }
+}
+
 /**
  * Smart bilingual (Indonesian + English) style matcher.
  * Enriches `Auto` mode with domain-specific craft guidance when the user's brief
  * clearly points to a specialized visual domain.
  */
 export function resolveAutoMotionCraftHint(brief: string): string {
-  const q = (brief || "").toLowerCase()
-  if (!q.trim()) return ""
-
-  if (/\b(chart|grafik|data|kpi|saham|statistik|diagram|math|angka|infograf)/i.test(q)) {
-    return getMotionStyleById("dataviz-manim-explainer").styleDirective
-  }
-  if (/\b(glass|kaca|kristal|crystal|liquid|cair|chrome|krom|shader|caustic)/i.test(q)) {
-    return getMotionStyleById("liquid-glass-shader").styleDirective
-  }
-  if (/\b(realistis|realistic|photoreal|golden hour|genangan|puddle|wet street)/i.test(q)) {
-    return getMotionStyleById("golden-hour-realism").styleDirective
-  }
-  if (/\b(3d|produk|product|clay|panggung|pedestal|luxury|emas|gold|metallic)/i.test(q)) {
-    return getMotionStyleById("cinema-3d-lookdev").styleDirective
-  }
-  if (/\b(isometr|voxel|blok|cube|cutaway|gedung|city)/i.test(q)) {
-    return getMotionStyleById("stylized-isometric-3d").styleDirective
-  }
-  if (/\b(parallax|landscape|pemandangan|gunung|sunset|depth|multiplane)/i.test(q)) {
-    return getMotionStyleById("cinema-25d-parallax").styleDirective
-  }
-  if (/\b(pixel|8-bit|16-bit|retro game|arcade|voxel sprite)/i.test(q)) {
-    return getMotionStyleById("pixel-art-spritestack").styleDirective
-  }
-  if (/\b(crt|vhs|glitch|terminal|radar|hacker|matrix|cyberpunk|scanline)/i.test(q)) {
-    return getMotionStyleById("retro-crt-dither").styleDirective
-  }
-  if (/\b(code|koding|coding|programming|ide|javascript|python)/i.test(q)) {
-    return getMotionStyleById("code-terminal-deck").styleDirective
-  }
-  if (/\b(kertas|paper|riso|risograph|sketch|sketsa|hand-drawn|kolase|collage)/i.test(q)) {
-    return getMotionStyleById("handdrawn-risograph").styleDirective
-  }
-  if (/\b(ui|bento|dashboard|saas|widget|app card)/i.test(q)) {
-    return getMotionStyleById("bento-ui-motion").styleDirective
-  }
-  if (/\b(partikel|particle|bokeh|fluid|wave|gelombang|abstract|background|latar)/i.test(q)) {
-    return getMotionStyleById("fluid-particles-bg").styleDirective
-  }
-  if (/\b(title|judul|text|teks|lower-third|promo|headline|quote)/i.test(q)) {
-    return getMotionStyleById("kinetic-reel").styleDirective
-  }
-  if (/\b(icon|ikon|sticker|stiker|badge|loader|spinner|alpha|transparan)/i.test(q)) {
-    return getMotionStyleById("geometric-alpha-loop").styleDirective
-  }
-  return ""
+  const { primaryId } = recommendMotionStyles(brief)
+  if (!primaryId) return ""
+  return getMotionStyleById(primaryId).styleDirective
 }
